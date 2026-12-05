@@ -444,7 +444,7 @@ const CANVAS: Record<ControlVerb, Row> = {
   },
   wait: {
     description:
-      "Long-poll a task opened with open-agent --task-id: answers {status, since, events}; status is running, done, failed, blocked or needsInput. Never answer the member's approvals for it.",
+      "Long-poll a task opened with open-agent --task-id: answers {status, since, events}; status is running, done, failed, blocked or needsInput. Once ended it also has endReason: reported, unreported, error, exited, lost, start_failed or stopped (error and exited may be retried once; lost must not be retried automatically). Never answer the member's approvals for it.",
     properties: {
       task: str("the task id given to open-agent --task-id"),
       node: str("the task's node id (optional check)"),

@@ -4,6 +4,7 @@ import { getAgentStatus } from "../agent/status";
 import { uuidV7 } from "../workspaces/support";
 import { nodeSummary } from "./context-link";
 import { type NodeRef, loadNode } from "./nodes";
+import { classifyEnd, endNote, hasReported } from "./end-reason";
 import { enqueue } from "./send-queue";
 import { type CollabContext, nowSeconds } from "./service";
 
@@ -87,11 +88,28 @@ function displayName(child: NodeRef): string {
   return child.title === "" ? child.id : child.title;
 }
 
-function notifyBody(child: NodeRef): string {
+/**
+ * 一行结束方式（Armadra#1091）：`endReason: <值>`，error / exited / lost 再接一句固定英文
+ * （可重试一次 / 不要自动重试）。`unreported` 只带这一个字段。
+ */
+function endLine(context: CollabContext, child: NodeRef): string {
+  const reason = classifyEnd({
+    status: "done",
+    reported: hasReported(context.database, child.id),
+    agent: getAgentStatus(context.database, child.id),
+  });
+  const note = endNote(reason);
+  return note === undefined
+    ? `endReason: ${reason}`
+    : `endReason: ${reason}. ${note}`;
+}
+
+function notifyBody(context: CollabContext, child: NodeRef): string {
   return (
     `下级「${displayName(child)}」做完了一轮。` +
     `用 \`armadra-hook context summary --node ${child.id}\` 看结果，` +
-    "要原文用 `context transcript`。"
+    "要原文用 `context transcript`。\n" +
+    endLine(context, child)
   );
 }
 
@@ -100,13 +118,13 @@ function deliverBody(context: CollabContext, child: NodeRef): string {
   try {
     summary = nodeSummary(context, child);
   } catch {
-    return notifyBody(child);
+    return notifyBody(context, child);
   }
   const clipped =
     summary.length > MAX_DELIVER_CHARS
       ? `${summary.slice(0, MAX_DELIVER_CHARS)}…`
       : summary;
-  return `下级「${displayName(child)}」做完了一轮，摘要：\n${clipped}`;
+  return `下级「${displayName(child)}」做完了一轮，摘要：\n${clipped}\n${endLine(context, child)}`;
 }
 
 /**
@@ -158,7 +176,9 @@ export function noteChildDone(
       origin: "child-done",
       messageKey: `child-done:${childId}:${turn}`,
       body:
-        mode === "deliver" ? deliverBody(context, child) : notifyBody(child),
+        mode === "deliver"
+          ? deliverBody(context, child)
+          : notifyBody(context, child),
       // 与收件箱唤醒一样不接在任何来源链后面：它是应用的一句通知，不是转过来
       // 的指令。接上下级的链的话，上级回头再给下级派活会被当成环拒掉。
       hops: 0,

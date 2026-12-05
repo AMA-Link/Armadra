@@ -541,6 +541,100 @@ describe("wait", () => {
     expect(taskRun(fixture.database, "s1:dead")?.status).toBe("failed");
   });
 
+  it("names how the task ended (Armadra#1091)", async () => {
+    // 回报了。
+    const reported = await openTask("e:reported");
+    deliverAll(reported);
+    report(reported, "working", 1_000);
+    await run(reported, "post", {
+      to: lead,
+      key: "task:e:reported:result",
+      body: "done",
+    });
+    expect(await wait("e:reported")).toMatchObject({
+      status: "done",
+      endReason: "reported",
+    });
+
+    // 干净地结束但没回报。
+    const quiet = await openTask("e:quiet");
+    deliverAll(quiet);
+    let answer = await wait("e:quiet");
+    report(quiet, "working", 1_000);
+    answer = await wait("e:quiet", answer.since);
+    report(quiet, "done", 2_000, { errored: false });
+    expect(await wait("e:quiet", answer.since)).toMatchObject({
+      status: "done",
+      endReason: "unreported",
+    });
+
+    // 出错：附「可重试一次」。
+    const broken = await openTask("e:error");
+    deliverAll(broken);
+    answer = await wait("e:error");
+    report(broken, "working", 1_000);
+    answer = await wait("e:error", answer.since);
+    report(broken, "done", 2_000, { errored: true });
+    const failed = await run(lead, "wait", {
+      task: "e:error",
+      timeout: "0",
+      since: answer.since,
+    });
+    expect(result(failed)).toMatchObject({
+      status: "failed",
+      endReason: "error",
+    });
+    expect((failed.ok && failed.body.message) as string).toContain(
+      "You may retry once.",
+    );
+
+    // 失联：不要自动重试。
+    const lost = await openTask("e:lost");
+    deliverAll(lost);
+    answer = await wait("e:lost");
+    report(lost, "working", 1_000);
+    answer = await wait("e:lost", answer.since);
+    report(lost, "done", 2_000, { errored: true });
+    fixture.database
+      .prepare("UPDATE agent_status SET ended_by = 'stale' WHERE node_id = ?")
+      .run(lost);
+    const gone = await run(lead, "wait", {
+      task: "e:lost",
+      timeout: "0",
+      since: answer.since,
+    });
+    expect(result(gone)).toMatchObject({ endReason: "lost" });
+    expect((gone.ok && gone.body.message) as string).toContain(
+      "do not retry automatically",
+    );
+
+    // 进程退出。
+    const exited = await openTask("e:exited");
+    deliverAll(exited);
+    answer = await wait("e:exited");
+    report(exited, "working", 1_000);
+    answer = await wait("e:exited", answer.since);
+    report(exited, "done", 2_000);
+    fixture.database
+      .prepare("UPDATE agent_status SET ended_by = 'terminated' WHERE node_id = ?")
+      .run(exited);
+    expect(await wait("e:exited", answer.since)).toMatchObject({
+      endReason: "exited",
+    });
+  });
+
+  it("names start_failed and stopped", async () => {
+    const dead = await openTask("e:dead");
+    failLaunch(fixture.database, dead);
+    expect(await wait("e:dead")).toMatchObject({
+      status: "failed",
+      endReason: "start_failed",
+    });
+    const gone = await openTask("e:gone");
+    fixture.database.prepare("DELETE FROM nodes WHERE id = ?").run(gone);
+    expect(await wait("e:gone")).toMatchObject({ endReason: "stopped" });
+  });
+
   it("holds the request until the timeout and then answers running", async () => {
     const member = await openTask("s1:slow");
     deliverAll(member);

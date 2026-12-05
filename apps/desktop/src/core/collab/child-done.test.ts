@@ -94,6 +94,31 @@ describe("noteChildDone", () => {
     expect(items[0]?.body).toContain(`context summary --node ${child}`);
   });
 
+  it("正文带结束方式：没回报只带字段，失联说明不要自动重试（#1091）", () => {
+    finishTurn();
+    const first = pendingFor(fixture.database, main, 0)[0]?.body ?? "";
+    expect(first).toContain("endReason: unreported");
+    expect(first).not.toContain("retry");
+
+    const touch = (extra: string) =>
+      fixture.database
+        .prepare(
+          "INSERT INTO agent_status (node_id, workspace_id, agent_id, updated_at, ended_by) VALUES (?, ?, 'codex', ?, ?) " +
+            "ON CONFLICT(node_id) DO UPDATE SET updated_at = excluded.updated_at, ended_by = excluded.ended_by",
+        )
+        .run(child, fixture.workspaceId, new Date().toISOString(), extra);
+    touch("stale");
+    finishTurn();
+    const second = pendingFor(fixture.database, main, 0)[1]?.body ?? "";
+    expect(second).toContain("endReason: lost");
+    expect(second).toContain("do not retry automatically");
+
+    touch("terminated");
+    finishTurn();
+    const third = pendingFor(fixture.database, main, 0)[2]?.body ?? "";
+    expect(third).toContain("endReason: exited. You may retry once.");
+  });
+
   it("不是 done、没有上级、上级关掉了，都不回流", () => {
     expect(noteChildDone(fixture.collab, child, "working").queued).toEqual([]);
     expect(noteChildDone(fixture.collab, main, "done").queued).toEqual([]);

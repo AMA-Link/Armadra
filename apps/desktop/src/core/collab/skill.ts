@@ -361,6 +361,11 @@ armadra-hook canvas reply --ask <问题 id> --body '兼容，保留 v1 字段'  
 - 收到「Question from …（ask <id>）」时你是上级：任务或用户的指示能定夺就用 \`reply\` 回答（每个问题只能回答一次）；否则把问题**原样**转给人，拿到答案再 \`reply\`。权限请求与 CLI 自己的提问只交给人，不替人回答。
   A supervisor that receives "Question from … (ask <id>)" answers with \`reply\` when the task or the user's instructions settle it (once per question), and otherwise relays the question to a person verbatim and replies with their answer. Permission requests and a CLI's own questions go only to a person.
 
+## 成员怎么结束的 / How a member ended
+
+\`wait\` 的结果与下级回流的正文带 \`endReason\`：\`reported\` 回报了、\`unreported\` 正常结束但没回报、\`error\` 出错、\`exited\` 进程退出、\`lost\` 失联、\`start_failed\` 没能启动、\`stopped\` 被停下。\`error\` / \`exited\` 可以重试一次；\`lost\` **不要自动重试**（没有证据说明它已经退出），先看输出或问用户。
+The \`wait\` result and a sub-agent's completion note carry \`endReason\` (reported, unreported, error, exited, lost, start_failed, stopped). error / exited may be retried once; never retry \`lost\` automatically — check its output or ask the user.
+
 ## 协调者的事件 / Coordinator events
 
 你若是协调者（派过工作项），成员的报告、交回、停滞、任务结束、人的追问和别的节点的留言会被合并成一张**事件卡片**在你空闲时投进来；没处理完的事件会再出现在下一张卡片里。
