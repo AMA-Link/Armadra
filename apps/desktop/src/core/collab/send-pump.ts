@@ -4,10 +4,11 @@ import { currentDriverStatus } from "../terminal/manager-status";
 import { stateSourceIsReported } from "../agent/target-state";
 import { attempt } from "./control/send";
 import { loadNode, loadSession } from "./nodes";
-import { writeReceipts } from "./receipts";
+import { writeReceipts, writeSubmitUnconfirmed } from "./receipts";
+import { submitConfirms } from "./submit-confirm";
 import { sendLimits } from "./send-limits";
 import { expireQueue, pendingFor, targetsWithPending } from "./send-queue";
-import { type CollabContext, nowSeconds } from "./service";
+import { type CollabContext, nowDate, nowSeconds } from "./service";
 import { type ProgramBlockTracker, programBlocks } from "./program-block";
 import { RouterCards } from "./router-cards";
 import { wakeInbox } from "./wake";
@@ -78,6 +79,9 @@ export class SendPump {
   noteStatus(nodeId: string, state: string | undefined): void {
     if (nodeId === "") return;
     sendLimits().noteSourceState(nodeId, state);
+    // 目标开始了新一轮：投递后的提交确认到了（契约 §131）；顺带看有没有到期的。
+    if (state === "working") submitConfirms().confirm(nodeId);
+    this.checkSubmits();
     // 下级做完一轮：往上级的队里塞一条回流，再推上级一下（Armadra#1062 S6）。
     const context = this.context();
     if (context !== undefined) {
@@ -94,6 +98,20 @@ export class SendPump {
     // 这条事件若是一个刚接回来的 CLI 的开场，这一代往往还不够老，试一次会排
     // 回去；此后不会再有事件，快探得接着转，否则要等一分钟一次的清扫。
     void this.drain(nodeId).then(() => this.probeIfSilent(nodeId));
+  }
+
+  /**
+   * 投递后期限内没等到新一轮的，给发送方写 `SUBMIT_UNCONFIRMED` 回执（契约
+   * §131）。三处调：状态事件、清扫、待确认表自己的定时器。返回写了几条。
+   */
+  checkSubmits(): number {
+    const context = this.context();
+    if (context === undefined) return 0;
+    const due = submitConfirms().takeDue(nowDate(context).getTime());
+    for (const item of due) {
+      writeSubmitUnconfirmed(context, item, nowSeconds(context));
+    }
+    return due.length;
   }
 
   /** 还有东西排着、而下一次空闲不会以事件到来的目标：把快探转起来。 */
@@ -234,6 +252,7 @@ export class SendPump {
       );
       for (const id of this.cards.due(context)) void this.drain(id);
       this.releaseProgramBlocks(context);
+      this.checkSubmits();
       return expired;
     } catch (error) {
       this.onError(error);
@@ -319,6 +338,7 @@ export class SendPump {
 
   /** 武装那个 `unref` 的定时器。装配一步都不等它。 */
   start(): void {
+    submitConfirms().bind(() => this.checkSubmits());
     if (this.timer !== undefined) return;
     this.timer = setInterval(() => {
       this.sweep();
@@ -327,6 +347,7 @@ export class SendPump {
   }
 
   stop(): void {
+    submitConfirms().bind(undefined);
     this.cards.stop();
     if (this.probeTimer !== undefined) {
       clearTimeout(this.probeTimer);
