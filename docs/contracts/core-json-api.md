@@ -6512,3 +6512,39 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 - **频率**：同一节点一分钟最多接一次；接起来就崩的适配器不会被投递反复拉起，排着的那条由 TTL 决定死期。
 - **只起一个**：依赖编排替 ACP 节点起会话（会话页新建、工作流起角色）与页面挂载时的 `acp.createSession` 共用同一把节点锁，节点已有活着的 ACP 行就复用，不再各起一个适配器（#1077）。
 - **页面**：会话接回来后的第一条活动帧（`timeline.activity`，阶段不是 `exited` / `sleeping`）作废补齐时记下的 `alive=false`。
+
+## 130. worker 协议：前缀、提问与结束原因（`#1091`）
+
+不升协议版本，不加迁移。画布动词多两个（`ask`、`reply`），投递队列的 `origin` 多两种（`ask`、`ask-reply`），`wait` 的结果多一个 `endReason`。文本与语义与 ama 一侧一致。
+
+### 130.1 worker 前缀
+
+- **条件**：投递时（`collab/control/send.ts`，组装信封之前）同时满足：队列项 `origin = 'first-task'`；来源是终端 Agent（不是控制器、不是便签）；目标的链接文档里来源是 `role: "main"`（`supervises` 从来源指向目标）。`open-agent --task`、`team`、`--after` 依赖启动、交接都满足；工作流便签的投递（`workflow/dispatch.ts`）来源不是终端 Agent，不加。
+- **时机**：前缀只加在写进终端的那一份上：库里存的仍是原始任务，重试不会重复加，也不占 `--task` 的 2000 字上限。
+- **文本**（固定英文）：`You are a worker dispatched by <上级名> (node <上级 id>[, task <任务 id>]). It cannot see your terminal, only what you report back.`、`Do this task yourself; do not dispatch further agents.`、`If the task is unclear and you cannot proceed, ask with \`armadra-hook canvas ask --question '<one question>'\` and wait for the answer.`，再接一行回报说明，最后一个 `---`分隔行与原始任务。任务 id 取`workflow_task_runs`里目标节点、协调者为来源的最近一行，没有就省略。回报说明三选一：正文已含`task:<id>:result`（协调者的 runner 追加的回报行）→ `Report the way the task says.`（不再重复说怎么回报）；有任务 id → 写出 `canvas post --to <上级 id> --key task:<id>:result`，或有工作项时 `canvas report`；都没有 → `Report the way the task says, or with \`canvas report\` if you have a work item.`。三种都以 ``End the report with a last line `STATUS: succeeded`, `STATUS: failed`or`STATUS: blocked`.`` 结尾。
+
+### 130.2 `ask` 与 `reply`
+
+- `ask --question TEXT`（至多 2000 字）：沿调用者的 `main` 连线问上级；有多个上级时取该节点最近一个任务的协调者，否则第一个终端上级。**问题**存成调用者自己的一行邮箱记录（`source = target = 调用者`，键 `ask:<askId>`，`acknowledged_at` 为空 = 未答；24 小时过期）；这类行不出现在 `inbox`，不计入唤醒与容量，`post` 也不许用 `ask:` 前缀的键。同时最多 4 个未答问题（429 `ASK_LIMIT`）。
+- 问题以队列来源 `ask` 直接投给上级：同一条门链、容量与限速；上级忙就排着。「下级不能投给上级」（`UPWARD_SEND_REFUSED`）对 `ask` 不适用（`allowUpward`），连线授权照查。来源链为空、跳数 0，所以上级回答不会被当成环。信封署名是发问者，正文：`Question from <名字> (ask <askId>):`、问题、一行说明（用 `reply --ask <askId>` 回答；任务或用户的指示能定夺就回答，否则把问题原样转给人；权限请求与 CLI 自己的提问只交给人）。
+- 答 `{ ok, askId, to, title, outcome: "delivered" | "queued", message }`。拒绝：没有上级 409 `NO_SUPERVISOR`（提示改用 `report --state waiting --human-action`）；正文空 400；超长 `BODY_TOO_LONG`；队列满 429 `QUEUE_FULL`（问题记录同时撤掉）；其余是门链的投递拒绝（记录同样撤掉）。
+- `reply --ask ID --body TEXT`（至多 2000 字）：只有该问题发问者的 `main` 上级能答，对别人一律 404 `ASK_NOT_FOUND`（问题不存在、已过期、不是问你的）。记录条件更新成已答（409 `ASK_ANSWERED`：每个问题只能答一次），回答以队列来源 `ask-reply` 入队投给发问者，正文 `Answer to your question (ask <askId>):` 加回答。它是一条普通的排队投递，不经收件箱唤醒，所以与发问者的唤醒模式无关；发问者忙就排着。入队被拒或投递硬拒绝时把记录改回未答。
+- `origin = 'ask'` / `'ask-reply'` 的早期重排规则与 `first-task` 相同（目标还没起来是「还早」，由 TTL 决定死期）。
+
+### 130.3 结束原因
+
+`collab/end-reason.ts::classifyEnd` 从现有事实推出，优先级自上而下：
+
+| `endReason`    | 事实                                                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| `reported`     | 有 `task:<id>:result` 的 `post`，或工作项最近一次报告是 `ready`（压过下面所有）                  |
+| `start_failed` | 投递阶段就没成：`launch_failed`、`deliveryCancelled` / `deliveryExpired`、门链的大写拒绝码       |
+| `lost`         | `agent_status.ended_by = 'stale'`（清扫判定这一轮没有信号了；看门狗的 `stalled` 只是提示，不算） |
+| `exited`       | `ended_by = 'terminated'`                                                                        |
+| `error`        | `ended_by = 'modelError'`，或 `errored`、状态 `error`；或 `wait` 失败而没有别的事实              |
+| `stopped`      | `interrupted`、`turnInterrupted`、`stopped`、`nodeDeleted`                                       |
+| `unreported`   | 干净地结束但没有回报                                                                             |
+
+- **`wait`**：结果（`status` 为 `done` / `failed` 时）多 `endReason`；`message` 末尾接固定英文：`error` / `exited` → `You may retry once.`；`lost` → `Not proven to have exited; do not retry automatically — check its output or ask the user.`；其余不加。协调者自己监督的节点（不走回流）就经 `wait` 拿到。
+- **回流**（§129.4）：`notify` 与 `deliver` 两档的正文末尾多一行 `endReason: <值>`，`error` / `exited` / `lost` 在值后接上面同一句说明；`unreported` 只有这一个字段。回流里「有回报」看该节点有没有 `task:*:result*` 的 `post` 或最近任务行的 `ready` 报告。
+- **不自动重试 `lost`**：core 里没有任何路径按结束原因自动重试（依赖启动的重试只管启动，任务行的重试 §15.7 是人在抽屉里点的）；`lost` 只给协调者与人读。

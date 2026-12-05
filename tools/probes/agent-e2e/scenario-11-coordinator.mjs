@@ -118,15 +118,11 @@ const APPROVAL_TASK_PROMPT = "需要审批：检查 src/v，结论按任务末�
 const APPROVAL_RESULT = "taskecho 回报：审批之后 src/v 也没有问题";
 
 /**
- * 派任务用的假 CLI（自定义 Agent `custom:taskecho`，借 Claude 的 hook 适配）：
- * 打印提示符、读一行，经 `armadra-hook claude` 报 `UserPromptSubmit` / `Stop`；
- * 行里有 `--to <节点> --key task:…:result` 就照着 `canvas post` 结果。行里有
- * 「需要审批」时先报一条 `PermissionRequest`，挂着等画布上的答复（与 Claude 的
- * Hook 同一条路，`ARMADRA_PERM_WAIT_SECS` 由 core 注入），答复到了再回报。
+ * 派任务用的假 CLI（`custom:taskecho`，借 Claude 的 hook）：读提示、报 `UserPromptSubmit` / `Stop`，
+ * 有 `--to … --key task:…:result` 就 `canvas post` 结果；含「需要审批」时先报 `PermissionRequest` 等答复。
  */
 const TASK_CLI = String.raw`#!/usr/bin/env node
-const { spawnSync } = require("node:child_process");
-const readline = require("node:readline");
+const { spawnSync } = require("node:child_process"); const readline = require("node:readline");
 const fs = require("node:fs");
 const hook = __HOOK__;
 const trace = (line) => fs.appendFileSync(__LOG__, process.pid + " " + line + "\n");
@@ -143,10 +139,16 @@ trace("start node=" + process.env.ARMADRA_NODE_ID);
 report("SessionStart");
 process.stdout.write("taskecho ready\n❯ \n");
 const lines = readline.createInterface({ input: process.stdin, terminal: false });
+// 信封里的多行是一次粘贴：攒齐了按一条提示处理（与真 CLI 一样），信封外逐行。
+let envelope = null;
 lines.on("line", (raw) => {
-  const line = raw.replace(/\x1b\[20[01]~/g, "").trim();
+  const piece = raw.replace(/\x1b\[20[01]~/g, "").trim();
+  if (envelope === null && piece.startsWith("--- ARMADRA MESSAGE")) return void (envelope = []);
+  if (envelope !== null && !piece.startsWith("--- END ARMADRA MESSAGE")) return void envelope.push(piece);
+  const line = envelope === null ? piece : envelope.join(" ").trim();
+  envelope = null;
   if (line === "") return;
-  trace("line " + JSON.stringify(line.slice(0, 400)));
+  trace("line " + JSON.stringify(line.slice(0, 4000)));
   report("UserPromptSubmit", { prompt: line.slice(0, 200) });
   const held = line.includes("需要审批");
   if (held) {

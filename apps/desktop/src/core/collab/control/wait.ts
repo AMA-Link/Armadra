@@ -12,6 +12,7 @@ import { type Args, Refused } from "../refusals";
 import { type CollabContext, nowDate } from "../service";
 import { type Outcome, result } from "./outcome";
 import { LAUNCH_FAILED_REASON } from "../send-queue";
+import { type EndReason, classifyEnd, endNote } from "../end-reason";
 
 /**
  * `wait` — 协调者的 runner 等一个画布成员把任务做完（补全架构 §5.3，契约
@@ -118,6 +119,11 @@ export interface WaitAnswer {
   readonly reason?: string;
   /** `done` 且成员 post 了结果：那条正文。 */
   readonly result?: { readonly text: string; readonly key: string };
+  /**
+   * 结束的方式（`done` / `failed` 才有，Armadra#1091）：`reported`、`unreported`、`error`、
+   * `exited`、`lost`、`start_failed`、`stopped`。`lost` 不能自动重试。
+   */
+  readonly endReason?: EndReason;
 }
 
 /** 「投递之后这一轮」的基准，每个任务一份。 */
@@ -244,6 +250,26 @@ export function observe(
   run: TaskRun,
   cursor: WaitCursor,
   book: WaitTrackers = trackers,
+): WaitAnswer {
+  const answer = observeState(database, run, cursor, book);
+  if (answer.status !== "done" && answer.status !== "failed") return answer;
+  const agent = getAgentStatus(database, run.nodeId);
+  return {
+    ...answer,
+    endReason: classifyEnd({
+      status: answer.status,
+      reason: answer.reason,
+      reported: answer.result !== undefined || run.report?.state === "ready",
+      agent,
+    }),
+  };
+}
+
+function observeState(
+  database: DatabaseSync,
+  run: TaskRun,
+  cursor: WaitCursor,
+  book: WaitTrackers,
 ): WaitAnswer {
   const base = { taskId: run.taskId, nodeId: run.nodeId };
   const events: WaitEvent[] = [];
@@ -533,7 +559,12 @@ export async function wait(
   if (settle(context.database, answer, nowDate(context).getTime())) {
     publishTask(context.database, context.publish, taskId);
   }
-  return result(sentence(answer), answer);
+  const note =
+    answer.endReason === undefined ? undefined : endNote(answer.endReason);
+  return result(
+    note === undefined ? sentence(answer) : `${sentence(answer)} ${note}`,
+    answer,
+  );
 }
 
 function sentence(answer: WaitAnswer): string {

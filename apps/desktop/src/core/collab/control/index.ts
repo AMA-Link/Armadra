@@ -18,6 +18,7 @@ import { resolvePullFlag } from "./pr-bind";
 import { list, openAgent, openTerminal, sticky, team } from "./nodes";
 import { notify } from "./notify";
 import { outbox } from "./outbox";
+import { ask, reply } from "./ask";
 import { resolveTarget, send } from "./send";
 import { type Outcome, outcomeBody, raw, result } from "./outcome";
 import { wait } from "./wait";
@@ -93,6 +94,9 @@ export const VERBS = [
   "notify",
   // 主动接单（契约 §104.5，#830）：协调者读候选、按人写的规则判定。
   "intake",
+  // worker 向上级提问、上级回答（#1091）。
+  "ask",
+  "reply",
 ] as const;
 
 export type ControlVerb = (typeof VERBS)[number];
@@ -304,6 +308,10 @@ export async function run(
       return notify(context, caller, args);
     case "intake":
       return intake(context, caller, args);
+    case "ask":
+      return ask(context, caller, args);
+    case "reply":
+      return reply(context, caller, args);
     default:
       throw Refusal.badRequest(`未知的画布动词 \`${verb}\`。`);
   }

@@ -28,7 +28,10 @@ export type QueueOrigin =
   | "first-task"
   | "run-task"
   // 子会话完成回流（Armadra#1062 S6，`child-done.ts`）。
-  | "child-done";
+  | "child-done"
+  // worker 向上级提问与上级的回答（Armadra#1091，`control/ask.ts`）。
+  | "ask"
+  | "ask-reply";
 
 export type QueueState =
   "queued" | "delivering" | "done" | "cancelled" | "expired";

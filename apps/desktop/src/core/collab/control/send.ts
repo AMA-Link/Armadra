@@ -1,6 +1,7 @@
 import { runDeliveryBridge } from "../../runs/registry";
 import { kickWake } from "./kick-wake";
 import { CHILD_DONE_SENDER } from "../child-done";
+import { askVia, briefedBody } from "../worker-brief";
 import { expectedProcesses, paneRunsAgent } from "../../agent/launch";
 import {
   baseAgent,
@@ -765,6 +766,8 @@ export async function attempt(
       : item.sourceKind === "controller"
         ? "Armadra controller"
         : displayName(source, item.sourceNodeId!);
+  // 派活的第一任务带 worker 前缀（Armadra#1091）：投递时才加，不占 --task 的字数上限。
+  const body = briefedBody(context, item, source, target, displayName);
   const envelope = buildEnvelope({
     ...(item.sourceKind === "controller"
       ? {
@@ -776,8 +779,11 @@ export async function attempt(
         }
       : { sourceNodeId: item.sourceNodeId! }),
     sourceName,
-    trail: wake || childDone ? WAKE_VIA : renderTrail(context, item.trail),
-    body: item.body,
+    trail:
+      wake || childDone
+        ? WAKE_VIA
+        : (askVia(item) ?? renderTrail(context, item.trail)),
+    body,
   });
   const traceId = nonce(16);
   const run =
@@ -1094,7 +1100,8 @@ async function gate(
       ),
       // 回流是应用替下级说的「做完了」，不是下级往上级终端里打字：连线照查，
       // 向上那条规矩不适用（Armadra#1062 S6）。
-      allowUpward: item.origin === "child-done",
+      // 提问（`ask`）是 worker 自己的话，同样沿主连线向上投；回答向下，不需要放行。
+      allowUpward: item.origin === "child-done" || item.origin === "ask",
     });
   }
   return observe(context, target);

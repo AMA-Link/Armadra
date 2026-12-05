@@ -117,7 +117,7 @@ describe("the collaboration skill", () => {
     const text = developerInstructions("/x/SKILL.md");
     const [first, zh, en] = text.split("\n");
     expect(first).toBe(`[Armadra canvas rules r${SKILLS_REVISION}]`);
-    expect(SKILLS_REVISION).toBe(26);
+    expect(SKILLS_REVISION).toBe(27);
     expect(zh).toContain("ARMADRA_NODE_ID");
     expect(en).toContain("only when ARMADRA_NODE_ID is set");
     expect(text.indexOf(canvasRules())).toBeGreaterThan(first?.length ?? 0);
@@ -177,6 +177,21 @@ describe("the collaboration skill", () => {
     for (const text of ["canvas events", "canvas ack --event", "followup"]) {
       expect(body).toContain(text);
     }
+  });
+
+  it("teaches a worker to ask and a supervisor to reply or relay to a person", async () => {
+    const body = skillBody();
+    for (const text of [
+      "canvas ask --question",
+      "canvas reply --ask",
+      "原样",
+      "verbatim",
+    ]) {
+      expect(body).toContain(text);
+    }
+    const { mcpInstructions } = await import("./skill");
+    expect(mcpInstructions()).toContain("canvas_ask");
+    expect(mcpInstructions()).toContain("canvas_reply");
   });
 
   it("names only verbs the control dispatcher answers", async () => {

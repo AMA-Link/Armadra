@@ -120,6 +120,19 @@ describe("the verb tool table", () => {
     expect(tool.inputSchema.required).toEqual(["id"]);
   });
 
+  it("has ask (question required) and reply (ask and body required)", () => {
+    const ask = toolByName("canvas_ask")!;
+    expect(ask.path).toBe("/control/ask");
+    expect(ask.inputSchema.required).toEqual(["question"]);
+    expect(toWireArgs(ask, { question: "which one?" })).toEqual({
+      ok: { question: "which one?" },
+    });
+    expect(toWireArgs(ask, {})).toHaveProperty("error");
+    const reply = toolByName("canvas_reply")!;
+    expect(reply.inputSchema.required).toEqual(["ask", "body"]);
+    expect(toWireArgs(reply, { ask: "a1" })).toHaveProperty("error");
+  });
+
   it("types workflow-run: file required, params an object, open-agent takes a tier", () => {
     const run = toolByName("canvas_workflow_run")!;
     expect(run.inputSchema.required).toEqual(["file"]);

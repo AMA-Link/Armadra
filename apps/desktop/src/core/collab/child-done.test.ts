@@ -12,6 +12,7 @@ import { CHILD_DONE_MODES as DOCUMENT_MODES } from "../canvas/validation";
 import { SendPump } from "./send-pump";
 import { resetSendLimits } from "./send-limits";
 import { pendingFor } from "./send-queue";
+import { nowSeconds } from "./service";
 import { resetInboxWake } from "./wake";
 
 /** 子会话完成回流（Armadra#1062 S6）。 */
@@ -92,6 +93,75 @@ describe("noteChildDone", () => {
     });
     expect(items[0]?.body).toContain("下级「Worker」做完了一轮");
     expect(items[0]?.body).toContain(`context summary --node ${child}`);
+  });
+
+  /** 一轮结束后取回流正文，再清空上级的队：同一秒入队的几条按 uuidV7 排序，顺序不可靠。 */
+  function takeBody(): string {
+    const body = pendingFor(fixture.database, main, 0)[0]?.body ?? "";
+    fixture.database
+      .prepare("DELETE FROM agent_send_queue WHERE target_node_id = ?")
+      .run(main);
+    return body;
+  }
+
+  let tick = 0;
+  /** 换一个 `updatedAt`（回流幂等键的一部分），可选地写 `ended_by`。 */
+  function touch(endedBy: string | null): void {
+    fixture.database
+      .prepare(
+        "INSERT INTO agent_status (node_id, workspace_id, agent_id, updated_at, ended_by) VALUES (?, ?, 'codex', ?, ?) " +
+          "ON CONFLICT(node_id) DO UPDATE SET updated_at = excluded.updated_at, ended_by = excluded.ended_by",
+      )
+      .run(
+        child,
+        fixture.workspaceId,
+        `2026-12-05T00:00:${String((tick += 1)).padStart(2, "0")}Z`,
+        endedBy,
+      );
+  }
+
+  it("正文带结束方式：没回报只带字段，失联说明不要自动重试（#1091）", () => {
+    finishTurn();
+    const first = takeBody();
+    expect(first).toContain("endReason: unreported");
+    expect(first).not.toContain("retry");
+
+    touch("stale");
+    finishTurn();
+    const second = takeBody();
+    expect(second).toContain("endReason: lost");
+    expect(second).toContain("do not retry automatically");
+
+    touch("terminated");
+    finishTurn();
+    expect(takeBody()).toContain("endReason: exited. You may retry once.");
+  });
+
+  it("回报只算这一轮：上一轮的结果 post 不让这一轮算已回报（#1091）", () => {
+    const post = (createdAt: number) =>
+      fixture.database
+        .prepare(
+          "INSERT INTO agent_mailbox (id, workspace_id, source_node_id, target_node_id, message_key, body, created_at, expires_at) " +
+            "VALUES (?, ?, ?, ?, ?, 'ok', ?, ?)",
+        )
+        .run(
+          `m-${createdAt}`,
+          fixture.workspaceId,
+          child,
+          main,
+          `task:t-${createdAt}:result`,
+          createdAt,
+          createdAt + 86_400 * 365 * 100,
+        );
+    post(1);
+    touch(null);
+    finishTurn();
+    expect(takeBody()).toContain("endReason: unreported");
+    work();
+    post(nowSeconds(fixture.collab));
+    touch(null);
+    noteChildDone(fixture.collab, child, "done");
+    expect(takeBody()).toContain("endReason: reported");
   });
 
   it("不是 done、没有上级、上级关掉了，都不回流", () => {
