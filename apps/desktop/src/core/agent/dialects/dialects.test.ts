@@ -142,6 +142,11 @@ function acp(agentId: string) {
   };
 }
 
+/** 配置目录按平台拼接；快照统一成正斜杠，Windows 上也比同一份。 */
+function posix(path: string): string {
+  return path.replaceAll("\\", "/");
+}
+
 describe("agent dialect tables", () => {
   it("pins every agent's effective values", () => {
     const table = Object.fromEntries(
@@ -164,11 +169,13 @@ describe("agent dialect tables", () => {
             stateSource: stateSourceFor(base) ?? null,
             launchGate: {
               policy: policyFor(base),
-              configDir: configDirFor(base, {}, "/home/u"),
-              configDirWithEnv: configDirFor(
-                base,
-                { CODEX_HOME: "/cx", CLAUDE_CONFIG_DIR: "/cl" },
-                "/home/u",
+              configDir: posix(configDirFor(base, {}, "/home/u")),
+              configDirWithEnv: posix(
+                configDirFor(
+                  base,
+                  { CODEX_HOME: "/cx", CLAUDE_CONFIG_DIR: "/cl" },
+                  "/home/u",
+                ),
               ),
             },
             hooks: {
@@ -196,7 +203,7 @@ describe("agent dialect tables", () => {
         state: stateSourceFor("nobody") ?? null,
         screen: screenProfile("nobody") ?? null,
         policy: policyFor("nobody"),
-        configDir: configDirFor("nobody", {}, "/home/u"),
+        configDir: posix(configDirFor("nobody", {}, "/home/u")),
       },
     }).toMatchSnapshot();
   });
