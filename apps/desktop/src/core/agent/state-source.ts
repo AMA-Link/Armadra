@@ -7,6 +7,13 @@ import {
   stateSourceIsRunReport,
 } from "@armadra/shared";
 
+import { dialectFor } from "./dialects";
+import {
+  STATE_SOURCE_EXTENSION,
+  STATE_SOURCE_HOOK,
+  STATE_SOURCE_TRANSCRIPT,
+} from "./dialects/state-sources";
+
 /**
  * 状态来源：core 里的词汇表与「是否上报」判定的唯一入口。
  *
@@ -17,6 +24,8 @@ import {
  * 字面量（`agent/state-source.test.ts` 守着）。
  */
 
+export { STATE_SOURCE_EXTENSION, STATE_SOURCE_HOOK, STATE_SOURCE_TRANSCRIPT };
+
 export {
   AGENT_STATE_SOURCES,
   REPORTED_STATE_SOURCES,
@@ -26,14 +35,6 @@ export {
   stateSourceIsRunReport,
 };
 
-/** A command Hook the CLI forked: `armadra-hook <provider>` over `hook.sock`. */
-export const STATE_SOURCE_HOOK = "hook";
-/**
- * An extension inside the CLI's own process, speaking the same HTTP on the
- * same socket. Same bearer, same node token, same terminal binding — it is the
- * in-process form of the command Hook, not a more trusted one.
- */
-export const STATE_SOURCE_EXTENSION = "extension";
 /**
  * The PTY-side guess for a terminal with no adapter at all. A display-level
  * hint and nothing more; see {@link stateSourceIsReported}.
@@ -46,14 +47,6 @@ export const OBSERVED = "observed";
  */
 export const STATE_SOURCE_ACP = "acp";
 /**
- * Core reads a CLI's own session record (grok's `events.jsonl`) for the process
- * the node's terminal is running — no hook, no extension, no protocol of its own
- * (contract §123). A report like the others: a local file the CLI wrote, read
- * by the core itself, so a client cannot claim it.
- */
-export const STATE_SOURCE_TRANSCRIPT = "transcript";
-
-/**
  * 状态由 core 自己产生的 provider（读它的会话记录，没有 hook 客户端、没有扩展）：
  * `/hook/<provider>` 上来的任何东西都不是它的上报，`ingest` 整条丢掉。
  */
@@ -64,35 +57,14 @@ export function providerReportsInternally(provider: string): boolean {
 /**
  * Which channel a provider's status reports arrive on.
  *
- * A property of how that adapter is installed, not of the request: an
+ * A property of how that adapter is installed, not of the request (the table
+ * lives in each agent's dialect, `agent/dialects/<agent>.ts`): an
  * extension and a command Hook post the same body with the same headers, so
  * trusting a client's own claim would let any of them name the strongest
  * source. `undefined` is a provider with no adapter.
  */
 export function stateSourceFor(provider: string): string | undefined {
-  switch (provider) {
-    case "claude":
-    case "codex":
-    case "copilot":
-      return STATE_SOURCE_HOOK;
-    // Pi, Oh My Pi and opencode report from a module inside the CLI's own
-    // process. Same socket, same bearer, same node token: a different
-    // transport, not a different authority.
-    // `ama` reports through its host adapter, a module inside its own process
-    // (docs/design/coordinator-agent.md §2.3).
-    case "pi":
-    case "omp":
-    case "opencode":
-    case "ama":
-      return STATE_SOURCE_EXTENSION;
-    // grok：没有 hook 客户端，也没有扩展；core 读它自己的会话记录（契约 §123）。
-    // 这是 provider 的通道，**不是**这个节点一定有通道：远程节点、Windows、读不到
-    // `active_sessions.json` 的由 `registerNodeChannelGate` 收窄。
-    case "grok":
-      return STATE_SOURCE_TRANSCRIPT;
-    default:
-      return undefined;
-  }
+  return dialectFor(provider)?.stateSource;
 }
 
 /* ------------------------------ 按节点判通道 ------------------------------ */
