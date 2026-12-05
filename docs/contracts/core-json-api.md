@@ -6548,3 +6548,30 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 - **`wait`**：结果（`status` 为 `done` / `failed` 时）多 `endReason`；`message` 末尾接固定英文：`error` / `exited` → `You may retry once.`；`lost` → `Not proven to have exited; do not retry automatically — check its output or ask the user.`；其余不加。协调者自己监督的节点（不走回流）就经 `wait` 拿到。
 - **回流**（§129.4）：`notify` 与 `deliver` 两档的正文末尾多一行 `endReason: <值>`，`error` / `exited` / `lost` 在值后接上面同一句说明；`unreported` 只有这一个字段。回流里「有回报」看该节点有没有 `task:*:result*` 的 `post` 或最近任务行的 `ready` 报告。
 - **不自动重试 `lost`**：core 里没有任何路径按结束原因自动重试（依赖启动的重试只管启动，任务行的重试 §15.7 是人在抽屉里点的）；`lost` 只给协调者与人读。
+
+## 132. 技能拆成主文件与参考，`canvas help --topic`（`#1095`）
+
+不升协议版本，不加迁移。`SKILLS_REVISION` 27 → 28：旧版本写下的技能目录会被重新生成。
+
+### 132.1 技能目录布局
+
+`collab/skill.ts::skillBody()` 只保留常用部分：画布规则、派发与共享上下文、读相连节点、信箱、改画布、发送、注意事项，末尾一节「参考 / References」列出下面四份参考文件以及各自什么时候读，每条同时写相对技能目录的路径和 `armadra-hook canvas help --topic <主题>` 的兜底。主文件比拆分前（18255 字）至少短 40%。
+
+参考文件由 `skillReferences()` 给出（`references/<主题>.md`），每个 CLI 的安装把它们写在 `SKILL.md` 旁边：
+
+| 主题          | 内容                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| `coordinator` | 成员怎么结束的（`endReason`）、协调者事件卡片、`events` / `ack --event` / `notify`         |
+| `worker`      | 被派活的成员：`report`、`handback`、`items`、`ask` / `reply`、`task:<id>:result` 回报键    |
+| `browser`     | 画布里的浏览器节点，由 `BROWSER_VERB_SPECS` 生成的用法表与注记                             |
+| `naming`      | 名字（handle）与 `--to` / `--node`，以及用 stdin / 文件传正文（`--body -`、`--body-file`） |
+
+写入位置（`hook/install/inject.ts::artifactLayout().skillHome` 之下的 `references/`）：Claude 与 Copilot 在插件目录的 `skills/armadra/`，Codex 与 grok 在 `integration/<cli>/skills/armadra/`（Codex 按绝对路径读），OpenCode 在 `config/skills/armadra/`，Pi 与 OMP 在 `integration/<cli>/skills/armadra/`（`--skill` 目录 / `customDirectories`），ama 在 `integration/ama/skills/armadra/`（`profile.skillDirs`）。Copilot 的指令文件仍是单文件，里面写了技能路径与 `canvas help --topic` 的取法。注入完整性检查（`markerIfCurrent`）把参考文件也算进必须存在的文件。
+
+`SkillContent` 多一个 `references()`；参考文件与 `canvas help --topic` 的文本来自同一个函数 `skillReference(topic)`，一字不差。
+
+### 132.2 `canvas help --topic`
+
+- `help` 不带 `topic`：与以前相同，文本末尾多一行 `帮助主题（canvas help --topic <主题>）：coordinator / worker / browser / naming`，`result` 多 `topics`。
+- `help --topic <主题>`：`message` 是该参考的全文，`result` 为 `{ protocol, topic, topics }`。主题不在列表里 → 400 `BAD_REQUEST`，消息列出可用主题。
+- MCP：`canvas_help` 多一个可选参数 `topic`（枚举同上，`hook-client/verbs.ts::ENUMS.helpTopics`，测试与 `SKILL_TOPICS` 对照）。`mcpInstructions()` 与 ACP 的 `acpCanvasRules()` 各用一句话点出四个主题，ACP / MCP 会话没有技能文件，靠它按需取。
