@@ -86,6 +86,15 @@ export function startsSilently(provider: string): boolean {
   return definition(provider)?.startsSilently === true;
 }
 
+/**
+ * 这个 provider 每开始一轮都会上报一次提交信号（hook 的 `UserPromptSubmit` /
+ * `newTurn`、grok 的事件文件、ACP 的 `newTurn`），投递后据此确认回车真的被
+ * 提交了（契约 §131）。没有信号的 CLI（agy）不做确认。自定义 Agent 按 base 问。
+ */
+export function hasSubmitSignal(provider: string): boolean {
+  return definition(provider)?.submitSignal === true;
+}
+
 /* -------------------------------- definitions ------------------------------ */
 
 export interface AgentDefinition {
@@ -109,11 +118,14 @@ export interface AgentDefinition {
    * 只能靠观察（§4.3 的那条路），而后续每一条照常走 hook。
    */
   readonly startsSilently?: boolean;
+  /** 每开始一轮都有提交信号可确认（{@link hasSubmitSignal}）。 */
+  readonly submitSignal?: boolean;
 }
 
 export const AGENT_REGISTRY: readonly AgentDefinition[] = [
   {
     id: "claude",
+    submitSignal: true,
     label: "Claude Code",
     color: "#d97757",
     launchCmd: "claude",
@@ -132,6 +144,7 @@ export const AGENT_REGISTRY: readonly AgentDefinition[] = [
   },
   {
     id: "codex",
+    submitSignal: true,
     label: "Codex",
     color: "#10a37f",
     launchCmd: "codex",
@@ -154,6 +167,7 @@ export const AGENT_REGISTRY: readonly AgentDefinition[] = [
   },
   {
     id: "opencode",
+    submitSignal: true,
     label: "OpenCode",
     color: "#a78bfa",
     launchCmd: "opencode",
@@ -170,6 +184,7 @@ export const AGENT_REGISTRY: readonly AgentDefinition[] = [
   },
   {
     id: "pi",
+    submitSignal: true,
     label: "Pi",
     color: "#e8b86d",
     launchCmd: "pi",
@@ -188,6 +203,7 @@ export const AGENT_REGISTRY: readonly AgentDefinition[] = [
   },
   {
     id: "omp",
+    submitSignal: true,
     label: "Oh My Pi",
     color: "#d4a373",
     launchCmd: "omp",
@@ -205,6 +221,7 @@ export const AGENT_REGISTRY: readonly AgentDefinition[] = [
   },
   {
     id: "copilot",
+    submitSignal: true,
     label: "GitHub Copilot",
     color: "#a371f7",
     launchCmd: "copilot",
@@ -222,6 +239,7 @@ export const AGENT_REGISTRY: readonly AgentDefinition[] = [
   },
   {
     id: "ama",
+    submitSignal: true,
     label: "Armadra Agent",
     color: "#2f6fed",
     launchCmd: "ama",
@@ -261,6 +279,7 @@ export const AGENT_REGISTRY: readonly AgentDefinition[] = [
   },
   {
     id: "grok",
+    submitSignal: true,
     label: "Grok Build",
     color: "#a1a1aa",
     launchCmd: "grok",

@@ -4,6 +4,7 @@ import { recordDelivery } from "./deliveries";
 import { RECEIPT_KEY_PREFIX, TTL_SECONDS } from "./mailbox";
 import { loadNode } from "./nodes";
 import { nonce } from "./refusals";
+import { SUBMIT_UNCONFIRMED } from "./submit-confirm";
 import {
   type QueueItem,
   markNotified,
@@ -43,6 +44,7 @@ const REASON_NOTES: Readonly<Record<string, string>> = {
   TARGET_NOT_AT_PROMPT: "对方终端停在 CLI 的对话框上，没有替人回答",
   TARGET_STATE_UNVERIFIED:
     "core 重启后不再沿用排队时的 --unverified，请确认对方状态后重发",
+  SUBMIT_UNCONFIRMED: "可能没有提交，请查看对方终端；不会自动重发",
 };
 
 /** 回执正文。不带原消息正文，只说去了哪、为什么停下、试过几次、多长。 */
@@ -100,6 +102,63 @@ export function writeReceipts(context: CollabContext, now: number): number {
 
 function writeOne(context: CollabContext, item: QueueItem, now: number): void {
   const outcome = item.state === "expired" ? "expired" : "cancelled";
+  writeReceipt(context, item, now, {
+    outcome,
+    body: (targetName) => receiptBody(item, targetName),
+    ...(item.lastReason === undefined ? {} : { code: item.lastReason }),
+  });
+}
+
+/**
+ * 已经 `DELIVERED` 的一条，期限内没等到目标开始新一轮（契约 §131）。
+ *
+ * 与 {@link writeReceipts} 的那三处不同：这一条的队列行早已 `done`、不会再被
+ * `settledUnnotified` 看到，「只写一次」靠待确认表取走即删（`submit-confirm.ts`）
+ * 加收件箱里 `receipt:<queueId>` 的条件插入。永不抛。
+ */
+export function writeSubmitUnconfirmed(
+  context: CollabContext,
+  item: QueueItem,
+  now: number,
+): void {
+  try {
+    writeReceipt(context, item, now, {
+      outcome: "unconfirmed",
+      code: SUBMIT_UNCONFIRMED,
+      body: (targetName) => submitUnconfirmedBody(item, targetName),
+    });
+  } catch {
+    // 通知写不成不是投递的失败。
+  }
+}
+
+/** 回执正文：可能没提交，去看对方终端，不会自动重发。 */
+export function submitUnconfirmedBody(
+  item: QueueItem,
+  targetName: string,
+): string {
+  return (
+    `投往「${targetName}」的消息已写入终端，但在期限内没有等到对方开始新一轮` +
+    `（${SUBMIT_UNCONFIRMED}：${REASON_NOTES[SUBMIT_UNCONFIRMED]}；` +
+    `正文 ${[...item.body].length} 字）。` +
+    `The message was written to the terminal but the target did not start a new turn in time; ` +
+    `it may not have been submitted. Check the target's terminal. It is not resent automatically.`
+  );
+}
+
+interface ReceiptSpec {
+  readonly outcome: string;
+  readonly code?: string;
+  readonly body: (targetName: string) => string;
+}
+
+function writeReceipt(
+  context: CollabContext,
+  item: QueueItem,
+  now: number,
+  spec: ReceiptSpec,
+): void {
+  const { outcome } = spec;
   const target = loadNode(context.database, item.targetNodeId);
   const source =
     item.sourceNodeId === null
@@ -119,7 +178,7 @@ function writeOne(context: CollabContext, item: QueueItem, now: number): void {
         target.id,
         source.id,
         `${RECEIPT_KEY_PREFIX}${item.id}`,
-        receiptBody(item, displayName(target, item.targetNodeId)),
+        spec.body(displayName(target, item.targetNodeId)),
         now,
         now + TTL_SECONDS,
       );
@@ -142,6 +201,6 @@ function writeOne(context: CollabContext, item: QueueItem, now: number): void {
     ...queueActorFields(item),
     targetNodeId: item.targetNodeId,
     outcome,
-    ...(item.lastReason === undefined ? {} : { code: item.lastReason }),
+    ...(spec.code === undefined ? {} : { code: spec.code }),
   });
 }
