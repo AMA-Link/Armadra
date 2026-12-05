@@ -213,6 +213,8 @@ ACP 是同一个 Agent 节点的另一种驱动方式，不是第二条 Agent �
 
 协调者分派出去的每件事是 `workflow_task_runs` 里的一个**工作项**（契约 §90）：成员用 `canvas report`（`progress / waiting / ready / blocked / failed`，可带一个待人回答的问题）写结构化报告，用 `canvas handback` 把一条跟进交回协调者；协调者用 `canvas items` 读账本，而不是翻聊天历史。阶段（`person/delivery`、`person/answer`、`person/review`、`person/blocked`、`person/failed`、`working/queued`、`idle`、`working`）由 core 从事实推出，Agent 不能设置；节点头与分派抽屉显示它，`person/*` 排在前面。协调者预设下 `canvas_wait` 在适配器里封顶 5 秒，协调者的工具说明要求派发时原样引用原始请求、自己的说明不超过 30 字。
 
+被派出的成员（第一条任务来自它的上级）收到的任务前面带一段固定英文前缀：自己做完、不再派人、不清楚时用 `canvas ask` 问上级（上级用 `canvas reply` 回答，定夺不了就原样转给人）、按任务说的方式回报并以 `STATUS:` 行收尾（契约 §130.1–§130.2）。`wait` 的结果与下级回流的正文带 `endReason`（`reported` / `unreported` / `error` / `exited` / `lost` / `start_failed` / `stopped`）；`error` 与 `exited` 可以重试一次，`lost` 不自动重试（契约 §130.3）。
+
 要让协调者知道的事（成员的报告与交回、看门狗的停滞判定、任务结束、人对某个工作项的追问、别的节点的留言）都先写进 `router_events`（契约 §93）：协调者空闲时 core 把未确认的事件合并成一张卡片投进去（最多 20 行，投不进去按 5 秒到 300 秒退避重试，不会过期丢失），协调者用 `canvas events` 读、处理完用 `canvas ack --event <id>` 确认，没确认的下一张卡片还会出现。人对协调者说的话里点名了工作项（`#<工作项 id>`，或在画布上评论那个成员节点）时，原话由 core 直接投给成员，协调者的卡片里只多一行「已转给 X」，它只能决定停掉那一项，不能再派一份。
 
 协调者对人说话只有一个出口：`canvas notify --purpose answer|result|attention --item <id> --text <≤100 字>`（契约 §101）。`result` 要求那一项在 `person/review`，`attention` 的文字要原样包含待决问题，`answer` 要带人追问的事件 id（`--followup`）；进度一律 409，同一个目标只能发一次。
