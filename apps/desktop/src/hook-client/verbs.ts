@@ -526,6 +526,21 @@ const CANVAS: Record<ControlVerb, Row> = {
       limit: int("how many candidates to list (1–50, default 20)", 1),
     },
   },
+  ask: {
+    description:
+      "Worker: ask the node that dispatched you (your supervisor) one question when the task is unclear and you cannot proceed. Answers [askId]; the reply arrives later as a message in your terminal, so end your turn or work on something else. With no supervisor it fails: use report --state waiting --human-action instead.",
+    properties: { question: str("one question, at most 2000 characters") },
+    required: ["question"],
+  },
+  reply: {
+    description:
+      "Supervisor: answer a worker's question (the ask id is in the message you were given). Answer it yourself when the task or the person's instructions settle it; otherwise relay the question to a person verbatim and reply with their answer. Permission requests and a CLI's own questions go only to a person. Once per question.",
+    properties: {
+      ask: str("the ask id from the question"),
+      body: str("the answer, at most 2000 characters"),
+    },
+    required: ["ask", "body"],
+  },
 };
 
 // ---------------------------------------------------------------------------

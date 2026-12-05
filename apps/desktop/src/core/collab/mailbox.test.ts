@@ -135,6 +135,16 @@ describe("post", () => {
         })
       ).code,
     ).toBe("key_invalid");
+    // `ask:` 是问题状态行的键，`post` 不能冒用。
+    expect(
+      (
+        await refusalOf(sender, "post", {
+          to: receiver,
+          key: "ask:abc",
+          body: "hi",
+        })
+      ).code,
+    ).toBe("key_invalid");
     expect(
       (await refusalOf(sender, "post", { to: receiver, body: "hi" })).code,
     ).toBe("key_required");

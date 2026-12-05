@@ -1107,7 +1107,8 @@ async function gate(
       ),
       // 回流是应用替下级说的「做完了」，不是下级往上级终端里打字：连线照查，
       // 向上那条规矩不适用（Armadra#1062 S6）。
-      allowUpward: item.origin === "child-done",
+      // 提问（`ask`）是 worker 自己的话，同样沿主连线向上投；回答向下，不需要放行。
+      allowUpward: item.origin === "child-done" || item.origin === "ask",
     });
   }
   return observe(context, target);

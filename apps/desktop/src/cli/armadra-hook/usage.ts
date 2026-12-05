@@ -107,6 +107,13 @@ export const CANVAS_USAGE = `CANVAS:
                                       closed ends the item)
   handback --item ID --reason TEXT      hand a follow-up back to the coordinator
                                       (reason <= 100 chars, once per item)
+  ask --question TEXT                  worker: ask your supervisor one question when
+                                      the task is unclear; the answer comes back as
+                                      a message in your terminal (no supervisor:
+                                      use report --state waiting --human-action)
+  reply --ask ID --body TEXT          supervisor: answer a worker's question once
+                                      (answer it yourself if the task settles it,
+                                      otherwise relay it to a person verbatim)
   events [--limit N]                   read the coordinator's unacknowledged events
                                       (oldest first, default 20, max 50)
   intake [--limit N]                   coordinator only: undecided candidates from

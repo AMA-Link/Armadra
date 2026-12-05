@@ -592,6 +592,13 @@ describe("the dispatch memory convention", () => {
     expect(note).toContain("person/review");
   });
 
+  it("tells a worker to ask and a supervisor to reply, relaying to a person otherwise", () => {
+    const note = canvasToolNote();
+    expect(note).toContain("canvas_ask");
+    expect(note).toContain("canvas_reply");
+    expect(note).toContain("verbatim");
+  });
+
   it("tells the coordinator to judge intake by the rules, not the thread", () => {
     const note = canvasToolNote();
     expect(note).toContain("canvas_intake");

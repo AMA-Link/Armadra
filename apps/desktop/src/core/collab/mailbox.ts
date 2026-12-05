@@ -40,8 +40,11 @@ export const TTL_SECONDS = 86_400;
  */
 export const RECEIPT_KEY_PREFIX = "receipt:";
 
+/** `ask` 的状态行（`control/ask.ts`）：只是记录，不是一条要读的消息，收件箱与计数都不含它。 */
+export const ASK_KEY_PREFIX = "ask:";
+
 /** 拼进 SQL 的那一句：这一行不是回执。 */
-export const NOT_RECEIPT = `message_key NOT LIKE '${RECEIPT_KEY_PREFIX}%'`;
+export const NOT_RECEIPT = `message_key NOT LIKE '${RECEIPT_KEY_PREFIX}%' AND message_key NOT LIKE '${ASK_KEY_PREFIX}%'`;
 
 export const HELP_LINES = [
   "Armadra collaboration (pull-only, no automatic input):",
@@ -204,7 +207,8 @@ function post(
   if (
     key.length > 128 ||
     !/^[A-Za-z0-9\-_.:]+$/.test(key) ||
-    key.startsWith(RECEIPT_KEY_PREFIX)
+    key.startsWith(RECEIPT_KEY_PREFIX) ||
+    key.startsWith(ASK_KEY_PREFIX)
   ) {
     throw refuse(
       400,
@@ -310,7 +314,7 @@ function inbox(
         "FROM agent_mailbox m LEFT JOIN nodes n ON n.id = m.source_node_id " +
         "LEFT JOIN node_handles h ON h.node_id = m.source_node_id " +
         "WHERE m.workspace_id = ? AND m.target_node_id = ? AND m.acknowledged_at IS NULL " +
-        "AND m.expires_at > ? AND m.sequence > ? ORDER BY m.sequence LIMIT ?",
+        `AND m.expires_at > ? AND m.message_key NOT LIKE '${ASK_KEY_PREFIX}%' AND m.sequence > ? ORDER BY m.sequence LIMIT ?`,
     )
     .all(
       caller.node.workspaceId,
