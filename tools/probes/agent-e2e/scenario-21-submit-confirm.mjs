@@ -12,7 +12,6 @@
 //   * 吞掉的那个：上级收件箱里有一条 SUBMIT_UNCONFIRMED 回执，投递记录里有 outcome
 //     `unconfirmed` 的一行，队列项仍是 done（没有重发：下级只收到过一次任务）；
 //   * 正常回显的那个：没有回执，没有 `unconfirmed` 行。
-import { execFile, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
@@ -31,7 +30,6 @@ import { DatabaseSync } from "node:sqlite";
 import {
   cleanups,
   note,
-  root,
   scenario,
   startIsolatedCore,
   waitFor,
