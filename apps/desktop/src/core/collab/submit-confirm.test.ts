@@ -101,6 +101,26 @@ describe("submit confirmation", () => {
     expect(receipts()).toHaveLength(0);
   });
 
+  it("registers before the write, so a newTurn during the write counts", async () => {
+    let seenDuringWrite = -1;
+    Object.defineProperty(fixture.terminal, "submitError", {
+      configurable: true,
+      get: () => {
+        seenDuringWrite = submitConfirms().size();
+        return undefined;
+      },
+      set: () => undefined,
+    });
+    await send();
+    expect(seenDuringWrite).toBe(1);
+  });
+
+  it("a failed write leaves nothing to confirm", async () => {
+    fixture.terminal.submitError = new Error("pty closed");
+    await send();
+    expect(submitConfirms().size()).toBe(0);
+  });
+
   it("clears on a hook newTurn without a status frame", async () => {
     await send();
     submitConfirms().confirm(peer);

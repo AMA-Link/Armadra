@@ -43,7 +43,7 @@ import {
 import { checkScreen } from "../screen";
 import { recordDelivery } from "../deliveries";
 import { MAX_BODY_CHARS } from "../mailbox";
-import { watchSubmit } from "../submit-confirm";
+import { unwatchSubmit, watchSubmit } from "../submit-confirm";
 import {
   type Caller,
   type NodeRef,
@@ -802,6 +802,7 @@ export async function attempt(
       throw error;
     }
   }
+  watchSubmit(context, item, target, options, nowMs);
   try {
     const submitted = await submit(
       live.session.sessionId,
@@ -813,9 +814,9 @@ export async function attempt(
     );
     run?.afterSubmit(item, "applied", submitted?.inputRevision);
   } catch (error) {
-    // 写到一半失败：不知道对面收到了多少。它**不是**可以重试的那种失败，所以
-    // 这一条不回队列（`schedule/dispatch.ts:200-208` 的同一条规矩）。
+    // 写到一半失败：不知道对面收到了多少，不可重试，不回队列（`schedule/dispatch.ts:200-208`）。
     run?.afterSubmit(item, "uncertain");
+    unwatchSubmit(item);
     settle(context.database, item.id, "done", "WRITE_FAILED");
     const message = error instanceof Error ? error.message : String(error);
     const traced = trace(context, item, "unknown", traceId, "write-failed");
@@ -841,7 +842,6 @@ export async function attempt(
   }
 
   settle(context.database, item.id, "done", "DELIVERED");
-  watchSubmit(context, item, target, options, nowMs);
   const limits = sendLimits();
   limits.noteDelivered(queueActorId(item), item.targetNodeId, nowMs);
   // 下一跳的来源链从这里接上：目标再往外投时，链里已经有它的上游。

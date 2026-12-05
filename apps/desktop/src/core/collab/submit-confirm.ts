@@ -45,6 +45,11 @@ export class SubmitConfirms {
     this.arm(nowMs);
   }
 
+  /** 写入失败：撤掉这一条的登记。 */
+  forget(id: string): void {
+    this.pending.delete(id);
+  }
+
   /** 目标上报了新一轮：它名下所有待确认都算确认了。返回清掉几条。 */
   confirm(targetNodeId: string): number {
     let cleared = 0;
@@ -114,6 +119,7 @@ export function resetSubmitConfirms(): SubmitConfirms {
  * `send.ts` 在 `DELIVERED` 之后调的一处：目标的 CLI 有提交信号、且这次不是
  * `--unverified`，才登记待确认。
  */
+// 在写终端之前调用：hook 的 newTurn 可能在 `await submit` 返回前就到了。
 export function watchSubmit(
   context: CollabContext,
   item: QueueItem,
@@ -124,4 +130,9 @@ export function watchSubmit(
   if (options.unverified === true || target.agentId === null) return;
   if (!hasSubmitSignal(baseAgent(context.settings, target.agentId))) return;
   shared.register(item, nowMs);
+}
+
+/** 写入失败时撤销 {@link watchSubmit} 的登记。 */
+export function unwatchSubmit(item: QueueItem): void {
+  shared.forget(item.id);
 }
