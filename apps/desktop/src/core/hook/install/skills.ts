@@ -69,6 +69,12 @@ export function installedRevision(root: string): number | undefined {
 export interface SkillContent {
   /** The whole `SKILL.md`, revision trailer included. */
   skill(): string;
+  /**
+   * The reference files, path relative to the skill directory
+   * (`references/<topic>.md`) → text. Written beside `SKILL.md` by every
+   * install; the same texts `canvas help --topic` answers (contract §132).
+   */
+  references(): Record<string, string>;
   /** The canvas instructions appended to the system prompt. */
   instructions(skillPath: string): string;
   /** The shorter form Codex takes as `developer_instructions`. */

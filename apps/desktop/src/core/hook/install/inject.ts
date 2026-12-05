@@ -72,7 +72,12 @@ import {
   resolveClientBinary,
   writeAtomically,
 } from "./shared";
-import { SKILLS_ROOT, SKILL_NAME, skillContent } from "./skills";
+import {
+  SKILLS_ROOT,
+  SKILL_NAME,
+  type SkillContent,
+  skillContent,
+} from "./skills";
 import {
   shimTargetFor,
   windowsLauncherFiles,
@@ -156,6 +161,8 @@ export interface ArtifactLayout {
   readonly dir: string;
   /** The full `SKILL.md`. */
   readonly skill: string;
+  /** The directory holding `SKILL.md`; the references sit under it. */
+  readonly skillHome: string;
   /** The canvas instructions appended to the system prompt; not for Codex. */
   readonly instructions?: string;
   /** Claude's `--settings` file. */
@@ -210,6 +217,26 @@ function skillUnder(root: string, join: PathJoin): string {
   return join(root, SKILLS_ROOT, SKILL_NAME, "SKILL.md");
 }
 
+function skillHomeUnder(root: string, join: PathJoin): string {
+  return join(root, SKILLS_ROOT, SKILL_NAME);
+}
+
+/**
+ * The reference files of one injection, absolute path → text: every skill
+ * directory gets `references/<topic>.md` beside its `SKILL.md`.
+ */
+function referenceFiles(
+  layout: ArtifactLayout,
+  content: SkillContent,
+  join: PathJoin,
+): Map<string, string> {
+  const files = new Map<string, string>();
+  for (const [relative, text] of Object.entries(content.references())) {
+    files.set(join(layout.skillHome, ...relative.split("/")), text);
+  }
+  return files;
+}
+
 export function artifactLayout(
   dataDir: string,
   agentId: string,
@@ -232,6 +259,7 @@ export function artifactLayout(
         pluginDir,
         manifest: join(pluginDir, ".claude-plugin", "plugin.json"),
         skill: skillUnder(pluginDir, join),
+        skillHome: skillHomeUnder(pluginDir, join),
         modDir,
         modManifest: join(modDir, ".claude-plugin", "plugin.json"),
         modHooks: join(modDir, "hooks", "hooks.json"),
@@ -241,7 +269,12 @@ export function artifactLayout(
     }
     case "codex":
     case "grok":
-      return { dir, marker, skill: skillUnder(dir, join) };
+      return {
+        dir,
+        marker,
+        skill: skillUnder(dir, join),
+        skillHome: skillHomeUnder(dir, join),
+      };
     case "opencode": {
       const configDir = join(dir, "config");
       return {
@@ -251,6 +284,7 @@ export function artifactLayout(
         configDir,
         module: join(configDir, "plugins", "armadra-status.js"),
         skill: skillUnder(configDir, join),
+        skillHome: skillHomeUnder(configDir, join),
       };
     }
     case "pi":
@@ -261,6 +295,7 @@ export function artifactLayout(
         instructions,
         module: join(dir, "armadra-status.ts"),
         skill: skillUnder(dir, join),
+        skillHome: skillHomeUnder(dir, join),
         skillDir: join(dir, SKILLS_ROOT, SKILL_NAME),
         ...(agentId === "omp" ? { overlay: join(dir, "overlay.yml") } : {}),
       };
@@ -270,6 +305,7 @@ export function artifactLayout(
         marker,
         instructions,
         skill: skillUnder(dir, join),
+        skillHome: skillHomeUnder(dir, join),
         skillDir: join(dir, SKILLS_ROOT),
         config: join(dir, "config.json"),
         profile: join(dir, "profile.json"),
@@ -285,6 +321,7 @@ export function artifactLayout(
         manifest: join(pluginDir, "plugin.json"),
         pluginHooks: join(pluginDir, "hooks.json"),
         skill: skillUnder(pluginDir, join),
+        skillHome: skillHomeUnder(pluginDir, join),
         mcpConfig: join(dir, "armadra-mcp.json"),
         instructionsDir,
         instructions: join(
@@ -429,6 +466,9 @@ export function artifactFiles(
   const files = new Map<string, string>();
   if (content !== undefined) {
     files.set(layout.skill, content.skill());
+    for (const [path, text] of referenceFiles(layout, content, join)) {
+      files.set(path, text);
+    }
     if (layout.instructions !== undefined) {
       const instructions = content.instructions(layout.skill);
       files.set(
@@ -1059,6 +1099,7 @@ function current(
   ) {
     return undefined;
   }
+  const skillText = skillContent();
   const expected = [
     layout.settings,
     layout.settingsPermission,
@@ -1072,9 +1113,13 @@ function current(
     layout.overlay,
     layout.config,
     layout.profile,
-    ...(skillContent() === undefined
+    ...(skillText === undefined
       ? []
-      : [layout.skill, layout.instructions]),
+      : [
+          layout.skill,
+          layout.instructions,
+          ...referenceFiles(layout, skillText, nativeJoin).keys(),
+        ]),
   ].filter((path): path is string => path !== undefined);
   return expected.every(isFile) ? marker : undefined;
 }

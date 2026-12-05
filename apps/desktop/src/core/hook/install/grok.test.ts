@@ -77,6 +77,7 @@ describe("injectionFromLayout(grok)", () => {
   const layout = artifactLayout("/data", "grok");
   const content = {
     skill: () => "SKILL",
+    references: () => ({}),
     instructions: () => "INSTRUCTIONS",
     developerInstructions: (path: string) => `读 ${path}\n了解画布动词。`,
   };
