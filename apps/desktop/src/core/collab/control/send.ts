@@ -43,6 +43,7 @@ import {
 import { checkScreen } from "../screen";
 import { recordDelivery } from "../deliveries";
 import { MAX_BODY_CHARS } from "../mailbox";
+import { watchSubmit } from "../submit-confirm";
 import {
   type Caller,
   type NodeRef,
@@ -104,7 +105,6 @@ import { type Outcome, raw } from "./outcome";
  * 一条硬规矩贯穿全文，与 `schedule/dispatch.ts` 同源：
  * **`awaiting-approval` 的节点在任何参数组合下都不会被写入正文。**
  */
-
 export const DELIVERY_PROTOCOL = "armadra.delivery.v1";
 
 /** 发一个 `ESC` 之后，最多等这么久等一条 `idle`（§4.5）。 */
@@ -841,6 +841,7 @@ export async function attempt(
   }
 
   settle(context.database, item.id, "done", "DELIVERED");
+  watchSubmit(context, item, target, options, nowMs);
   const limits = sendLimits();
   limits.noteDelivered(queueActorId(item), item.targetNodeId, nowMs);
   // 下一跳的来源链从这里接上：目标再往外投时，链里已经有它的上游。
