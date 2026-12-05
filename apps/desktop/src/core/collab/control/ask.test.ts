@@ -90,6 +90,7 @@ describe("ask", () => {
     expect(body.to).toBe(boss);
     const written = fixture.terminal.submits[0]?.data ?? "";
     expect(written).toContain("from: worker");
+    expect(written).toContain("via: ask");
     expect(written).toContain("Question from worker");
     expect(written).toContain("要兼容 v1 吗？");
     expect(written).toContain(`reply --ask ${body.askId as string}`);
@@ -143,6 +144,7 @@ describe("reply", () => {
     expect(body.to).toBe(worker);
     const written = fixture.terminal.submits[0]?.data ?? "";
     expect(written).toContain("from: boss");
+    expect(written).toContain("via: ask-reply");
     expect(written).toContain("兼容，保留 v1 字段");
     expect(written).toContain(`ask ${askId}`);
     expect(open()).toBe(0);

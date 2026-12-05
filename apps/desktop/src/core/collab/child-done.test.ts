@@ -100,13 +100,19 @@ describe("noteChildDone", () => {
     expect(first).toContain("endReason: unreported");
     expect(first).not.toContain("retry");
 
+    let tick = 0;
     const touch = (extra: string) =>
       fixture.database
         .prepare(
           "INSERT INTO agent_status (node_id, workspace_id, agent_id, updated_at, ended_by) VALUES (?, ?, 'codex', ?, ?) " +
             "ON CONFLICT(node_id) DO UPDATE SET updated_at = excluded.updated_at, ended_by = excluded.ended_by",
         )
-        .run(child, fixture.workspaceId, new Date().toISOString(), extra);
+        .run(
+          child,
+          fixture.workspaceId,
+          `2026-12-05T00:00:0${(tick += 1)}Z`,
+          extra,
+        );
     touch("stale");
     finishTurn();
     const second = pendingFor(fixture.database, main, 0)[1]?.body ?? "";

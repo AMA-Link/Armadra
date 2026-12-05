@@ -1,7 +1,7 @@
 import { runDeliveryBridge } from "../../runs/registry";
 import { kickWake } from "./kick-wake";
 import { CHILD_DONE_SENDER } from "../child-done";
-import { briefedBody } from "../worker-brief";
+import { askVia, briefedBody } from "../worker-brief";
 import { expectedProcesses, paneRunsAgent } from "../../agent/launch";
 import {
   baseAgent,
@@ -779,7 +779,10 @@ export async function attempt(
         }
       : { sourceNodeId: item.sourceNodeId! }),
     sourceName,
-    trail: wake || childDone ? WAKE_VIA : renderTrail(context, item.trail),
+    trail:
+      wake || childDone
+        ? WAKE_VIA
+        : (askVia(item) ?? renderTrail(context, item.trail)),
     body,
   });
   const traceId = nonce(16);

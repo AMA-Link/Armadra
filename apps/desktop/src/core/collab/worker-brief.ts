@@ -119,3 +119,10 @@ export function briefedBody(
     task: item.body,
   });
 }
+
+/** 提问与回答的来源链为空：信封的 `via:` 写来源的种类，不留空。 */
+export function askVia(item: QueueItem): string | undefined {
+  return item.origin === "ask" || item.origin === "ask-reply"
+    ? item.origin
+    : undefined;
+}
