@@ -409,6 +409,20 @@ SSH 节点的适配器起在执行主机上（`ssh.ts`）：`host.ts` 的 transp
 事件记进每页 500 条的缓冲，不发输入、不算租约，所以 `read --mode console / network`
 读得到第一次驱动之前的记录。headless 后端从开标签起就在记。
 
+### Agent dialects
+
+各家 CLI 与通用行为不一样的地方，一家集中在 `core/agent/dialects/<agent>.ts` 的一个 `AgentDialect`
+（类型在 `dialects/types.ts`，注册表与 `dialectFor` / `dialectOf` 在 `dialects/index.ts`）：审批答复键
+（`approvalKeys`）、画面签名（`screen`）、状态来源（`stateSource`）、启动闸策略与配置目录
+（`launchGate`、`configDir`）、ACP 适配器行（`acp`，含 `extRequests` 与 `sessionMeta`）、hook 能力
+（`capabilities`、`answersOnCanvas`）。`agent/approvals.ts`、`screen-gate.ts`、`state-source.ts`、
+`launch-gate.ts`、`acp/adapters.ts`、`hook/capabilities.ts`、`hook/approvals.ts` 只从注册表查表，保留
+各自的通用机制（通用菜单判据与门逻辑、通道门、闸门队列、argv 拼装）和原有的导出名。`custom:*`
+先按它的 base 解出内置 id 再查，没有方言的 id 落到各表的缺省（答复键 `y` / `n`，其余缺席）。
+启动元数据（程序、参数、权限旗标、提示投递）仍在 `agent/registry.ts`。新增一家 Agent：加一个方言
+文件并登记进 `DIALECTS`；`agent/dialects/dialects.test.ts` 的快照锁住每家的表。history、timeline、
+hook 的 install 与 normalize 本来就是每家一个文件，不在方言里。
+
 ## 5. 数据模型与持久化
 
 ```text
