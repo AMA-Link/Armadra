@@ -1,0 +1,1252 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`agent dialect tables > pins every agent's effective values 1`] = `
+{
+  "agy": {
+    "acp": {
+      "agentId": "agy",
+      "args": [
+        "acp",
+      ],
+      "canvasTools": "mcp",
+      "expectedProcess": [
+        "agy",
+      ],
+      "extRequests": {},
+      "injection": {
+        "mcp": true,
+        "reuse": [],
+      },
+      "launchPlan": {
+        "args": [
+          "acp",
+          "--extra",
+        ],
+        "modeId": "default",
+      },
+      "metaOnNew": null,
+      "metaVerified": false,
+      "modes": {
+        "auto-edit": {
+          "modeId": "accept-edits",
+        },
+        "default": {
+          "modeId": "default",
+        },
+        "full-auto": {
+          "args": [
+            "--dangerously-skip-permissions",
+          ],
+        },
+        "plan": {
+          "modeId": "plan",
+        },
+      },
+      "profileFlag": null,
+      "program": "agy",
+      "resume": "load",
+      "sessionId": "same",
+      "sessionMeta": {
+        "effective": null,
+        "empty": null,
+        "raw": {
+          "antigravity": {
+            "systemPrompt": {
+              "append": "canvas notes",
+            },
+          },
+        },
+      },
+      "support": "native",
+      "trailingArgs": null,
+    },
+    "approvalKeys": {
+      "allow": "",
+      "deny": "",
+    },
+    "approvalKeysByRawId": {
+      "allow": "",
+      "deny": "",
+    },
+    "base": "agy",
+    "hooks": {
+      "hooks": false,
+      "subagent": false,
+    },
+    "launchGate": {
+      "configDir": "/home/u/.agy",
+      "configDirWithEnv": "/home/u/.agy",
+      "policy": {
+        "concurrency": Infinity,
+        "holdMs": 0,
+        "jitterMs": [
+          0,
+          0,
+        ],
+      },
+    },
+    "screen": {
+      "profile": {
+        "agent": "agy",
+        "dialogIds": [
+          "agy.folder-trust",
+          "agy.approval",
+          "agy.artifact-pending",
+          "agy.artifact-panel",
+          "agy.artifact-comments",
+        ],
+        "prompt": "/^\\s*\\? for shortcuts\\s+\\S.*·/",
+      },
+      "table": {
+        "dialogs": [
+          {
+            "id": "agy.folder-trust",
+            "pattern": "/Yes, I trust this folder|Do you trust the contents of this project\\?/",
+            "source": "Antigravity CLI 1.5.16 本机真画面（tmux / PTY，2026-11-24）",
+            "sticky": null,
+            "verified": true,
+          },
+          {
+            "id": "agy.approval",
+            "pattern": "/Yes, allow creation|No, deny creation|Yes, and always allow|No, and always deny|Yes, grant permission for/",
+            "source": "Antigravity CLI 1.5.16 本机真画面的开卡（2026-11-24，选项 \`Yes, allow creation\` / \`Yes, and always allow non-workspace access\` / \`No, deny creation\`）；1.5.17 二进制一致",
+            "sticky": null,
+            "verified": true,
+          },
+          {
+            "id": "agy.artifact-pending",
+            "pattern": "/\\d+ artifacts? · \\/artifact to review/",
+            "source": "Antigravity CLI 1.5.17 二进制反汇编（格式串 \`%d %s · /artifact to review\`），没有真画面",
+            "sticky": true,
+            "verified": false,
+          },
+          {
+            "id": "agy.artifact-panel",
+            "pattern": "/^\\s*Action required(?: \\(\\d+ left\\))?\\s*$|[□✓✗] (?:new|approved|rejected)\\b/",
+            "source": "Antigravity CLI 1.5.17 二进制反汇编（ArtifactViewModel 的渲染：\`Action required (%d left)\`、\`□ new\` / \`✓ approved\` / \`✗ rejected\`），没有真画面",
+            "sticky": null,
+            "verified": false,
+          },
+          {
+            "id": "agy.artifact-comments",
+            "pattern": "/You have \\d+ unsent comment\\(s\\)\\. Send to agent\\?|Comments will be discarded if you modify the artifact\\. Open editor\\?/",
+            "source": "Antigravity CLI 1.5.17 二进制反汇编（字面量 \`You have %d unsent comment(s). Send to agent?\` 与 \`Comments will be discarded if you modify the artifact. Open editor?\`），没有真画面",
+            "sticky": null,
+            "verified": false,
+          },
+        ],
+        "prompt": {
+          "pattern": "/^\\s*\\? for shortcuts\\s+\\S.*·/",
+          "source": "Antigravity CLI 1.5.16 本机真画面的空闲页脚与开卡画面（tmux / PTY，2026-11-24；开卡时左侧是 \`esc to cancel\`）；1.5.17 二进制一致",
+          "verified": true,
+        },
+      },
+    },
+    "stateSource": null,
+  },
+  "ama": {
+    "acp": {
+      "agentId": "ama",
+      "args": [
+        "--mode",
+        "acp",
+      ],
+      "canvasTools": "runners",
+      "expectedProcess": [
+        "ama",
+        "ama.cjs",
+      ],
+      "extRequests": {},
+      "injection": {
+        "mcp": false,
+        "reuse": [],
+      },
+      "launchPlan": {
+        "args": [
+          "--mode",
+          "acp",
+          "--profile",
+          "/profile.json",
+          "--extra",
+        ],
+        "modeId": "default",
+      },
+      "metaOnNew": null,
+      "metaVerified": null,
+      "modes": {
+        "auto-edit": {
+          "modeId": "auto-edit",
+        },
+        "default": {
+          "modeId": "default",
+        },
+        "full-auto": {
+          "modeId": "full-auto",
+        },
+        "plan": {
+          "modeId": "plan",
+        },
+      },
+      "profileFlag": "--profile",
+      "program": "ama",
+      "resume": "resume",
+      "sessionId": "same",
+      "sessionMeta": {
+        "effective": null,
+        "empty": null,
+        "raw": null,
+      },
+      "support": "native",
+      "trailingArgs": null,
+    },
+    "approvalKeys": {
+      "allow": "y
+",
+      "deny": "n
+",
+    },
+    "approvalKeysByRawId": {
+      "allow": "y
+",
+      "deny": "n
+",
+    },
+    "base": "ama",
+    "hooks": {
+      "hooks": true,
+      "subagent": false,
+    },
+    "launchGate": {
+      "configDir": "/home/u/.ama",
+      "configDirWithEnv": "/home/u/.ama",
+      "policy": {
+        "concurrency": Infinity,
+        "holdMs": 0,
+        "jitterMs": [
+          0,
+          0,
+        ],
+      },
+    },
+    "screen": {
+      "profile": null,
+      "table": null,
+    },
+    "stateSource": "extension",
+  },
+  "claude": {
+    "acp": {
+      "agentId": "claude",
+      "args": [],
+      "canvasTools": "mcp",
+      "expectedProcess": [
+        "claude-agent-acp",
+      ],
+      "extRequests": {},
+      "injection": {
+        "mcp": true,
+        "mods": true,
+        "reuse": [],
+      },
+      "launchPlan": {
+        "args": [
+          "--extra",
+        ],
+        "modeId": "default",
+      },
+      "metaOnNew": null,
+      "metaVerified": null,
+      "modes": {
+        "auto-edit": {
+          "modeId": "acceptEdits",
+        },
+        "default": {
+          "modeId": "default",
+        },
+        "full-auto": {
+          "modeId": "bypassPermissions",
+        },
+        "plan": {
+          "modeId": "plan",
+        },
+      },
+      "profileFlag": null,
+      "program": "claude-agent-acp",
+      "resume": "load",
+      "sessionId": "same",
+      "sessionMeta": {
+        "effective": null,
+        "empty": null,
+        "raw": null,
+      },
+      "support": "official",
+      "trailingArgs": null,
+    },
+    "approvalKeys": {
+      "allow": "1
+",
+      "deny": "3
+",
+    },
+    "approvalKeysByRawId": {
+      "allow": "1
+",
+      "deny": "3
+",
+    },
+    "base": "claude",
+    "hooks": {
+      "hooks": true,
+      "subagent": true,
+    },
+    "launchGate": {
+      "configDir": "/home/u/.claude",
+      "configDirWithEnv": "/cl",
+      "policy": {
+        "concurrency": Infinity,
+        "holdMs": 0,
+        "jitterMs": [
+          0,
+          0,
+        ],
+      },
+    },
+    "screen": {
+      "profile": {
+        "agent": "claude",
+        "dialogIds": [
+          "claude.workspace-trust",
+          "claude.bypass-permissions-warning",
+          "claude.auto-mode-default",
+        ],
+        "prompt": "/^\\s*[│|]?\\s*[❯>]\\s*[│|]?\\s*$|\\? for shortcuts|\\(shift\\+tab to cycle\\)/",
+      },
+      "table": {
+        "dialogs": [
+          {
+            "id": "claude.workspace-trust",
+            "pattern": "/Is this a project you created or one you trust\\?|Yes, I trust this folder/i",
+            "source": "Claude Code 2.1.286 安装包字符串",
+            "sticky": null,
+            "verified": true,
+          },
+          {
+            "id": "claude.bypass-permissions-warning",
+            "pattern": "/Claude Code running in Bypass Permissions mode/i",
+            "source": "Claude Code 2.1.286 安装包字符串",
+            "sticky": null,
+            "verified": true,
+          },
+          {
+            "id": "claude.auto-mode-default",
+            "pattern": "/Make auto mode your default permission mode\\?|Yes, set auto mode as my default permission mode/i",
+            "source": "Claude Code 2.1.286 安装包字符串与本机画面（2026-10-02）",
+            "sticky": null,
+            "verified": true,
+          },
+        ],
+        "prompt": {
+          "pattern": "/^\\s*[│|]?\\s*[❯>]\\s*[│|]?\\s*$|\\? for shortcuts|\\(shift\\+tab to cycle\\)/",
+          "source": "Claude Code 2.1.286 本机画面",
+          "verified": true,
+        },
+      },
+    },
+    "stateSource": "hook",
+  },
+  "codex": {
+    "acp": {
+      "agentId": "codex",
+      "args": [],
+      "canvasTools": "mcp",
+      "expectedProcess": [
+        "codex-acp",
+      ],
+      "extRequests": {},
+      "injection": {
+        "mcp": true,
+        "reuse": [
+          "env",
+        ],
+      },
+      "launchPlan": {
+        "args": [
+          "--extra",
+        ],
+        "modeId": "workspace-write",
+      },
+      "metaOnNew": null,
+      "metaVerified": null,
+      "modes": {
+        "auto-edit": {
+          "modeId": "agent",
+        },
+        "default": {
+          "modeId": "workspace-write",
+        },
+        "full-auto": {
+          "modeId": "agent-full-access",
+        },
+        "plan": {
+          "modeId": "read-only",
+        },
+      },
+      "profileFlag": null,
+      "program": "codex-acp",
+      "resume": "load",
+      "sessionId": "same",
+      "sessionMeta": {
+        "effective": null,
+        "empty": null,
+        "raw": null,
+      },
+      "support": "official",
+      "trailingArgs": null,
+    },
+    "approvalKeys": {
+      "allow": "y
+",
+      "deny": "n
+",
+    },
+    "approvalKeysByRawId": {
+      "allow": "y
+",
+      "deny": "n
+",
+    },
+    "base": "codex",
+    "hooks": {
+      "hooks": true,
+      "subagent": true,
+    },
+    "launchGate": {
+      "configDir": "/home/u/.codex",
+      "configDirWithEnv": "/cx",
+      "policy": {
+        "concurrency": 1,
+        "holdMs": 6000,
+        "jitterMs": [
+          500,
+          1500,
+        ],
+      },
+    },
+    "screen": {
+      "profile": {
+        "agent": "codex",
+        "dialogIds": [
+          "codex.folder-trust",
+          "codex.update",
+          "codex.hooks-review",
+          "codex.model-migration",
+          "codex.sign-in",
+          "codex.rate-limit-switch",
+          "codex.full-access-warning",
+          "codex.mcp-install",
+          "codex.database-rebuilt",
+        ],
+        "prompt": "/^\\s*›(?!\\s*\\d+\\.)(?!\\s*(?:Waiting for startup|Resuming session|Forking session))/",
+      },
+      "table": {
+        "dialogs": [
+          {
+            "id": "codex.folder-trust",
+            "pattern": "/Trust this folder\\?|\\bTrust and continue\\b|Your trust decision will be saved/",
+            "source": "Codex 0.159.3 本机画面；0.160.0 安装包字符串",
+            "sticky": null,
+            "verified": true,
+          },
+          {
+            "id": "codex.update",
+            "pattern": "/Update available\\b|Update now \\(runs|Skip until next version|See full release notes/",
+            "source": "Codex 0.155.1 本机画面；0.160.0 安装包字符串",
+            "sticky": null,
+            "verified": true,
+          },
+          {
+            "id": "codex.hooks-review",
+            "pattern": "/Hooks need review|Trust all and continue|Continue without trusting \\(hooks won't run\\)/",
+            "source": "Codex 0.160.0 安装包字符串（startup_hooks_review）",
+            "sticky": null,
+            "verified": true,
+          },
+          {
+            "id": "codex.model-migration",
+            "pattern": "/Codex just got an upgrade\\. Introducing|\\bTry new model\\b|\\bUse existing model\\b/",
+            "source": "Codex 0.160.0 安装包字符串（model_migration）",
+            "sticky": null,
+            "verified": true,
+          },
+          {
+            "id": "codex.sign-in",
+            "pattern": "/Choose how you want to use Codex|Sign in with ChatGPT to use Codex as part of your paid plan|Provide your own API key/",
+            "source": "Codex 0.160.0 安装包字符串（onboarding）",
+            "sticky": null,
+            "verified": true,
+          },
+          {
+            "id": "codex.rate-limit-switch",
+            "pattern": "/Switch to .+ for lower credit usage\\?|Keep current model \\(never show again\\)/",
+            "source": "Codex 0.160.0 安装包字符串",
+            "sticky": null,
+            "verified": true,
+          },
+          {
+            "id": "codex.full-access-warning",
+            "pattern": "/Yes, continue anyway|Apply full access for this session/",
+            "source": "Codex 0.160.0 安装包字符串",
+            "sticky": null,
+            "verified": true,
+          },
+          {
+            "id": "codex.mcp-install",
+            "pattern": "/Install MCP servers\\?/",
+            "source": "Codex 0.160.0 安装包字符串",
+            "sticky": null,
+            "verified": true,
+          },
+          {
+            "id": "codex.database-rebuilt",
+            "pattern": "/Codex rebuilt its local database|Codex detected a damaged local database/",
+            "source": "Codex 0.160.0 安装包字符串",
+            "sticky": null,
+            "verified": true,
+          },
+        ],
+        "prompt": {
+          "pattern": "/^\\s*›(?!\\s*\\d+\\.)(?!\\s*(?:Waiting for startup|Resuming session|Forking session))/",
+          "source": "Codex 0.159.3 本机画面；0.160.0 安装包字符串",
+          "verified": true,
+        },
+      },
+    },
+    "stateSource": "hook",
+  },
+  "copilot": {
+    "acp": {
+      "agentId": "copilot",
+      "args": [
+        "--acp",
+        "--stdio",
+      ],
+      "canvasTools": "mcp",
+      "expectedProcess": [
+        "copilot",
+      ],
+      "extRequests": {},
+      "injection": {
+        "mcp": true,
+        "mcpViaArgs": true,
+        "reuse": [
+          "args",
+          "env",
+        ],
+      },
+      "launchPlan": {
+        "args": [
+          "--acp",
+          "--stdio",
+          "--inject",
+          "x",
+          "--extra",
+        ],
+      },
+      "metaOnNew": null,
+      "metaVerified": null,
+      "modes": {
+        "auto-edit": {
+          "args": [
+            "--allow-tool=write",
+          ],
+        },
+        "default": {},
+        "full-auto": {
+          "args": [
+            "--allow-all-tools",
+          ],
+        },
+        "plan": {
+          "args": [
+            "--plan",
+          ],
+        },
+      },
+      "profileFlag": null,
+      "program": "copilot",
+      "resume": "none",
+      "sessionId": "opaque",
+      "sessionMeta": {
+        "effective": null,
+        "empty": null,
+        "raw": null,
+      },
+      "support": "native",
+      "trailingArgs": null,
+    },
+    "approvalKeys": {
+      "allow": "y
+",
+      "deny": "n
+",
+    },
+    "approvalKeysByRawId": {
+      "allow": "y
+",
+      "deny": "n
+",
+    },
+    "base": "copilot",
+    "hooks": {
+      "hooks": true,
+      "subagent": false,
+    },
+    "launchGate": {
+      "configDir": "/home/u/.copilot",
+      "configDirWithEnv": "/home/u/.copilot",
+      "policy": {
+        "concurrency": Infinity,
+        "holdMs": 0,
+        "jitterMs": [
+          0,
+          0,
+        ],
+      },
+    },
+    "screen": {
+      "profile": {
+        "agent": "copilot",
+        "dialogIds": [
+          "copilot.folder-trust",
+        ],
+        "prompt": null,
+      },
+      "table": {
+        "dialogs": [
+          {
+            "id": "copilot.folder-trust",
+            "pattern": "/Confirm folder trust|Do you trust the files in this folder\\?|Yes, and remember this folder for future sessions|Copilot may attempt to read, modify, and execute files/i",
+            "source": "GitHub 官方文档《Using GitHub Copilot CLI》（2026-10 查阅），本机未安装",
+            "sticky": null,
+            "verified": false,
+          },
+        ],
+        "prompt": null,
+      },
+    },
+    "stateSource": "hook",
+  },
+  "custom:wrapped": {
+    "acp": {
+      "agentId": "opencode",
+      "args": [
+        "--flag",
+        "acp",
+      ],
+      "canvasTools": "mcp",
+      "expectedProcess": [
+        "opencode",
+        "my-opencode",
+      ],
+      "extRequests": {},
+      "injection": {
+        "mcp": true,
+        "reuse": [
+          "env",
+        ],
+      },
+      "launchPlan": {
+        "args": [
+          "--flag",
+          "acp",
+          "--extra",
+        ],
+        "modeId": "build",
+      },
+      "metaOnNew": null,
+      "metaVerified": null,
+      "modes": {
+        "auto-edit": null,
+        "default": {
+          "modeId": "build",
+        },
+        "full-auto": null,
+        "plan": {
+          "modeId": "plan",
+        },
+      },
+      "profileFlag": null,
+      "program": "/opt/bin/my-opencode",
+      "resume": "load",
+      "sessionId": "same",
+      "sessionMeta": {
+        "effective": null,
+        "empty": null,
+        "raw": null,
+      },
+      "support": "native",
+      "trailingArgs": null,
+    },
+    "approvalKeys": {
+      "allow": "
+",
+      "deny": "",
+    },
+    "approvalKeysByRawId": {
+      "allow": "y
+",
+      "deny": "n
+",
+    },
+    "base": "opencode",
+    "hooks": {
+      "hooks": true,
+      "subagent": false,
+    },
+    "launchGate": {
+      "configDir": "/home/u/.opencode",
+      "configDirWithEnv": "/home/u/.opencode",
+      "policy": {
+        "concurrency": Infinity,
+        "holdMs": 0,
+        "jitterMs": [
+          0,
+          0,
+        ],
+      },
+    },
+    "screen": {
+      "profile": null,
+      "table": {
+        "dialogs": [],
+        "prompt": null,
+      },
+    },
+    "stateSource": "extension",
+  },
+  "grok": {
+    "acp": {
+      "agentId": "grok",
+      "args": [
+        "agent",
+        "--no-leader",
+      ],
+      "canvasTools": "mcp",
+      "expectedProcess": [
+        "grok",
+        "grok-native",
+      ],
+      "extRequests": {
+        "_x.ai/exit_plan_mode": {
+          "card": {
+            "body": "plan",
+            "sessionId": "s",
+            "title": "Plan",
+            "toolCallId": "t",
+          },
+          "kind": "plan-approval",
+          "reply": {
+            "approved": true,
+          },
+          "verified": false,
+        },
+      },
+      "injection": {
+        "mcp": true,
+        "reuse": [],
+      },
+      "launchPlan": {
+        "args": [
+          "agent",
+          "--no-leader",
+          "--extra",
+          "stdio",
+        ],
+        "modeId": "default",
+        "trailingArgs": [
+          "stdio",
+        ],
+      },
+      "metaOnNew": true,
+      "metaVerified": true,
+      "modes": {
+        "auto-edit": null,
+        "default": {
+          "modeId": "default",
+        },
+        "full-auto": {
+          "args": [
+            "--always-approve",
+          ],
+        },
+        "plan": null,
+      },
+      "profileFlag": null,
+      "program": "grok",
+      "resume": "load",
+      "sessionId": "same",
+      "sessionMeta": {
+        "effective": {
+          "rules": "canvas notes",
+        },
+        "empty": null,
+        "raw": {
+          "rules": "canvas notes",
+        },
+      },
+      "support": "native",
+      "trailingArgs": [
+        "stdio",
+      ],
+    },
+    "approvalKeys": {
+      "allow": "",
+      "deny": "",
+    },
+    "approvalKeysByRawId": {
+      "allow": "",
+      "deny": "",
+    },
+    "base": "grok",
+    "hooks": {
+      "hooks": true,
+      "subagent": false,
+    },
+    "launchGate": {
+      "configDir": "/home/u/.grok",
+      "configDirWithEnv": "/home/u/.grok",
+      "policy": {
+        "concurrency": Infinity,
+        "holdMs": 0,
+        "jitterMs": [
+          0,
+          0,
+        ],
+      },
+    },
+    "screen": {
+      "profile": {
+        "agent": "grok",
+        "dialogIds": [
+          "grok.folder-trust",
+          "grok.approval",
+          "grok.plan-review",
+        ],
+        "prompt": "/^\\s*│\\s*❯(?:\\s|$)/",
+      },
+      "table": {
+        "dialogs": [
+          {
+            "id": "grok.folder-trust",
+            "pattern": "/Do you trust the contents of this directory\\?|Grok Build may run or modify contents in this directory/",
+            "source": "Grok Build 1.0.92 本机画面（tmux / PTY，2026-11-24）",
+            "sticky": null,
+            "verified": true,
+          },
+          {
+            "id": "grok.approval",
+            "pattern": "/^\\s*[┃|]\\s+\\d\\s+\\([○●]\\)\\s+\\S|\\d\\/\\d:select\\s+[│|]\\s+Tab:next option/",
+            "source": "Grok Build 1.0.92 本机画面（tmux，2026-11-24）",
+            "sticky": null,
+            "verified": true,
+          },
+          {
+            "id": "grok.plan-review",
+            "pattern": "/a approve\\s+\\|\\s+s request changes|a:approve\\s+│\\s+q:quit plan|·\\s+plan approval\\s+─*╯/",
+            "source": "Grok Build 1.0.92 本机画面（审查实测，2026-11-25）",
+            "sticky": null,
+            "verified": true,
+          },
+        ],
+        "prompt": {
+          "pattern": "/^\\s*│\\s*❯(?:\\s|$)/",
+          "source": "Grok Build 1.0.92 本机画面（tmux，2026-11-24）",
+          "verified": true,
+        },
+      },
+    },
+    "stateSource": "transcript",
+  },
+  "omp": {
+    "acp": {
+      "agentId": "omp",
+      "args": [
+        "acp",
+      ],
+      "canvasTools": "mcp",
+      "expectedProcess": [
+        "omp",
+      ],
+      "extRequests": {},
+      "injection": {
+        "mcp": true,
+        "reuse": [
+          "args",
+        ],
+      },
+      "launchPlan": {
+        "args": [
+          "acp",
+          "--inject",
+          "x",
+          "--extra",
+        ],
+        "modeId": "default",
+      },
+      "metaOnNew": null,
+      "metaVerified": null,
+      "modes": {
+        "auto-edit": {
+          "args": [
+            "--approval-mode",
+            "write",
+          ],
+        },
+        "default": {
+          "modeId": "default",
+        },
+        "full-auto": {
+          "args": [
+            "--approval-mode",
+            "yolo",
+          ],
+        },
+        "plan": {
+          "modeId": "plan",
+        },
+      },
+      "profileFlag": null,
+      "program": "omp",
+      "resume": "load",
+      "sessionId": "same",
+      "sessionMeta": {
+        "effective": null,
+        "empty": null,
+        "raw": null,
+      },
+      "support": "native",
+      "trailingArgs": null,
+    },
+    "approvalKeys": {
+      "allow": "y
+",
+      "deny": "n
+",
+    },
+    "approvalKeysByRawId": {
+      "allow": "y
+",
+      "deny": "n
+",
+    },
+    "base": "omp",
+    "hooks": {
+      "hooks": true,
+      "subagent": false,
+    },
+    "launchGate": {
+      "configDir": "/home/u/.omp",
+      "configDirWithEnv": "/home/u/.omp",
+      "policy": {
+        "concurrency": Infinity,
+        "holdMs": 0,
+        "jitterMs": [
+          0,
+          0,
+        ],
+      },
+    },
+    "screen": {
+      "profile": {
+        "agent": "omp",
+        "dialogIds": [
+          "omp.project-trust",
+        ],
+        "prompt": null,
+      },
+      "table": {
+        "dialogs": [
+          {
+            "id": "omp.project-trust",
+            "pattern": "/Trust project folder\\?|Trust \\(this session only\\)|Do not trust \\(this session only\\)/",
+            "source": "按同源的 Pi 1.0.0 推断；OMP 官方文档只提到 \`omp setup\`，本机未安装",
+            "sticky": null,
+            "verified": false,
+          },
+        ],
+        "prompt": null,
+      },
+    },
+    "stateSource": "extension",
+  },
+  "opencode": {
+    "acp": {
+      "agentId": "opencode",
+      "args": [
+        "acp",
+      ],
+      "canvasTools": "mcp",
+      "expectedProcess": [
+        "opencode",
+      ],
+      "extRequests": {},
+      "injection": {
+        "mcp": true,
+        "reuse": [
+          "env",
+        ],
+      },
+      "launchPlan": {
+        "args": [
+          "acp",
+          "--extra",
+        ],
+        "modeId": "build",
+      },
+      "metaOnNew": null,
+      "metaVerified": null,
+      "modes": {
+        "auto-edit": null,
+        "default": {
+          "modeId": "build",
+        },
+        "full-auto": null,
+        "plan": {
+          "modeId": "plan",
+        },
+      },
+      "profileFlag": null,
+      "program": "opencode",
+      "resume": "load",
+      "sessionId": "same",
+      "sessionMeta": {
+        "effective": null,
+        "empty": null,
+        "raw": null,
+      },
+      "support": "native",
+      "trailingArgs": null,
+    },
+    "approvalKeys": {
+      "allow": "
+",
+      "deny": "",
+    },
+    "approvalKeysByRawId": {
+      "allow": "
+",
+      "deny": "",
+    },
+    "base": "opencode",
+    "hooks": {
+      "hooks": true,
+      "subagent": false,
+    },
+    "launchGate": {
+      "configDir": "/home/u/.opencode",
+      "configDirWithEnv": "/home/u/.opencode",
+      "policy": {
+        "concurrency": Infinity,
+        "holdMs": 0,
+        "jitterMs": [
+          0,
+          0,
+        ],
+      },
+    },
+    "screen": {
+      "profile": null,
+      "table": {
+        "dialogs": [],
+        "prompt": null,
+      },
+    },
+    "stateSource": "extension",
+  },
+  "pi": {
+    "acp": {
+      "agentId": "pi",
+      "args": [
+        "--mode",
+        "acp",
+        "--bridge",
+        "pi",
+      ],
+      "canvasTools": "mcp",
+      "expectedProcess": [
+        "ama",
+        "ama.cjs",
+      ],
+      "extRequests": {},
+      "injection": {
+        "mcp": true,
+        "passthrough": "--",
+        "reuse": [
+          "args",
+        ],
+      },
+      "launchPlan": {
+        "args": [
+          "--mode",
+          "acp",
+          "--bridge",
+          "pi",
+          "--",
+          "--inject",
+          "x",
+          "--extra",
+        ],
+        "modeId": "default",
+      },
+      "metaOnNew": null,
+      "metaVerified": null,
+      "modes": {
+        "auto-edit": {
+          "modeId": "auto-edit",
+        },
+        "default": {
+          "modeId": "default",
+        },
+        "full-auto": {
+          "modeId": "full-auto",
+        },
+        "plan": {
+          "modeId": "plan",
+        },
+      },
+      "profileFlag": null,
+      "program": "ama",
+      "resume": "load",
+      "sessionId": "same",
+      "sessionMeta": {
+        "effective": null,
+        "empty": null,
+        "raw": null,
+      },
+      "support": "bundled",
+      "trailingArgs": null,
+    },
+    "approvalKeys": {
+      "allow": "y
+",
+      "deny": "n
+",
+    },
+    "approvalKeysByRawId": {
+      "allow": "y
+",
+      "deny": "n
+",
+    },
+    "base": "pi",
+    "hooks": {
+      "hooks": true,
+      "subagent": false,
+    },
+    "launchGate": {
+      "configDir": "/home/u/.pi",
+      "configDirWithEnv": "/home/u/.pi",
+      "policy": {
+        "concurrency": Infinity,
+        "holdMs": 0,
+        "jitterMs": [
+          0,
+          0,
+        ],
+      },
+    },
+    "screen": {
+      "profile": {
+        "agent": "pi",
+        "dialogIds": [
+          "pi.project-trust",
+        ],
+        "prompt": null,
+      },
+      "table": {
+        "dialogs": [
+          {
+            "id": "pi.project-trust",
+            "pattern": "/Trust project folder\\?|Trust \\(this session only\\)|Do not trust \\(this session only\\)/",
+            "source": "Pi 1.0.0 安装包字符串（resolveProjectTrusted）",
+            "sticky": null,
+            "verified": true,
+          },
+        ],
+        "prompt": null,
+      },
+    },
+    "stateSource": "extension",
+  },
+}
+`;
+
+exports[`agent dialect tables > pins the shared lists 1`] = `
+{
+  "acpAgents": [
+    "claude",
+    "codex",
+    "opencode",
+    "pi",
+    "omp",
+    "copilot",
+    "ama",
+    "agy",
+    "grok",
+  ],
+  "answersOnCanvas": [
+    "ama",
+    "claude",
+    "opencode",
+  ],
+  "gatePolicies": {
+    "codex": {
+      "concurrency": 1,
+      "holdMs": 6000,
+      "jitterMs": [
+        500,
+        1500,
+      ],
+    },
+  },
+  "hooksCapable": [
+    "claude",
+    "codex",
+    "opencode",
+    "pi",
+    "omp",
+    "copilot",
+    "ama",
+    "grok",
+  ],
+  "screenAgents": [
+    "agy",
+    "claude",
+    "codex",
+    "copilot",
+    "grok",
+    "omp",
+    "opencode",
+    "pi",
+  ],
+  "subagentCapable": [
+    "claude",
+    "codex",
+  ],
+  "unknownBase": {
+    "configDir": "/home/u/.nobody",
+    "keys": "y
+",
+    "policy": {
+      "concurrency": Infinity,
+      "holdMs": 0,
+      "jitterMs": [
+        0,
+        0,
+      ],
+    },
+    "screen": null,
+    "state": null,
+  },
+}
+`;
