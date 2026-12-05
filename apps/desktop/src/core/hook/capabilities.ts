@@ -1,3 +1,4 @@
+import { DIALECTS } from "../agent/dialects";
 import { parseCustomAgents } from "../settings/custom-agents";
 import { settingsDomain } from "../settings";
 
@@ -5,26 +6,19 @@ import { settingsDomain } from "../settings";
  * The two capabilities the hook surface gates on, mirroring
  * `AGENT_REGISTRY` in packages/shared/src/agents.ts.
  *
- * The tables are repeated here rather than imported because the core does not
- * depend on `@armadra/shared` — the same decision the pre-merge implementation
- * made, for the same reason: the hook surface must keep answering when the
- * front end's package is not in the build. A test asserts the two agree.
+ * The tables are derived from each agent's dialect (`agent/dialects/<agent>.ts`);
+ * `agent/registry-parity.test.ts` asserts they agree with the shared registry.
  */
 
-/** Providers whose adapter reports hook events at all. */
-export const HOOKS_CAPABLE = [
-  "claude",
-  "codex",
-  "opencode",
-  "pi",
-  "omp",
-  "copilot",
-  "ama",
-  "grok",
-] as const;
+/** Providers whose adapter reports hook events at all (each dialect's `capabilities.hooks`). */
+export const HOOKS_CAPABLE: readonly string[] = DIALECTS.filter(
+  (dialect) => dialect.capabilities.hooks,
+).map((dialect) => dialect.id);
 
-/** Providers whose adapter reports subagent cards. */
-export const SUBAGENT_CAPABLE = ["claude", "codex"] as const;
+/** Providers whose adapter reports subagent cards (each dialect's `capabilities.subagent`). */
+export const SUBAGENT_CAPABLE: readonly string[] = DIALECTS.filter(
+  (dialect) => dialect.capabilities.subagent,
+).map((dialect) => dialect.id);
 
 const TABLE: Readonly<Record<string, readonly string[]>> = {
   hooks: HOOKS_CAPABLE,

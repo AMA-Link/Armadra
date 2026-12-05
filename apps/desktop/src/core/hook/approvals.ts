@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { extname, join } from "node:path";
+import { DIALECTS } from "../agent/dialects";
 import { hardenDirectory, hardenFile, pendingDir } from "../paths";
 
 /**
@@ -30,12 +31,10 @@ export const SWEEP_INTERVAL_MS = 3_600_000;
 /** `ARMADRA_PERM_WAIT_SECS` for a CLI that supports hook replies. */
 export const PERM_WAIT_SECONDS = 45;
 
-/** The built-ins that wait for the canvas' answer to a permission request. */
-export const ANSWERS_ON_CANVAS: readonly string[] = [
-  "claude",
-  "ama",
-  "opencode",
-];
+/** The built-ins that wait for the canvas' answer to a permission request (each dialect's `answersOnCanvas`). */
+export const ANSWERS_ON_CANVAS: readonly string[] = DIALECTS.filter(
+  (dialect) => dialect.answersOnCanvas === true,
+).map((dialect) => dialect.id);
 
 /**
  * The extra PTY variable that switches the hook client from "report and exit"
