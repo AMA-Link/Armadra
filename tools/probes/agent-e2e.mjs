@@ -55,6 +55,8 @@
 //      `--only 19` 单跑，真 grok 1.0.92 + 脚本化模型（不要账号），允许 / 拒绝各 20 轮与负例。
 //   20. worker 前缀与 ask / reply（#1091）：见 agent-e2e/scenario-20-ask.mjs；`--only 20` 单跑，
 //      假 CLI 两角色（上级派活并回答、worker 提问），不要登录与真模型。
+//   21. 投递后的提交确认（#1093）：见 agent-e2e/scenario-21-submit-confirm.mjs；`--only 21`
+//      单跑，假 CLI 一个吞掉回车、一个正常回显，不要登录与真模型。
 //   10. 六家互读（设计 cli-collaboration §8）：六种 CLI 各起一个交互式 TUI 节点
 //      连成环，下游 `context summary / transcript` 读上游、沿环 send、拒收一条
 //      排队看回执、交接 prepare → accept、会话索引与成本每家都有。没装或认证
@@ -121,6 +123,7 @@ import scenario17 from "./agent-e2e/scenario-17-opencode-approval.mjs";
 import scenario18 from "./agent-e2e/scenario-18-workflow-v2.mjs";
 import scenario19 from "./agent-e2e/scenario-19-grok-card-answer.mjs";
 import scenario20 from "./agent-e2e/scenario-20-ask.mjs";
+import scenario21 from "./agent-e2e/scenario-21-submit-confirm.mjs";
 import { cliPrerequisites, planScenarios } from "./agent-e2e/preflight.mjs";
 import { homedir } from "node:os";
 
@@ -149,6 +152,7 @@ const STANDALONE = new Set([
   "18",
   "19",
   "20",
+  "21",
 ]);
 
 async function main() {
@@ -256,6 +260,11 @@ async function main() {
   if (only.has("20")) {
     report.safety.before ??= fingerprint();
     await scenario20();
+  }
+  // 场景 21：投递后的提交确认与 SUBMIT_UNCONFIRMED 回执（#1093），假 CLI、自己起 core。
+  if (only.has("21")) {
+    report.safety.before ??= fingerprint();
+    await scenario21();
   }
   for (const [id, reason] of Object.entries(plan.skip))
     scenario(id).skip(reason);

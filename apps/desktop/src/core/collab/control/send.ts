@@ -43,6 +43,7 @@ import {
 import { checkScreen } from "../screen";
 import { recordDelivery } from "../deliveries";
 import { MAX_BODY_CHARS } from "../mailbox";
+import { unwatchSubmit, watchSubmit } from "../submit-confirm";
 import {
   type Caller,
   type NodeRef,
@@ -104,7 +105,6 @@ import { type Outcome, raw } from "./outcome";
  * 一条硬规矩贯穿全文，与 `schedule/dispatch.ts` 同源：
  * **`awaiting-approval` 的节点在任何参数组合下都不会被写入正文。**
  */
-
 export const DELIVERY_PROTOCOL = "armadra.delivery.v1";
 
 /** 发一个 `ESC` 之后，最多等这么久等一条 `idle`（§4.5）。 */
@@ -802,6 +802,7 @@ export async function attempt(
       throw error;
     }
   }
+  watchSubmit(context, item, target, options, nowMs);
   try {
     const submitted = await submit(
       live.session.sessionId,
@@ -813,9 +814,9 @@ export async function attempt(
     );
     run?.afterSubmit(item, "applied", submitted?.inputRevision);
   } catch (error) {
-    // 写到一半失败：不知道对面收到了多少。它**不是**可以重试的那种失败，所以
-    // 这一条不回队列（`schedule/dispatch.ts:200-208` 的同一条规矩）。
+    // 写到一半失败：不知道对面收到了多少，不可重试，不回队列（`schedule/dispatch.ts:200-208`）。
     run?.afterSubmit(item, "uncertain");
+    unwatchSubmit(item);
     settle(context.database, item.id, "done", "WRITE_FAILED");
     const message = error instanceof Error ? error.message : String(error);
     const traced = trace(context, item, "unknown", traceId, "write-failed");

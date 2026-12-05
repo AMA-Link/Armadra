@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { submitConfirms } from "../collab/submit-confirm";
 import {
   cardNoticeOf,
   clearCardNotice,
@@ -343,6 +344,10 @@ export function settleReport(
     } catch (error) {
       context.log.debug("prompt follow-up failed", { nodeId, error });
     }
+  }
+  // 新一轮开始：投递后的提交确认（契约 §131）。
+  if (report.verified && event.newTurn === true) {
+    submitConfirms().confirm(nodeId);
   }
   try {
     context.onHook?.(nodeId, event);
