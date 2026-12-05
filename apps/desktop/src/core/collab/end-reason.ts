@@ -103,7 +103,9 @@ export function hasReported(database: DatabaseSync, nodeId: string): boolean {
     .get(nodeId) as { report_json: string | null } | undefined;
   if (row?.report_json === null || row === undefined) return false;
   try {
-    return (JSON.parse(row.report_json) as { state?: unknown }).state === "ready";
+    return (
+      (JSON.parse(row.report_json) as { state?: unknown }).state === "ready"
+    );
   } catch {
     return false;
   }

@@ -17,9 +17,9 @@ describe("classifyEnd", () => {
 
   it("干净地结束但没回报是 unreported", () => {
     expect(classifyEnd(base)).toBe("unreported");
-    expect(classifyEnd({ ...base, agent: { state: "done", errored: false } })).toBe(
-      "unreported",
-    );
+    expect(
+      classifyEnd({ ...base, agent: { state: "done", errored: false } }),
+    ).toBe("unreported");
   });
 
   it("一张表钉住其余结局", () => {
@@ -28,12 +28,25 @@ describe("classifyEnd", () => {
       [{ status: "failed", reason: "TARGET_STARTING" }, "start_failed"],
       [{ status: "failed", reason: "deliveryExpired" }, "start_failed"],
       [{ agent: { endedBy: "stale" } }, "lost"],
-      [{ status: "failed", agent: { endedBy: "stale", errored: true } }, "lost"],
+      [
+        { status: "failed", agent: { endedBy: "stale", errored: true } },
+        "lost",
+      ],
       [{ agent: { endedBy: "terminated" } }, "exited"],
       [{ agent: { endedBy: "modelError" } }, "error"],
-      [{ status: "failed", reason: "turnFailed", agent: { errored: true } }, "error"],
+      [
+        { status: "failed", reason: "turnFailed", agent: { errored: true } },
+        "error",
+      ],
       [{ agent: { state: "error" } }, "error"],
-      [{ status: "failed", reason: "turnInterrupted", agent: { interrupted: true } }, "stopped"],
+      [
+        {
+          status: "failed",
+          reason: "turnInterrupted",
+          agent: { interrupted: true },
+        },
+        "stopped",
+      ],
       [{ status: "failed", reason: "nodeDeleted" }, "stopped"],
       [{ status: "failed", reason: "stopped" }, "stopped"],
       [{ status: "failed", reason: "failed" }, "error"],
@@ -51,7 +64,12 @@ describe("endNote", () => {
     expect(endNote("error")).toBe("You may retry once.");
     expect(endNote("exited")).toBe("You may retry once.");
     expect(endNote("lost")).toContain("do not retry automatically");
-    for (const reason of ["reported", "unreported", "start_failed", "stopped"] as const) {
+    for (const reason of [
+      "reported",
+      "unreported",
+      "start_failed",
+      "stopped",
+    ] as const) {
       expect(endNote(reason)).toBeUndefined();
     }
   });

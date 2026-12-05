@@ -616,7 +616,9 @@ describe("wait", () => {
     answer = await wait("e:exited", answer.since);
     report(exited, "done", 2_000);
     fixture.database
-      .prepare("UPDATE agent_status SET ended_by = 'terminated' WHERE node_id = ?")
+      .prepare(
+        "UPDATE agent_status SET ended_by = 'terminated' WHERE node_id = ?",
+      )
       .run(exited);
     expect(await wait("e:exited", answer.since)).toMatchObject({
       endReason: "exited",

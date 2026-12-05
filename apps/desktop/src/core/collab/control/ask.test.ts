@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type AgentFixture, agentFixture, callerFor } from "../../agent/fixture";
+import {
+  type AgentFixture,
+  agentFixture,
+  callerFor,
+} from "../../agent/fixture";
 import { linkNodes } from "../../canvas/links.fixture";
 import { freeLease } from "../../drive/lease";
 import { controlDispatcher, type ControlOutcome } from "./index";

@@ -392,9 +392,8 @@ describe("worker 前缀（Armadra#1091）", () => {
   });
 
   it("普通 send 不带前缀", async () => {
-    const created = result(
-      await run(me, "open-agent", { agent: "codex" }),
-    ).id as string;
+    const created = result(await run(me, "open-agent", { agent: "codex" }))
+      .id as string;
     bring(created, "idle");
     ok(await run(me, "send", { to: created, body: "看一眼" }));
     const written = fixture.terminal.submits[0]?.data ?? "";

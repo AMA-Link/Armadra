@@ -101,3 +101,21 @@ export function taskIdFor(
     .get(workerId, coordinatorId) as { task_id: string } | undefined;
   return row?.task_id;
 }
+
+/** 投递时真正写进终端的正文：该带前缀就带，否则原样。 */
+export function briefedBody(
+  context: CollabContext,
+  item: QueueItem,
+  source: NodeRef | undefined,
+  target: NodeRef,
+  nameOf: (node: NodeRef | undefined, fallback: string) => string,
+): string {
+  const supervisor = briefSupervisor(context, item, source, target);
+  if (supervisor === undefined) return item.body;
+  return buildWorkerBrief({
+    supervisorName: nameOf(supervisor, supervisor.id),
+    supervisorId: supervisor.id,
+    taskId: taskIdFor(context, target.id, supervisor.id),
+    task: item.body,
+  });
+}

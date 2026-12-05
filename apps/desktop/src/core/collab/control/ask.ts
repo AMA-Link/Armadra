@@ -24,7 +24,6 @@ import { attempt, checkBody, displayName } from "./send";
  * 它只是状态，不是一条要读的消息。
  */
 
-
 /** 一个节点同时开着的问题上限：问题不该是刷屏的通道。 */
 export const MAX_OPEN_ASKS = 4;
 
@@ -218,7 +217,9 @@ export async function reply(
     .get(caller.node.workspaceId, `${ASK_KEY_PREFIX}${askId}`, now) as
     AskRow | undefined;
   const worker =
-    row === undefined ? undefined : loadNode(context.database, row.source_node_id);
+    row === undefined
+      ? undefined
+      : loadNode(context.database, row.source_node_id);
   // 只有这个问题的上级能回答；对别人一律当作没有这个问题。
   const isSupervisor =
     worker !== undefined &&
@@ -292,4 +293,3 @@ export async function reply(
     "reply",
   );
 }
-

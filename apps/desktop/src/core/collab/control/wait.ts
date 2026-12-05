@@ -259,9 +259,7 @@ export function observe(
     endReason: classifyEnd({
       status: answer.status,
       reason: answer.reason,
-      reported:
-        answer.result !== undefined ||
-        run.report?.state === "ready",
+      reported: answer.result !== undefined || run.report?.state === "ready",
       agent,
     }),
   };
