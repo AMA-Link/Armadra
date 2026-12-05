@@ -7,7 +7,9 @@ import { controlDispatcher, type ControlOutcome } from "./control";
 import { SendPump } from "./send-pump";
 import { resetSendLimits } from "./send-limits";
 import { pendingFor } from "./send-queue";
+import { loadNode } from "./nodes";
 import { resetInboxWake } from "./wake";
+import { briefSupervisor } from "./worker-brief";
 
 /**
  * 带任务启动（设计 `agent-delivery.md` §8 与 §11 的「阶段 D」测试栏）。
@@ -330,5 +332,86 @@ describe("open-agent --task", () => {
       fixture.boardId,
     );
     expect(document.nodes).toHaveLength(1);
+  });
+});
+
+describe("worker 前缀（Armadra#1091）", () => {
+  async function deliverFirstTask(task: string): Promise<{
+    created: string;
+    written: string;
+  }> {
+    const created = result(
+      await run(me, "open-agent", { agent: "codex", task }),
+    ).id as string;
+    bring(created, "idle");
+    await new SendPump(() => fixture.collab).drain(created);
+    return { created, written: fixture.terminal.submits[0]?.data ?? "" };
+  }
+
+  it("派活的第一任务在投递时带前缀，库里存的仍是原始任务", async () => {
+    const { created, written } = await deliverFirstTask("复查 src/api");
+    expect(written).toContain("You are a worker dispatched by planner");
+    expect(written).toContain(`(node ${me})`);
+    expect(written).toContain("do not dispatch further agents");
+    expect(written).toContain("armadra-hook canvas ask --question");
+    expect(written).toContain("`STATUS: succeeded`");
+    // 没有任务 id、正文也没有结果键：不编造键。
+    expect(written).not.toContain("task:");
+    expect(written.indexOf("---\n\n复查 src/api")).toBeGreaterThan(
+      written.indexOf("You are a worker"),
+    );
+    const row = fixture.database
+      .prepare("SELECT body FROM agent_send_queue WHERE target_node_id = ?")
+      .get(created) as { body: string };
+    expect(row.body).toBe("复查 src/api");
+  });
+
+  it("知道任务 id 就写出结果键", async () => {
+    const created = result(
+      await run(me, "open-agent", { agent: "codex", task: "做这件事" }),
+    ).id as string;
+    fixture.database
+      .prepare(
+        "INSERT INTO workflow_task_runs (task_id, coordinator_node_id, runner_id, node_id, status, started_at) VALUES (?, ?, 'r', ?, 'running', 1)",
+      )
+      .run("t-7", me, created);
+    bring(created, "idle");
+    await new SendPump(() => fixture.collab).drain(created);
+    const written = fixture.terminal.submits[0]?.data ?? "";
+    expect(written).toContain("task t-7");
+    expect(written).toContain("--key task:t-7:result");
+  });
+
+  it("正文已经带了结果键：不再重复说怎么回报", async () => {
+    const { written } = await deliverFirstTask(
+      "做这件事。完成后用 canvas post --key task:s1:t1:result 回报",
+    );
+    expect(written).toContain("Report the way the task says.");
+    expect(written).not.toContain("Report with `armadra-hook");
+    expect(written.match(/task:s1:t1:result/g)).toHaveLength(1);
+  });
+
+  it("普通 send 不带前缀", async () => {
+    const created = result(
+      await run(me, "open-agent", { agent: "codex" }),
+    ).id as string;
+    bring(created, "idle");
+    ok(await run(me, "send", { to: created, body: "看一眼" }));
+    const written = fixture.terminal.submits[0]?.data ?? "";
+    expect(written).toContain("看一眼");
+    expect(written).not.toContain("You are a worker");
+  });
+
+  it("来源不是终端 Agent（工作流便签）不带前缀", () => {
+    const sticky = fixture.stickyNode("note", "x");
+    const worker = fixture.agentNode("W");
+    const item = { origin: "first-task" } as never;
+    const nodes = {
+      sticky: loadNode(fixture.database, sticky),
+      worker: loadNode(fixture.database, worker),
+    };
+    expect(
+      briefSupervisor(fixture.collab, item, nodes.sticky, nodes.worker!),
+    ).toBeUndefined();
   });
 });

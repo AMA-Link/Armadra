@@ -1,6 +1,7 @@
 import { runDeliveryBridge } from "../../runs/registry";
 import { kickWake } from "./kick-wake";
 import { CHILD_DONE_SENDER } from "../child-done";
+import { briefSupervisor, buildWorkerBrief, taskIdFor } from "../worker-brief";
 import { expectedProcesses, paneRunsAgent } from "../../agent/launch";
 import {
   baseAgent,
@@ -765,6 +766,18 @@ export async function attempt(
       : item.sourceKind === "controller"
         ? "Armadra controller"
         : displayName(source, item.sourceNodeId!);
+  // 派活的第一任务带 worker 前缀（Armadra#1091）：投递时才加，所以不占 --task 的字数上限，
+  // 重试存的也还是原始任务。
+  const supervisor = briefSupervisor(context, item, source, target);
+  const body =
+    supervisor === undefined
+      ? item.body
+      : buildWorkerBrief({
+          supervisorName: displayName(supervisor, supervisor.id),
+          supervisorId: supervisor.id,
+          taskId: taskIdFor(context, target.id, supervisor.id),
+          task: item.body,
+        });
   const envelope = buildEnvelope({
     ...(item.sourceKind === "controller"
       ? {
@@ -777,7 +790,7 @@ export async function attempt(
       : { sourceNodeId: item.sourceNodeId! }),
     sourceName,
     trail: wake || childDone ? WAKE_VIA : renderTrail(context, item.trail),
-    body: item.body,
+    body,
   });
   const traceId = nonce(16);
   const run =

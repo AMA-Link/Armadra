@@ -1,0 +1,103 @@
+import { getContextLinks } from "../canvas/context-links";
+import { type NodeRef } from "./nodes";
+import type { QueueItem } from "./send-queue";
+import type { CollabContext } from "./service";
+
+/**
+ * 被派出的 worker 的标准前缀（Armadra#1091）。
+ *
+ * 一个终端 Agent 用 `open-agent` / `team` / `--after` / 交接给另一个 Agent 派活时，那条
+ * 第一任务（`origin: "first-task"`）到达目标之前，在正文前面补一段固定英文：你是被派出的
+ * worker、上级只看得到你的回报、亲自做完不再派人、不清楚时用 `canvas ask`、怎么回报与
+ * 结尾的 `STATUS:` 行。
+ *
+ * 插在**投递时**（`send.ts` 组装信封前）而不是入队时，所以：
+ *   - 前缀不占 `--task` 的 2000 字上限；
+ *   - 重试存的是原始任务，不会重复加；
+ *   - 工作流便签的投递（来源不是终端 Agent）与没有主从连线的投递不加；
+ *   - 正文里已经写了 `task:<id>:result`（协调者的 runner 追加的回报行）时不再重复说一遍
+ *     「怎么回报」，只补结尾标记。
+ *
+ * 文字全部固定英文、字节稳定，只含上级的名字与节点 id、任务 id。
+ */
+
+/** 前缀与原始任务之间的分隔行。 */
+export const WORKER_BRIEF_SEPARATOR = "---";
+
+/** 正文里已经带了结果键。 */
+const RESULT_KEY_RE = /task:[A-Za-z0-9._:-]+:result/;
+
+export interface WorkerBriefInput {
+  readonly supervisorName: string;
+  readonly supervisorId: string;
+  readonly taskId?: string | undefined;
+  readonly task: string;
+}
+
+/** 前缀正文（不含分隔行与任务）。 */
+export function workerBriefHead(input: WorkerBriefInput): string {
+  const task = input.taskId === undefined ? "" : `, task ${input.taskId}`;
+  const lines = [
+    `You are a worker dispatched by ${input.supervisorName} (node ${input.supervisorId}${task}). It cannot see your terminal, only what you report back.`,
+    "Do this task yourself; do not dispatch further agents.",
+    "If the task is unclear and you cannot proceed, ask with `armadra-hook canvas ask --question '<one question>'` and wait for the answer.",
+  ];
+  const tail =
+    "End the report with a last line `STATUS: succeeded`, `STATUS: failed` or `STATUS: blocked`.";
+  if (RESULT_KEY_RE.test(input.task)) {
+    lines.push(`Report the way the task says. ${tail}`);
+  } else if (input.taskId !== undefined) {
+    lines.push(
+      `Report with \`armadra-hook canvas post --to ${input.supervisorId} --key task:${input.taskId}:result --body '<result>'\`, or \`canvas report\` if you have a work item. ${tail}`,
+    );
+  } else {
+    lines.push(
+      `Report the way the task says, or with \`canvas report\` if you have a work item. ${tail}`,
+    );
+  }
+  return lines.join("\n");
+}
+
+/** 前缀 + 分隔行 + 原始任务。 */
+export function buildWorkerBrief(input: WorkerBriefInput): string {
+  return `${workerBriefHead(input)}\n\n${WORKER_BRIEF_SEPARATOR}\n\n${input.task}`;
+}
+
+/**
+ * 这条队列项该不该带前缀：第一任务、来源是终端 Agent、来源是目标的主（`supervises`
+ * 连线从来源指向目标）。
+ */
+export function briefSupervisor(
+  context: CollabContext,
+  item: QueueItem,
+  source: NodeRef | undefined,
+  target: NodeRef,
+): NodeRef | undefined {
+  if (item.origin !== "first-task" || item.sourceKind === "controller")
+    return undefined;
+  if (
+    source === undefined ||
+    source.nodeType !== "terminal" ||
+    source.agentId === null
+  )
+    return undefined;
+  const link = getContextLinks(context.database, target.id).links.find(
+    (entry) => entry.id === source.id,
+  );
+  return link?.role === "main" ? source : undefined;
+}
+
+/** 协调者给这个节点派的任务 id；没有（不是 runner 派的）就空。 */
+export function taskIdFor(
+  context: CollabContext,
+  workerId: string,
+  coordinatorId: string,
+): string | undefined {
+  const row = context.database
+    .prepare(
+      "SELECT task_id FROM workflow_task_runs WHERE node_id = ? AND coordinator_node_id = ? " +
+        "ORDER BY started_at DESC LIMIT 1",
+    )
+    .get(workerId, coordinatorId) as { task_id: string } | undefined;
+  return row?.task_id;
+}
