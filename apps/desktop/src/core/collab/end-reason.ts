@@ -88,19 +88,27 @@ export function endNote(reason: EndReason): string | undefined {
   }
 }
 
-/** 这个节点有没有交过结果：任何 `task:<id>:result…` 的 `post`，或最近一个任务行的 `ready` 报告。 */
-export function hasReported(database: DatabaseSync, nodeId: string): boolean {
+/**
+ * 这一轮有没有交过结果：`since`（这一轮开始干活的时刻，秒）之后的 `task:<id>:result…`
+ * `post`，或最近一个任务行的 `ready` 报告且那一行在这一轮里还没结束。不给 `since` 时不限时间。
+ */
+export function hasReported(
+  database: DatabaseSync,
+  nodeId: string,
+  since?: number,
+): boolean {
+  const floor = since ?? 0;
   const posted = database
     .prepare(
-      "SELECT 1 FROM agent_mailbox WHERE source_node_id = ? AND message_key GLOB 'task:*:result*' LIMIT 1",
+      "SELECT 1 FROM agent_mailbox WHERE source_node_id = ? AND message_key GLOB 'task:*:result*' AND created_at >= ? LIMIT 1",
     )
-    .get(nodeId);
+    .get(nodeId, floor);
   if (posted !== undefined) return true;
   const row = database
     .prepare(
-      "SELECT report_json FROM workflow_task_runs WHERE node_id = ? ORDER BY started_at DESC LIMIT 1",
+      "SELECT report_json FROM workflow_task_runs WHERE node_id = ? AND (ended_at IS NULL OR ended_at >= ?) ORDER BY started_at DESC LIMIT 1",
     )
-    .get(nodeId) as { report_json: string | null } | undefined;
+    .get(nodeId, floor) as { report_json: string | null } | undefined;
   if (row?.report_json === null || row === undefined) return false;
   try {
     return (

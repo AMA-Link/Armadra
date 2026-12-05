@@ -45,9 +45,9 @@ const MAX_DELIVER_CHARS = 2_000;
  * 一轮结束时适配器会在几毫秒里连报 `done`、别的状态、再 `done`（ACP 的
  * stopReason 之后还有用量与状态更新），每次的 `updatedAt` 都不同，单靠「进入
  * done」或幂等键都挡不住（#1073）。记在进程内：重启后第一次 `done` 不回流，
- * 宁少不重。
+ * 宁少不重。值是这一轮第一次见到 `working` 的时刻（秒），用来把「有没有回报」限定在这一轮。
  */
-const working = new Set<string>();
+const working = new Map<string, number>();
 
 /** 用例之间换一份干净的。 */
 export function resetChildDone(): void {
@@ -92,10 +92,14 @@ function displayName(child: NodeRef): string {
  * 一行结束方式（Armadra#1091）：`endReason: <值>`，error / exited / lost 再接一句固定英文
  * （可重试一次 / 不要自动重试）。`unreported` 只带这一个字段。
  */
-function endLine(context: CollabContext, child: NodeRef): string {
+function endLine(
+  context: CollabContext,
+  child: NodeRef,
+  since: number,
+): string {
   const reason = classifyEnd({
     status: "done",
-    reported: hasReported(context.database, child.id),
+    reported: hasReported(context.database, child.id, since),
     agent: getAgentStatus(context.database, child.id),
   });
   const note = endNote(reason);
@@ -104,27 +108,35 @@ function endLine(context: CollabContext, child: NodeRef): string {
     : `endReason: ${reason}. ${note}`;
 }
 
-function notifyBody(context: CollabContext, child: NodeRef): string {
+function notifyBody(
+  context: CollabContext,
+  child: NodeRef,
+  since: number,
+): string {
   return (
     `下级「${displayName(child)}」做完了一轮。` +
     `用 \`armadra-hook context summary --node ${child.id}\` 看结果，` +
     "要原文用 `context transcript`。\n" +
-    endLine(context, child)
+    endLine(context, child, since)
   );
 }
 
-function deliverBody(context: CollabContext, child: NodeRef): string {
+function deliverBody(
+  context: CollabContext,
+  child: NodeRef,
+  since: number,
+): string {
   let summary: string;
   try {
     summary = nodeSummary(context, child);
   } catch {
-    return notifyBody(context, child);
+    return notifyBody(context, child, since);
   }
   const clipped =
     summary.length > MAX_DELIVER_CHARS
       ? `${summary.slice(0, MAX_DELIVER_CHARS)}…`
       : summary;
-  return `下级「${displayName(child)}」做完了一轮，摘要：\n${clipped}\n${endLine(context, child)}`;
+  return `下级「${displayName(child)}」做完了一轮，摘要：\n${clipped}\n${endLine(context, child, since)}`;
 }
 
 /**
@@ -139,10 +151,13 @@ export function noteChildDone(
   const queued: string[] = [];
   const skipped: { mainId: string; reason: string }[] = [];
   if (state === "working") {
-    working.add(childId);
+    if (!working.has(childId)) working.set(childId, nowSeconds(context));
     return { queued, skipped };
   }
-  if (state !== "done" || !working.delete(childId)) return { queued, skipped };
+  if (state !== "done") return { queued, skipped };
+  const since = working.get(childId);
+  if (since === undefined) return { queued, skipped };
+  working.delete(childId);
   const child = loadNode(context.database, childId);
   if (child === undefined || child.nodeType !== "terminal") {
     return { queued, skipped };
@@ -177,8 +192,8 @@ export function noteChildDone(
       messageKey: `child-done:${childId}:${turn}`,
       body:
         mode === "deliver"
-          ? deliverBody(context, child)
-          : notifyBody(context, child),
+          ? deliverBody(context, child, since)
+          : notifyBody(context, child, since),
       // 与收件箱唤醒一样不接在任何来源链后面：它是应用的一句通知，不是转过来
       // 的指令。接上下级的链的话，上级回头再给下级派活会被当成环拒掉。
       hops: 0,
