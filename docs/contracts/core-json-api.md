@@ -6548,3 +6548,23 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 - **`wait`**：结果（`status` 为 `done` / `failed` 时）多 `endReason`；`message` 末尾接固定英文：`error` / `exited` → `You may retry once.`；`lost` → `Not proven to have exited; do not retry automatically — check its output or ask the user.`；其余不加。协调者自己监督的节点（不走回流）就经 `wait` 拿到。
 - **回流**（§129.4）：`notify` 与 `deliver` 两档的正文末尾多一行 `endReason: <值>`，`error` / `exited` / `lost` 在值后接上面同一句说明；`unreported` 只有这一个字段。回流里「有回报」看该节点有没有 `task:*:result*` 的 `post` 或最近任务行的 `ready` 报告。
 - **不自动重试 `lost`**：core 里没有任何路径按结束原因自动重试（依赖启动的重试只管启动，任务行的重试 §15.7 是人在抽屉里点的）；`lost` 只给协调者与人读。
+
+## 131. 投递后的提交确认与 `SUBMIT_UNCONFIRMED`（`#1093`）
+
+不升协议版本，不加迁移。`send` 把正文与回车写进终端就结算为 `DELIVERED`，原先之后不核对 CLI 是不是真的开了一轮；现在有提交信号的 CLI 要在期限内报出新一轮，否则给发送方一条回执。
+
+### 131.1 谁做确认
+
+- 注册表 `AgentDefinition.submitSignal`（`agent/registry.ts`，`hasSubmitSignal(provider)`）：claude、codex、opencode、pi、omp、copilot、ama、grok 为真；agy 没有提交信号，为假。自定义 Agent 按 `baseAgent` 问。ACP 会话的新一轮落成同一类状态上报，不另列。
+- 登记点：`collab/control/send.ts` 的 `attempt` 在写入成功、队列项结算为 `DELIVERED` 之后调 `watchSubmit`（`collab/submit-confirm.ts`）。目标没有提交信号、或这次投递带 `--unverified`，不登记，行为与从前一致。写入失败（`WRITE_FAILED`）不登记。
+
+### 131.2 确认与期限
+
+- 待确认表只在进程内，以队列项 id 为键，带截止时刻（默认 20 秒；环境变量 `ARMADRA_SUBMIT_CONFIRM_MS` 可改，给 e2e 缩短用）。不落库，core 重启后表是空的：不会为重启前的投递补发回执（有意如此）。
+- 确认：目标上报新一轮——`SendPump.noteStatus` 看到该节点 `working`，或 hook 的 `newTurn` / `UserPromptSubmit` 到达 `hook/ingest.ts::settleReport`——就清掉该目标名下所有待确认。
+- 到期检查在三处：每条 `agent.status`（`SendPump.noteStatus`）、60 秒清扫（`sweep`）、待确认表自己的 `unref` 定时器（出队泵 `start()` 时挂上）。取走即删，所以每条最多一次回执。
+
+### 131.3 回执
+
+- `receipts.ts::writeSubmitUnconfirmed`：往发送方收件箱写一条 `receipt:<queueId>` 记录（署名是目标，与过期、拒收回执同一套规则；不占容量、不计唤醒），正文说明已写入终端但没等到对方开始新一轮、可能没提交、请查看对方终端、不会自动重发；同时在投递记录里记一行 `outcome = "unconfirmed"`，并发 `agent.delivery`，`outcome: "unconfirmed"`、`code: "SUBMIT_UNCONFIRMED"`。发送方已不在画布上时不写收件箱，投递记录与事件照出。
+- 队列项保持 `done / DELIVERED`，**不重发**：正文可能已经被执行，重发会执行两次。唤醒与回流类的投递同样适用；来源就是目标自己时不写收件箱，只留记录与事件。
