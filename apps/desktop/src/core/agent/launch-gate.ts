@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { EventBus } from "../bus";
+import { DIALECTS, type GatePolicy, dialectFor } from "./dialects";
 import { stateSourceIsReported } from "./state-source";
 
 /**
@@ -15,14 +16,7 @@ import { stateSourceIsReported } from "./state-source";
  * 在内存里，重启即清空。
  */
 
-export interface GatePolicy {
-  /** 同一个键上同时启动的上限。 */
-  readonly concurrency: number;
-  /** 持有者最长占用多久（毫秒）。 */
-  readonly holdMs: number;
-  /** 放行下一个之前的随机间隔（毫秒，闭区间）。 */
-  readonly jitterMs: readonly [number, number];
-}
+export type { GatePolicy };
 
 const FREE: GatePolicy = {
   concurrency: Number.POSITIVE_INFINITY,
@@ -30,10 +24,15 @@ const FREE: GatePolicy = {
   jitterMs: [0, 0],
 };
 
-/** 策略表。core 常量，不是用户设置。 */
-export const GATE_POLICIES: Readonly<Record<string, GatePolicy>> = {
-  codex: { concurrency: 1, holdMs: 6_000, jitterMs: [500, 1_500] },
-};
+/** 策略表，取自各家方言的 `launchGate`。core 常量，不是用户设置。 */
+export const GATE_POLICIES: Readonly<Record<string, GatePolicy>> =
+  Object.fromEntries(
+    DIALECTS.flatMap((dialect) =>
+      dialect.launchGate === undefined
+        ? []
+        : [[dialect.id, dialect.launchGate]],
+    ),
+  );
 
 /** 一次申请最多等这么久（毫秒）；与 `launch-slot` 长轮询的上限同一个数。 */
 export const SLOT_WAIT_MS = 30_000;
@@ -55,14 +54,9 @@ export function configDirFor(
     const value = env[name];
     return value !== undefined && value !== "" ? value : undefined;
   };
-  switch (baseAgentId) {
-    case "codex":
-      return given("CODEX_HOME") ?? join(home, ".codex");
-    case "claude":
-      return given("CLAUDE_CONFIG_DIR") ?? join(home, ".claude");
-    default:
-      return join(home, `.${baseAgentId}`);
-  }
+  const layout = dialectFor(baseAgentId)?.configDir;
+  if (layout !== undefined) return given(layout.env) ?? join(home, layout.dir);
+  return join(home, `.${baseAgentId}`);
 }
 
 export interface SlotRequest {

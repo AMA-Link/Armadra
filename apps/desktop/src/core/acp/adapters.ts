@@ -1,11 +1,12 @@
 import {
-  ACP_MODE_TABLE,
   type AcpModeMapping,
   type AgentRole,
   roleFlags,
 } from "@armadra/shared";
 
-import { type AcpExtRequestSpec, GROK_EXIT_PLAN_MODE } from "./ext-requests";
+import type { AcpExtRequestSpec } from "./ext-requests";
+import { type AcpSessionMeta } from "./session-meta";
+import { DIALECTS } from "../agent/dialects";
 import { type PermissionMode, PERMISSION_MODES } from "../agent/launch";
 import {
   type AgentId,
@@ -59,8 +60,8 @@ export interface AcpSessionMetaInput {
   readonly pluginDirs?: readonly string[];
 }
 
-/** 一次 `_meta`：顶层键是各家自己的命名空间。 */
-export type AcpSessionMeta = Readonly<Record<string, unknown>>;
+export type { AcpSessionMeta } from "./session-meta";
+export { systemPromptAppendMeta } from "./session-meta";
 
 export interface AcpAdapter {
   /** 内置 id；`ama` 在 core 的注册表补上之前单列（G1-7）。 */
@@ -148,157 +149,13 @@ export interface AcpAdapter {
 export const ACP_CANVAS_TOOLS = ["mcp", "runners", "none"] as const;
 export type AcpCanvasTools = (typeof ACP_CANVAS_TOOLS)[number];
 
-export const ACP_ADAPTERS: readonly AcpAdapter[] = [
-  {
-    agentId: "claude",
-    support: "official",
-    program: "claude-agent-acp",
-    args: [],
-    sessionId: "same",
-    resume: "load",
-    modes: ACP_MODE_TABLE.claude,
-    // `--settings` / `--plugin-dir` / `--append-system-prompt-file` 在 ACP
-    // 下没有对应参数（D6）：画布工具走 MCP；mod 经 SDK 宿主认的
-    // `CLAUDE_CODE_PLUGIN_DIRS` 挂（只挂 mod，不挂技能插件），只带斜杠命令与
-    // hello，状态仍由 ACP 会话写。`CLAUDE_CONFIG_DIR` 不设，沿用用户登录。
-    injection: { mcp: true, reuse: [], mods: true },
-    expectedProcess: ["claude-agent-acp"],
-    canvasTools: "mcp",
-  },
-  {
-    agentId: "codex",
-    support: "official",
-    program: "codex-acp",
-    args: [],
-    sessionId: "same",
-    resume: "load",
-    modes: ACP_MODE_TABLE.codex,
-    injection: { mcp: true, reuse: ["env"] },
-    expectedProcess: ["codex-acp"],
-    canvasTools: "mcp",
-  },
-  {
-    agentId: "opencode",
-    support: "native",
-    program: "opencode",
-    args: ["acp"],
-    sessionId: "same",
-    resume: "load",
-    modes: ACP_MODE_TABLE.opencode,
-    injection: { mcp: true, reuse: ["env"] },
-    expectedProcess: ["opencode"],
-    canvasTools: "mcp",
-  },
-  {
-    agentId: "pi",
-    support: "bundled",
-    // 随包的 ama 说 Pi 的 ACP（AMA-Link/Armadra#716）：会话 id 就是 Pi 的；
-    // 不带 ama 的 profile，Pi 自己登录。
-    program: "ama",
-    args: ["--mode", "acp", "--bridge", "pi"],
-    sessionId: "same",
-    resume: "load",
-    modes: ACP_MODE_TABLE.pi,
-    // `--` 之后的参数桥原样交给 pi（技能、系统提示注入照用）；MCP 由桥交给
-    // Pi 内置的 MCP，画布工具走 §48 的 `mcp`。
-    injection: { mcp: true, reuse: ["args"], passthrough: "--" },
-    expectedProcess: ["ama", "ama.cjs"],
-    canvasTools: "mcp",
-  },
-  {
-    agentId: "omp",
-    support: "native",
-    program: "omp",
-    args: ["acp"],
-    sessionId: "same",
-    resume: "load",
-    modes: ACP_MODE_TABLE.omp,
-    injection: { mcp: true, reuse: ["args"] },
-    expectedProcess: ["omp"],
-    canvasTools: "mcp",
-  },
-  {
-    agentId: "copilot",
-    support: "native",
-    program: "copilot",
-    args: ["--acp", "--stdio"],
-    sessionId: "opaque",
-    resume: "none",
-    // 三条旗标在 `--acp` 下是否生效待真跑核实（G3-7）。
-    modes: ACP_MODE_TABLE.copilot,
-    injection: { mcp: true, mcpViaArgs: true, reuse: ["args", "env"] },
-    expectedProcess: ["copilot"],
-    canvasTools: "mcp",
-  },
-  {
-    agentId: "ama",
-    support: "native",
-    program: "ama",
-    args: ["--mode", "acp"],
-    profileFlag: "--profile",
-    sessionId: "same",
-    resume: "resume",
-    // 模式 id 就是 ama 的权限模式（`@armadra/agent` docs/acp.md）。
-    modes: ACP_MODE_TABLE.ama,
-    injection: { mcp: false, reuse: [] },
-    expectedProcess: ["ama", "ama.cjs"],
-    canvasTools: "runners",
-  },
-  {
-    agentId: "agy",
-    support: "native",
-    program: "agy",
-    args: ["acp"],
-    // 实跑核实（agy 1.5.16，2026-11-24）：ACP `sessionId` 就是 CLI 的会话 id
-    //（对话库文件名、hook 的 `conversationId`）；`session/load` 与 `session/resume`
-    // 都声明了，接回后 `currentModeId` 回到 `default`，由会话层重设模式。
-    sessionId: "same",
-    resume: "load",
-    modes: ACP_MODE_TABLE.agy,
-    // 画布工具走 `session/new.mcpServers`（stdio 被接受、模型看得到工具）。终端注入
-    // 在 `agy acp` 下没有对应物（没有 `--settings`；`--add-dir` 的零写入 hook 实测不可行，
-    // 见契约 §120），所以不复用。画布说明走 `_meta.antigravity.systemPrompt.append`；键名与
-    // 效果没有用真账号核对过，所以 `metaVerified: false`——不发，核对步骤在 Armadra#1053。
-    injection: { mcp: true, reuse: [] },
-    sessionMeta: (input) =>
-      systemPromptAppendMeta("antigravity", input.instructions),
-    metaVerified: false,
-    expectedProcess: ["agy"],
-    canvasTools: "mcp",
-  },
-  {
-    agentId: "grok",
-    support: "native",
-    program: "grok",
-    // `--no-leader`：会话 pid 就是适配器 pid，也不被用户配置里的 `use_leader`
-    // 带到共享的 leader 进程上；`stdio` 必须最后（见 `trailingArgs`）。
-    args: ["agent", "--no-leader"],
-    trailingArgs: ["stdio"],
-    // 真账号实测（1.0.92）：`session/new` 的 sessionId 与会话目录名、hook 的
-    // sessionId 是同一个 UUIDv7；`session/load`（回放历史）与 `session/resume` 都有。
-    sessionId: "same",
-    resume: "load",
-    // 全自动仍走启动旗标 `--always-approve`：ACP 里没有会话内切换权限的入口
-    // （`set_mode` 只认 default / plan）。文档说 load 时传 `yoloMode: false` 能关掉
-    // always-approve，但旗标已经能用，换成 `_meta` 没有好处，也就不发（契约 §126）。
-    modes: ACP_MODE_TABLE.grok,
-    // 画布工具走 stdio `mcpServers`（实测 `mcp_server_connected`）；画布说明走
-    // `_meta.rules`（追加到系统提示，隔离环境 + 脚本化模型实测落进了 system 消息）。
-    // 不发 `pluginDirs`：画布工具已经走 MCP，状态来自 ACP 自己，没有要挂的插件。
-    injection: { mcp: true, reuse: [] },
-    sessionMeta: (input) =>
-      input.instructions === undefined || input.instructions.trim() === ""
-        ? undefined
-        : { rules: input.instructions },
-    metaVerified: true,
-    metaOnNew: true,
-    // 计划审批（plan 模式提交计划）：先接上管线，plan 模式本身仍关着（见 `NO_ACP_LANDING`）
-    // 到应答形状用真账号核对之后再开（Armadra#1021）。
-    extRequests: { "_x.ai/exit_plan_mode": GROK_EXIT_PLAN_MODE },
-    expectedProcess: ["grok", "grok-native"],
-    canvasTools: "mcp",
-  },
-];
+/**
+ * 一家一行，行本身在各家的方言文件里（`agent/dialects/<agent>.ts` 的 `acp`），
+ * 这里只按方言注册表的顺序收齐。
+ */
+export const ACP_ADAPTERS: readonly AcpAdapter[] = DIALECTS.flatMap(
+  (dialect) => (dialect.acp === undefined ? [] : [dialect.acp]),
+);
 
 export function acpAdapter(agentId: string): AcpAdapter | undefined {
   return ACP_ADAPTERS.find((adapter) => adapter.agentId === agentId);
@@ -323,18 +180,6 @@ export function acpSessionMeta(
     return true;
   });
   return entries.length === 0 ? undefined : Object.fromEntries(entries);
-}
-
-/**
- * 把一段系统提示追加文本放进 `_meta.<命名空间>.systemPrompt.append`，
- * 文本为空就什么都不放。agy 用它（`antigravity`）；别的 CLI 用别的键，自己写函数。
- */
-export function systemPromptAppendMeta(
-  namespace: string,
-  text: string | undefined,
-): AcpSessionMeta | undefined {
-  if (text === undefined || text.trim() === "") return undefined;
-  return { [namespace]: { systemPrompt: { append: text } } };
 }
 
 /** 这家在 ACP 下真有落点的权限模式；`default` 总在。 */

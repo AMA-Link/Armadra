@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { dialectFor } from "./dialects";
 import { baseAgent } from "./registry";
 import { agentIdOf, loadNode, loadSession } from "../collab/nodes";
 import type { CollabContext } from "../collab/service";
@@ -790,42 +791,19 @@ async function typeIntoPty(
   }
 }
 
+/** 没有方言的 id（未知的 base）：绝大多数 CLI 的提示问 `y` / `n`，`n` 是安全的猜测。 */
+const FALLBACK_KEYS = { allow: "y\r", deny: "n\r" } as const;
+
 /**
- * The keystrokes each CLI reads as allow / deny.
- *
- * Claude's permission prompt is a numbered menu: `1` is yes and `3` is "no,
- * and tell it what to do instead". OpenCode's is a selection list (see below).
- * Codex, Pi, Oh My Pi and Copilot all take a y/n answer, which is also the fallback for a `custom:` entry
- * whose base is unknown — a guess that does nothing is better than silence
- * only because the CLI is blocked either way, and `n` is the safe guess.
+ * The keystrokes each CLI reads as allow / deny — the table is each agent's
+ * dialect (`agent/dialects/<agent>.ts`, `approvalKeys`): Claude's numbered menu,
+ * OpenCode's selection list, `y` / `n` for the rest, and an empty string for the
+ * CLIs that have no key to send blind (grok, agy). An id with no dialect falls
+ * back to `y` / `n`.
  */
 export function answerKeys(agentId: string, decision: string): string {
-  const allow = decision === "allow";
-  switch (agentId) {
-    case "claude":
-      return allow ? "1\r" : "3\r";
-    case "opencode":
-      // A selection list (Allow once / Allow always / Reject) whose cursor
-      // starts on "Allow once": Enter takes it, and Escape is the list's own
-      // reject binding. `y` / `n` are not bound to anything there.
-      return allow ? "\r" : "\u001b";
-    case "grok":
-      // 审批卡是编号会跳号的菜单（`3 (●) Yes, proceed`、`4 (○) No, reject`），默认
-      // 焦点还随用户的 `[ui] default_selected_permission` 变；盲发 `y\r` 会把
-      // 字符打进输入框。首期只报 waiting、不代答（G5 先读画面再答）：不发键。
-      return "";
-    case "agy":
-      // 没有可以盲发的答复键（卡的选项靠方向键与回车）：不写，答「没答成」。
-      return "";
-    case "codex":
-    case "pi":
-    case "omp":
-    case "copilot":
-    case "ama":
-      return allow ? "y\r" : "n\r";
-    default:
-      return allow ? "y\r" : "n\r";
-  }
+  const keys = dialectFor(agentId)?.approvalKeys ?? FALLBACK_KEYS;
+  return decision === "allow" ? keys.allow : keys.deny;
 }
 
 /**
