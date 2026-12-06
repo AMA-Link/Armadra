@@ -140,6 +140,7 @@ describe.skipIf(process.platform === "win32")(
       bin = tempDir("armadra-far-bin-");
       unregister = registerSkillContent({
         skill: () => "# armadra skill\n<!-- armadra:skill-revision 13 -->\n",
+        references: () => ({ "references/worker.md": "worker ref\n" }),
         instructions: (skillPath) => `canvas rules; skill at ${skillPath}\n`,
         developerInstructions: (skillPath) => `developer rules ${skillPath}`,
       });
@@ -435,6 +436,7 @@ describe("Codex's configuration on an execution host", () => {
   it("syncs without codexCommand and names a Worker that only speaks v1", async () => {
     const unregister = registerSkillContent({
       skill: () => "# armadra skill\n<!-- armadra:skill-revision 13 -->\n",
+      references: () => ({ "references/worker.md": "worker ref\n" }),
       instructions: (skillPath) => `canvas rules; skill at ${skillPath}\n`,
       developerInstructions: (skillPath) => `developer rules ${skillPath}`,
     });

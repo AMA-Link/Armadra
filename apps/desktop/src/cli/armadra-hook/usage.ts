@@ -43,7 +43,9 @@ export const BROWSER_VERBS: readonly string[] = VERB_NAMES;
  * its registry); this is the local, offline summary of the same list.
  */
 export const CANVAS_USAGE = `CANVAS:
-  help                      short collaboration guide (no provider configuration needed)
+  help [--topic coordinator|worker|browser|naming]
+                            short collaboration guide (no provider configuration needed);
+                            --topic prints one reference (same text as the skill's references/)
   post --to NAME --key KEY --body TEXT store a handoff for a linked agent
   inbox --limit 10 --after 0           read your pending messages without acknowledgement
   ack --id ID                         acknowledge one received message

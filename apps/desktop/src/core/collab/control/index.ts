@@ -1,6 +1,7 @@
 import { availableAgentIds, hasCapability } from "../../agent/registry";
 import type { Caller } from "../nodes";
 import { HELP, PROTOCOL, runMailbox } from "../mailbox";
+import { SKILL_TOPICS, isSkillTopic, skillReference } from "../skill";
 import { Args, Refusal, Refused, asRefused } from "../refusals";
 import type { CollabContext, HandoffReadOptions } from "../service";
 import { CoreFailure } from "../../http/errors";
@@ -221,6 +222,21 @@ export async function run(
   }
   switch (verb) {
     case "help": {
+      // `--topic`：技能参考文件的同一份文本（契约 §132），不带则是总览。
+      const topic = args.value("topic");
+      if (topic !== undefined) {
+        const name = String(topic).trim();
+        if (!isSkillTopic(name)) {
+          throw Refusal.badRequest(
+            `未知的帮助主题 \`${name}\`，可用：${SKILL_TOPICS.join(" / ")}。`,
+          );
+        }
+        return result(skillReference(name), {
+          protocol: PROTOCOL,
+          topic: name,
+          topics: [...SKILL_TOPICS],
+        });
+      }
       // 会话板上只列能用的（Armadra#1062 S4）。
       const usable = onSessionBoard(context, caller)
         ? VERBS.filter((entry) => !hiddenOnSessionBoard(entry))
@@ -228,14 +244,18 @@ export async function run(
       // Derived from the registry above rather than restated: a verb added to
       // `VERBS` without a line in the help text would be invisible, and a line
       // left behind after a verb was removed would be a lie.
-      return result(`${HELP}\n可用画布动词：${usable.join(" / ")}`, {
-        protocol: PROTOCOL,
-        verbs: usable,
-        // 这台机器上 `open-agent --agent` 认的 id：内置的与设置里的自定义
-        // Agent，去掉用户在设置里关掉的（契约 §97）。ama 的适配器据此为每一个
-        // 注册一个 runner（契约 §15.5）。
-        agents: availableAgentIds(context.settings),
-      });
+      return result(
+        `${HELP}\n可用画布动词：${usable.join(" / ")}\n帮助主题（canvas help --topic <主题>）：${SKILL_TOPICS.join(" / ")}`,
+        {
+          protocol: PROTOCOL,
+          verbs: usable,
+          // 这台机器上 `open-agent --agent` 认的 id：内置的与设置里的自定义
+          // Agent，去掉用户在设置里关掉的（契约 §97）。ama 的适配器据此为每一个
+          // 注册一个 runner（契约 §15.5）。
+          agents: availableAgentIds(context.settings),
+          topics: [...SKILL_TOPICS],
+        },
+      );
     }
     case "handoff-read":
       return handoffRead(context, caller, args);

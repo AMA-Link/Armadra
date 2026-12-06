@@ -15,9 +15,13 @@ import {
   collaborationSkill,
   developerInstructions,
   installCollaborationSkill,
+  SKILL_TOPICS,
   mcpInstructions,
   skillBody,
+  skillReference,
+  skillReferences,
 } from "./skill";
+import { VERBS } from "./control/index";
 
 /**
  * The texts the canvas injection hands a CLI.
@@ -54,7 +58,7 @@ describe("the collaboration skill", () => {
     const body = skillBody();
     const node = body.indexOf("本终端跑在 Armadra 画布的一个节点里");
     const rules = body.indexOf("## 画布规则");
-    const firstSection = body.indexOf("## 你的名字");
+    const firstSection = body.indexOf("## 派发与共享上下文");
     expect(node).toBeGreaterThan(0);
     expect(rules).toBeGreaterThan(node);
     expect(rules).toBeLessThan(firstSection);
@@ -89,7 +93,7 @@ describe("the collaboration skill", () => {
    * `--help` 那种和实现对不上的说明。
    */
   it("documents every browser verb with its flags and the notes", () => {
-    const body = skillBody();
+    const body = skillReference("browser");
     for (const spec of BROWSER_VERB_SPECS) {
       expect(body, spec.name).toContain(`| \`${spec.name}`);
       expect(body, spec.name).toContain(spec.helpZh);
@@ -117,7 +121,7 @@ describe("the collaboration skill", () => {
     const text = developerInstructions("/x/SKILL.md");
     const [first, zh, en] = text.split("\n");
     expect(first).toBe(`[Armadra canvas rules r${SKILLS_REVISION}]`);
-    expect(SKILLS_REVISION).toBe(27);
+    expect(SKILLS_REVISION).toBe(28);
     expect(zh).toContain("ARMADRA_NODE_ID");
     expect(en).toContain("only when ARMADRA_NODE_ID is set");
     expect(text.indexOf(canvasRules())).toBeGreaterThan(first?.length ?? 0);
@@ -160,7 +164,7 @@ describe("the collaboration skill", () => {
   });
 
   it("tells members when to report, with the question slot and handback", () => {
-    const body = skillBody();
+    const body = skillReference("worker");
     for (const text of [
       "canvas report --state ready",
       "--human-action",
@@ -173,14 +177,14 @@ describe("the collaboration skill", () => {
   });
 
   it("tells a coordinator to read events and acknowledge each handled one", () => {
-    const body = skillBody();
+    const body = skillReference("coordinator");
     for (const text of ["canvas events", "canvas ack --event", "followup"]) {
       expect(body).toContain(text);
     }
   });
 
   it("teaches a worker to ask and a supervisor to reply or relay to a person", async () => {
-    const body = skillBody();
+    const body = skillReference("worker");
     for (const text of [
       "canvas ask --question",
       "canvas reply --ask",
@@ -194,9 +198,11 @@ describe("the collaboration skill", () => {
     expect(mcpInstructions()).toContain("canvas_reply");
   });
 
-  it("names only verbs the control dispatcher answers", async () => {
-    const { VERBS } = await import("./control/index");
-    const body = skillBody();
+  it("names only verbs the control dispatcher answers, references included", () => {
+    const body = [
+      skillBody(),
+      ...SKILL_TOPICS.map((topic) => skillReference(topic)),
+    ].join("\n");
     const named = [...body.matchAll(/armadra-hook canvas ([a-z-]+)/g)].map(
       (match) => match[1] as string,
     );
@@ -204,6 +210,69 @@ describe("the collaboration skill", () => {
     expect(named).toContain("open-browser");
     for (const verb of new Set(named)) {
       expect(VERBS as readonly string[]).toContain(verb);
+    }
+  });
+  /** Issue #1095: the main file is the common part; the rest is on demand. */
+  it("keeps the reference sections out of the main file", () => {
+    const body = skillBody();
+    for (const heading of [
+      "## 你的名字",
+      "## 画布里的浏览器",
+      "## 工作项与报告",
+      "## 提问与回答",
+      "## 成员怎么结束的",
+      "## 协调者的事件",
+      "## 长文本与特殊字符",
+    ]) {
+      expect(body, heading).not.toContain(heading);
+    }
+    for (const kept of [
+      "## 画布规则",
+      "## 派发与共享上下文",
+      "## 读相连节点",
+      "## 信箱",
+      "## 改画布",
+      "## 请对方现在就做一件事",
+      "## 注意",
+    ]) {
+      expect(body, kept).toContain(kept);
+    }
+  });
+
+  it("lists every reference with its path and the help fallback", () => {
+    const body = skillBody();
+    const section = body.slice(body.indexOf("## 参考 / References"));
+    for (const topic of SKILL_TOPICS) {
+      expect(section).toContain(`references/${topic}.md`);
+      expect(section).toContain(`armadra-hook canvas help --topic ${topic}`);
+    }
+  });
+
+  it("is at least 40% shorter than the single file it replaces", () => {
+    // 18255 characters before the split (revision 27).
+    expect(skillBody().length).toBeLessThanOrEqual(18255 * 0.6);
+  });
+
+  it("writes one file per topic, equal to the help topic text", () => {
+    const files = skillReferences();
+    expect(Object.keys(files).sort()).toEqual(
+      SKILL_TOPICS.map((topic) => `references/${topic}.md`).sort(),
+    );
+    for (const topic of SKILL_TOPICS) {
+      expect(files[`references/${topic}.md`]).toBe(skillReference(topic));
+    }
+    expect(collaborationSkill.references()).toEqual(files);
+  });
+
+  it("points the instruction forms and the MCP text at the topics", () => {
+    for (const text of [
+      canvasInstructions("/x/SKILL.md"),
+      developerInstructions("/x/SKILL.md"),
+    ]) {
+      expect(text).toContain("canvas help --topic");
+    }
+    for (const topic of SKILL_TOPICS) {
+      expect(mcpInstructions()).toContain(topic);
     }
   });
 });

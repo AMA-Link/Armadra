@@ -6568,3 +6568,30 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 
 - `receipts.ts::writeSubmitUnconfirmed`：往发送方收件箱写一条 `receipt:<queueId>` 记录（署名是目标，与过期、拒收回执同一套规则；不占容量、不计唤醒），正文说明已写入终端但没等到对方开始新一轮、可能没提交、请查看对方终端、不会自动重发；同时在投递记录里记一行 `outcome = "unconfirmed"`，并发 `agent.delivery`，`outcome: "unconfirmed"`、`code: "SUBMIT_UNCONFIRMED"`。发送方已不在画布上时不写收件箱，投递记录与事件照出。
 - 队列项保持 `done / DELIVERED`，**不重发**：正文可能已经被执行，重发会执行两次。唤醒与回流类的投递同样适用；来源就是目标自己时不写收件箱，只留记录与事件。
+
+## 132. 技能拆成主文件与参考，`canvas help --topic`（`#1095`）
+
+不升协议版本，不加迁移。`SKILLS_REVISION` 27 → 28：旧版本写下的技能目录会被重新生成。
+
+### 132.1 技能目录布局
+
+`collab/skill.ts::skillBody()` 只保留常用部分：画布规则、派发与共享上下文、读相连节点、信箱、改画布、发送、注意事项，末尾一节「参考 / References」列出下面四份参考文件以及各自什么时候读，每条同时写相对技能目录的路径和 `armadra-hook canvas help --topic <主题>` 的兜底。主文件比拆分前（18255 字）至少短 40%。
+
+参考文件由 `skillReferences()` 给出（`references/<主题>.md`），每个 CLI 的安装把它们写在 `SKILL.md` 旁边：
+
+| 主题          | 内容                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| `coordinator` | 成员怎么结束的（`endReason`）、协调者事件卡片、`events` / `ack --event` / `notify`         |
+| `worker`      | 被派活的成员：`report`、`handback`、`items`、`ask` / `reply`、`task:<id>:result` 回报键    |
+| `browser`     | 画布里的浏览器节点，由 `BROWSER_VERB_SPECS` 生成的用法表与注记                             |
+| `naming`      | 名字（handle）与 `--to` / `--node`，以及用 stdin / 文件传正文（`--body -`、`--body-file`） |
+
+写入位置（`hook/install/inject.ts::artifactLayout().skillHome` 之下的 `references/`）：Claude 与 Copilot 在插件目录的 `skills/armadra/`，Codex 与 grok 在 `integration/<cli>/skills/armadra/`（Codex 按绝对路径读），OpenCode 在 `config/skills/armadra/`，Pi 与 OMP 在 `integration/<cli>/skills/armadra/`（`--skill` 目录 / `customDirectories`），ama 在 `integration/ama/skills/armadra/`（`profile.skillDirs`）。Copilot 的指令文件仍是单文件，里面写了技能路径与 `canvas help --topic` 的取法。注入完整性检查（`markerIfCurrent`）把参考文件也算进必须存在的文件。
+
+`SkillContent` 多一个 `references()`；参考文件与 `canvas help --topic` 的文本来自同一个函数 `skillReference(topic)`，一字不差。
+
+### 132.2 `canvas help --topic`
+
+- `help` 不带 `topic`：与以前相同，文本末尾多一行 `帮助主题（canvas help --topic <主题>）：coordinator / worker / browser / naming`，`result` 多 `topics`。
+- `help --topic <主题>`：`message` 是该参考的全文，`result` 为 `{ protocol, topic, topics }`。主题不在列表里 → 400 `BAD_REQUEST`，消息列出可用主题。
+- MCP：`canvas_help` 多一个可选参数 `topic`（枚举同上，`hook-client/verbs.ts::ENUMS.helpTopics`，测试与 `SKILL_TOPICS` 对照）。`mcpInstructions()` 与 ACP 的 `acpCanvasRules()` 各用一句话点出四个主题，ACP / MCP 会话没有技能文件，靠它按需取。

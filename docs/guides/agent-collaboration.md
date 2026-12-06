@@ -153,7 +153,7 @@ Electron，第二行 bundle），设 `ELECTRON_RUN_AS_NODE=1`，把调用方的�
 （`--body-file <路径>`，`--task-file`、`--text-file` 同理）读，技能与 `--help` 都写了——Windows PowerShell 5.1
 自己会弄丢参数里的 `"`，这是它唯一稳妥的传法。
 
-不安装新的 MCP 服务、不追加启动提示、不轮询 CLI、不改变 CLI 配置即可使用。可选的 Hook 安装仍需用户显式触发；它将两个独立的按需技能放入 provider 的 `skills/` 目录，移除以前由 Armadra 标记的长篇全局指令区块，保留用户的其他内容。普通启动不会修改全局 `AGENTS.md` 或 provider 配置。
+不安装新的 MCP 服务、不追加启动提示、不轮询 CLI、不改变 CLI 配置即可使用。可选的 Hook 安装仍需用户显式触发；它将两个独立的按需技能放入 provider 的 `skills/` 目录（技能 `armadra` 是主文件加 `references/` 下按主题拆开的参考：协调者、被派活的成员、浏览器、命名；ACP 与 MCP 会话用 `canvas help --topic <主题>` 取同一份文本，契约 §132），移除以前由 Armadra 标记的长篇全局指令区块，保留用户的其他内容。普通启动不会修改全局 `AGENTS.md` 或 provider 配置。
 
 ### 可复用边界
 

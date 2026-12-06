@@ -10,6 +10,7 @@ import {
 } from "@armadra/shared";
 import { type AgentFixture, agentFixture, callerFor } from "../agent/fixture";
 import { loadBoard } from "../canvas/documents";
+import { SKILL_TOPICS, skillReference } from "./skill";
 import { placement } from "./control/board";
 import { getContextLinks } from "../canvas/context-links";
 import { handleForNode } from "../canvas/handles";
@@ -108,6 +109,22 @@ describe("the dispatcher", () => {
     expect(agents).toContain("claude");
     expect(agents).not.toContain("codex");
     expect(agents).not.toContain("custom:review");
+  });
+
+  it("answers help --topic with the reference text and refuses an unknown topic (contract §132)", async () => {
+    for (const topic of SKILL_TOPICS) {
+      const body = ok(await run(me, "help", { topic }));
+      expect(body.message).toBe(skillReference(topic));
+      expect(body.result).toMatchObject({ topic });
+    }
+    const bare = ok(await run(me, "help"));
+    expect(bare.message).toContain("canvas help --topic");
+    expect((bare.result as { topics: string[] }).topics).toEqual([
+      ...SKILL_TOPICS,
+    ]);
+    const refused = refusal(await run(me, "help", { topic: "nope" }));
+    expect(refused.status).toBe(400);
+    for (const topic of SKILL_TOPICS) expect(refused.message).toContain(topic);
   });
 
   it("refuses an unknown verb by name and lists the real ones", async () => {

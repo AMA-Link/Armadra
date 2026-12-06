@@ -13,7 +13,7 @@ import { CANVAS_MCP_NAME } from "./mcp";
  */
 export function acpCanvasRules(): string {
   return (
-    `这个会话是 Armadra 画布上的一个节点。和别的节点协作、建 Agent、读相连节点、用浏览器节点，一律用 \`${CANVAS_MCP_NAME}\` MCP 服务器的工具（\`canvas_*\`、\`context_*\`、\`browser_*\`）；不要用本 CLI 自带的子代理、后台任务或浏览器代替。\n` +
-    `This session is a node on an Armadra board. Collaborate with other nodes, create agents, read linked nodes and drive browser nodes only through the \`${CANVAS_MCP_NAME}\` MCP server's tools (\`canvas_*\`, \`context_*\`, \`browser_*\`); do not use this CLI's own sub-agents, background tasks or browser instead.`
+    `这个会话是 Armadra 画布上的一个节点。和别的节点协作、建 Agent、读相连节点、用浏览器节点，一律用 \`${CANVAS_MCP_NAME}\` MCP 服务器的工具（\`canvas_*\`、\`context_*\`、\`browser_*\`）；不要用本 CLI 自带的子代理、后台任务或浏览器代替。协调者、被派活的成员、浏览器与命名的细则用 \`canvas_help\` 的 \`topic\`（coordinator / worker / browser / naming）按需取。\n` +
+    `This session is a node on an Armadra board. Collaborate with other nodes, create agents, read linked nodes and drive browser nodes only through the \`${CANVAS_MCP_NAME}\` MCP server's tools (\`canvas_*\`, \`context_*\`, \`browser_*\`); do not use this CLI's own sub-agents, background tasks or browser instead. Fetch role details on demand with \`canvas_help\` and \`topic\` (coordinator / worker / browser / naming).`
   );
 }

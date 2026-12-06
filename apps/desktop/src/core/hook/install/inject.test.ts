@@ -10,7 +10,11 @@ import {
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { forgetProbes, rememberProbe } from "../../agent/probe";
-import { installCollaborationSkill } from "../../collab/skill";
+import {
+  SKILL_TOPICS,
+  installCollaborationSkill,
+  skillReference,
+} from "../../collab/skill";
 import { configPath as codexConfigPath } from "./codex";
 import {
   CLAUDE_HOOK_EVENTS,
@@ -141,6 +145,21 @@ describe("canvas injection", () => {
       });
       expect(again.written, agentId).toEqual([]);
       expect(readFileSync(layout.skill, "utf8")).toBe(skill);
+    }
+  });
+
+  /** Every CLI that gets a skill directory gets `references/<topic>.md` beside `SKILL.md` (§132). */
+  it("writes references/<topic>.md into every skill directory", () => {
+    for (const agentId of INJECTED_AGENTS) {
+      prepare(agentId);
+      const layout = artifactLayout(dataDir, agentId);
+      expect(layout.skillHome, agentId).toBe(dirname(layout.skill));
+      for (const topic of SKILL_TOPICS) {
+        const file = join(layout.skillHome, "references", `${topic}.md`);
+        expect(readFileSync(file, "utf8"), `${agentId} ${topic}`).toBe(
+          skillReference(topic),
+        );
+      }
     }
   });
 
@@ -580,6 +599,10 @@ describe("our names", () => {
       for (const path of walk(dir)) {
         const name = path.split(/[\\/]/).pop() as string;
         const isDir = statSync(path).isDirectory();
+        // `references/<topic>.md` inside our own skill directory: the skill
+        // layout's names, not names we invent in the CLI's namespace.
+        if (/[\\/]skills[\\/]armadra[\\/]references([\\/]|$)/.test(path))
+          continue;
         if (isDir ? CLI_DIRS.has(name) : CLI_FIXED.has(name)) continue;
         expect(name, `${agentId}: ${path}`).toMatch(PREFIX);
       }

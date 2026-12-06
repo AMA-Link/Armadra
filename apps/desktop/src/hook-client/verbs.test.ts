@@ -1,3 +1,4 @@
+import { SKILL_TOPICS } from "../core/collab/skill";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -101,6 +102,17 @@ describe("the verb tool table", () => {
     expect(ENUMS.afterTurn).toEqual([...DEPENDENCY_CONDITIONS]);
     expect(ENUMS.inboxWake).toEqual([...INBOX_WAKE_MODES]);
     expect(ENUMS.palette).toEqual([...NODE_PALETTE]);
+    expect(ENUMS.helpTopics).toEqual([...SKILL_TOPICS]);
+  });
+
+  it("lets canvas_help take a topic from the skill's reference list", () => {
+    const tool = toolByName("canvas_help")!;
+    expect(tool.inputSchema.properties).toHaveProperty("topic");
+    expect(tool.inputSchema.required ?? []).not.toContain("topic");
+    expect(
+      (tool.inputSchema.properties as Record<string, { enum?: string[] }>).topic
+        ?.enum,
+    ).toEqual([...SKILL_TOPICS]);
   });
 
   it("leaves the session binding to the caller", () => {

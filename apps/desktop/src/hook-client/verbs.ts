@@ -137,6 +137,8 @@ export const ENUMS = {
   ],
   /** `collab/router-replies.ts::REPLY_PURPOSES` */
   notifyPurposes: ["answer", "result", "attention"],
+  /** `collab/skill.ts::SKILL_TOPICS` */
+  helpTopics: ["coordinator", "worker", "browser", "naming"],
   /** `collab/wake.ts::INBOX_WAKE_MODES` */
   inboxWake: ["off", "notify", "deliver"],
   /** `collab/control/board.ts::NODE_PALETTE` */
@@ -186,7 +188,13 @@ const LAUNCH_OPTIONS: Record<string, JsonSchema> = {
 const CANVAS: Record<ControlVerb, Row> = {
   help: {
     description:
-      "Short collaboration guide and the canvas verbs this runtime answers.",
+      "Short collaboration guide and the canvas verbs this runtime answers; with `topic`, the reference text for one role or situation.",
+    properties: {
+      topic: oneOf(
+        ENUMS.helpTopics,
+        "reference to read: coordinator (events, end reasons), worker (report, ask, handback), browser, naming (names, text from stdin or a file)",
+      ),
+    },
   },
   post: {
     description:
