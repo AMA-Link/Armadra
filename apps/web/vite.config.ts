@@ -157,74 +157,28 @@ const vendorGroups = [
     test: /[\\/]node_modules[\\/](motion|motion-dom|motion-utils|framer-motion)[\\/]/,
   },
   {
-    name: "ui-primitives",
-    priority: 15,
-    includeDependenciesRecursively: false,
-    // 收拢基础 shadcn 组件，避免入口预加载几十个 1 kB 碎块；排除自带大依赖的 `chart.tsx`、`input-otp.tsx` 与 `resizable.tsx`。
-    test: (id: string) => {
-      const norm = id.replace(/\\/g, "/");
-      return (
-        norm.includes("/apps/web/src/ui/") &&
-        !norm.endsWith("/chart.tsx") &&
-        !norm.endsWith("/input-otp.tsx") &&
-        !norm.endsWith("/resizable.tsx")
-      );
-    },
-  },
-  {
     name: "shared-vendor",
     priority: 15,
+    tags: ["$initial" as const],
     includeDependenciesRecursively: false,
-    test: /[\\/](packages[\\/](shared|board)|node_modules[\\/](@orpc|zustand|sonner|cmdk|tailwind-merge|clsx|class-variance-authority|yjs|y-protocols|lib0))[\\/]/,
+    // 入口静态可达（`$initial`）的其余第三方库与 workspace 共享包（不依赖 apps/web/src），
+    // 避免零散依赖落回入口 chunk 与 `app-core` 形成循环依赖。
+    test: /([\\/]node_modules[\\/]|[\\/]packages[\\/](shared|board)[\\/])/,
   },
   {
     name: "app-core",
     priority: 10,
+    tags: ["$initial" as const],
     includeDependenciesRecursively: false,
-    // 入口与各懒加载面板共用的基础模块收拢为一块，消除几十个 0.1–3 kB modulepreload。
-    // 显式排除按需懒加载的对话框、设置项、评论渲染管线与 `zod-config.ts`。
-    test: (id: string) => {
-      const norm = id.replace(/\\/g, "/");
-      if (!norm.includes("/apps/web/src/")) return false;
-      if (norm.endsWith("/src/lib/zod-config.ts")) return false;
-      if (
-        norm.endsWith("/src/api/security.ts") ||
-        norm.includes("/src/agent/handoff/") ||
-        norm.includes("/src/sources/trust/") ||
-        norm.includes("/src/host/qr") ||
-        norm.includes("/src/realtime/RealtimeSetting") ||
-        norm.includes("/src/realtime/comments/CommentLayer") ||
-        norm.includes("/src/realtime/comments/CommentThread") ||
-        norm.includes("/src/realtime/comments/CommentComposer") ||
-        norm.includes("/src/realtime/comments/CommentBody") ||
-        norm.includes("/src/realtime/comments/CommentsPanel") ||
-        norm.includes("/src/realtime/comments/CommentPin")
-      ) {
-        return false;
-      }
-      return (
-        /\/apps\/web\/src\/(store|api|app|lib|platform|keybindings|agent|meta|sources|realtime|loading|diagnostics|host)\//.test(
-          norm,
-        ) ||
-        /\/apps\/web\/src\/(panels\/ResponsiveDialog|panels\/quick-open-seed|panels\/settings\/local-key|panels\/settings\/use-runtime-settings|panels\/automation\/open|panels\/github\/open|panels\/github\/forge-keys|panels\/github\/ForgeItemRow|panels\/github\/ForgeStateBadge|panels\/github\/ForgeChecksSummary|files\/workspace-drag|files\/gateway|sidebar\/goto-node|sidebar\/display-name|notifications\/needs-store|nodes\/terminal-registry|nodes\/registry|acp\/diag|acp\/driver|acp\/status-store|acp\/attach-session|editor\/language\/status-store|editor\/language\/sanitize|canvas\/whiteboard\/mermaid\/open|canvas\/whiteboard\/mermaid\/detect|terminal\/compat|terminal\/render-budget|terminal\/renderer-policy|workflow\/store|coordinator\/store|delivery\/store|delivery\/model|settings\/gateway|mobile\/native-oauth)/.test(
-          norm,
-        )
-      );
-    },
-  },
-  {
-    name: "canvas-core",
-    priority: 10,
-    includeDependenciesRecursively: false,
-    // 画布核心代码收拢为一块；排除懒加载的分享弹窗、设置页行、Mermaid 解析渲染与导出。
+    // 仅收拢入口静态可达（`$initial`）的业务模块为单一块（保留 `main.tsx` 在入口 chunk）：
+    // 1. 消除入口与懒加载面板共享小模块带来的几十个 0.1–3 kB modulepreload；
+    // 2. 懒加载面板/弹窗/重依赖不会被误吸入首屏；
+    // 3. 不再把相互引用的 `ui`/`store`/`canvas` 拆成多块，彻底杜绝跨块循环依赖导致模块求值期未初始化。
     test: (id: string) => {
       const norm = id.replace(/\\/g, "/");
       return (
-        norm.includes("/apps/web/src/canvas/") &&
-        !norm.includes("/src/canvas/share/ShareDialog") &&
-        !norm.includes("/src/canvas/LayoutDirectionRow") &&
-        !norm.includes("/src/canvas/whiteboard/mermaid/") &&
-        !norm.includes("/src/canvas/board/whiteboard/export")
+        norm.includes("/apps/web/src/") &&
+        !norm.endsWith("/apps/web/src/main.tsx")
       );
     },
   },
