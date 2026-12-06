@@ -8,7 +8,7 @@ import { usePreferencesStore } from "@/app/preferences-store";
 import { useAgentsQuery } from "@/app/use-agents";
 import { useHostConnection } from "@/host/use-host-connection";
 import { selectNeedCount, useNeedsStore } from "@/notifications/needs-store";
-import { agentState } from "./pages/AgentsPage";
+import { agentState } from "./pages/agent-state";
 import { integrationKey } from "./pages/integration/use-integration";
 
 /** 导航行尾的徽标：计数（`Badge sm`）或一个提示点（`StatusDot 6`）。 */

@@ -33,6 +33,7 @@ import {
   csrfRefusal,
 } from "./request";
 import { type Source, currentSource, localSource, pinLocal } from "./source";
+import { registerSessionRevoker } from "./session-revoker";
 import {
   type ControlChannel,
   type ControlSocketOpener,
@@ -332,3 +333,7 @@ export const runtimeApi = {
  * 也一样（重设计 B4）。「当前工作空间」那一页才用 `runtimeApi`。
  */
 export const localRuntimeApi: typeof runtimeApi = pinLocal(runtimeApi);
+
+registerSessionRevoker(async (sessionId) => {
+  await localClient().security.sessions.revoke({ sessionId });
+});

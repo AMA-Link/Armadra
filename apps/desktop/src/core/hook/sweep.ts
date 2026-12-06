@@ -45,13 +45,13 @@ export function sweepOnce(context: IngestContext): number {
     now.getTime() - TERMINAL_GONE_GRACE_SECONDS * 1000,
   ).toISOString();
 
-  const failed = workingAgentsAmong(
-    context.database,
-    context.hooks.modelErrorsBefore(
-      now.getTime() - MODEL_ERROR_SETTLE_SECONDS * 1000,
-    ),
-    SWEEP_BATCH,
+  const modelErrorNodes = context.hooks.modelErrorsBefore(
+    now.getTime() - MODEL_ERROR_SETTLE_SECONDS * 1000,
   );
+  const failed =
+    modelErrorNodes.length === 0
+      ? []
+      : workingAgentsAmong(context.database, modelErrorNodes, SWEEP_BATCH);
   const failedNodes = new Set(failed.map((agent) => agent.nodeId));
 
   const work = [
@@ -170,12 +170,27 @@ export function expireApprovalsOnce(context: IngestContext): number {
 }
 
 /**
+ * Fast precheck for the periodic sweep: if no `agent_status` row is non-`done`
+ * and none has a pending approval id, all four sweep queries would return empty.
+ */
+function hasSweepCandidates(context: IngestContext): boolean {
+  return (
+    context.database
+      .prepare(
+        "SELECT 1 FROM agent_status WHERE (state IS NOT NULL AND state <> 'done') OR pending_id IS NOT NULL LIMIT 1",
+      )
+      .get() !== undefined
+  );
+}
+
+/**
  * Starts the 60s sweep; returns the stop function. The timer is unref'd so it
  * never keeps the process alive on its own.
  */
 export function startStaleSweep(context: IngestContext): () => void {
   const timer = setInterval(() => {
     try {
+      if (!hasSweepCandidates(context)) return;
       sweepOnce(context);
       expireApprovalsOnce(context);
     } catch (error) {

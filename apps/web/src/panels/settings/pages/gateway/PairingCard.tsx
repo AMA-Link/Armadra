@@ -5,6 +5,7 @@ import type { ConnectOffer } from "@armadra/shared";
 
 import { useT } from "../../../../app/preferences-store";
 import { encodeQr, qrPath } from "../../../../host/qr";
+import { groupFingerprint } from "../remote-access/keys";
 import { Button } from "@/ui/button";
 import { Kbd } from "@/ui/kbd";
 import { Spinner } from "@/ui/spinner";
@@ -218,7 +219,4 @@ export function PairingCard({
   );
 }
 
-/** 64 位十六进制按两位一组、冒号分开，和系统证书详情里的写法一样，好对照。 */
-export function groupFingerprint(hex: string): string {
-  return (hex.toUpperCase().match(/.{1,2}/g) ?? []).join(":");
-}
+export { groupFingerprint };

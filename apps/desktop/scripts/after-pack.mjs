@@ -222,6 +222,8 @@ export function migrationResources(from = join(app, MIGRATIONS_FROM)) {
  */
 export const SERVER_FROM = "../server/out/main.js";
 export const SERVER_TO = "server/main.js";
+export const SERVER_CHUNKS_FROM = "../server/out/chunks";
+export const SERVER_CHUNKS_TO = "server/chunks";
 export const WEB_FROM = "out/renderer";
 export const WEB_TO = "server/web";
 
@@ -245,9 +247,19 @@ function filesUnder(directory, prefix = "") {
  * its files (so the pure listing still works in tests); the hook itself
  * refuses to pack without it ({@link requireServerBuild}).
  */
-export function serverResources(webFrom = join(app, WEB_FROM)) {
+export function serverResources(
+  webFrom = join(app, WEB_FROM),
+  chunksFrom = join(app, SERVER_CHUNKS_FROM),
+) {
   return [
     { from: SERVER_FROM, to: SERVER_TO },
+    ...(existsSync(chunksFrom)
+      ? filesUnder(chunksFrom).filter((name) => !name.endsWith(".map"))
+      : []
+    ).map((name) => ({
+      from: `${SERVER_CHUNKS_FROM}/${name}`,
+      to: `${SERVER_CHUNKS_TO}/${name}`,
+    })),
     ...(existsSync(webFrom) ? filesUnder(webFrom) : []).map((name) => ({
       from: `${WEB_FROM}/${name}`,
       to: `${WEB_TO}/${name}`,

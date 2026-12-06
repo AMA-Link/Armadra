@@ -19,6 +19,8 @@ import type { ErrorResponse } from "../http/errors";
 import type { CoreContext } from "../main";
 import { settingsDomain } from "../settings";
 import { scheduleDomain } from "../schedule";
+import { languageDomain } from "../language";
+import { DEFAULT_MAX_RSS_BYTES, LanguageSettings } from "../language/settings";
 import { workspaceExists } from "../events/workspaces";
 import {
   LeaseNotFound,
@@ -31,8 +33,9 @@ import { HostAwareResourceService } from "./hosts";
 import { ThresholdMonitor, ThresholdWatch } from "./thresholds";
 import { DEFAULT_MEMORY_WARN_BYTES } from "../settings/schema";
 import { RuntimeMetrics, type RuntimeReport } from "./metrics";
-import { SampleTimeout } from "./sample";
-import type { ResourceService, SubscribeRequest } from "./service";
+import { livePid } from "./platform";
+import { SampleTimeout, childrenByParent, collectTree } from "./sample";
+import type { ResourceService, SampleRound, SubscribeRequest } from "./service";
 import {
   OrphanError,
   adoptOrphan,
@@ -122,6 +125,35 @@ export function install(context: CoreContext): ResourceDomain {
     context.log.warn(message, fields),
   );
   metrics.eventLoop.enable();
+  const checkLanguageMemory = (sampled: SampleRound): void => {
+    const manager = languageDomain()?.manager;
+    if (manager === undefined) return;
+    const running = manager.runningProcesses();
+    if (running.length === 0) return;
+    const settings = settingsDomain()?.settings;
+    const ceiling =
+      settings === undefined
+        ? DEFAULT_MAX_RSS_BYTES
+        : LanguageSettings.fromDocument(settings.snapshot() as never)
+            .maxRssBytes;
+    if (ceiling === 0) return;
+    const children = childrenByParent(sampled.refresh.table);
+    const samples = new Map<number, number>();
+    for (const target of running) {
+      const pid = livePid(sampled.refresh.table, target);
+      if (pid === undefined) continue;
+      let rss = 0;
+      for (const member of collectTree(pid, children)) {
+        rss += sampled.refresh.table.get(member)?.rssBytes ?? 0;
+      }
+      samples.set(pid, rss);
+    }
+    void manager.noteMemory(samples, ceiling).catch((error: unknown) => {
+      context.log.warn("could not check language server memory", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+  };
   // 远端主机的总览与 SSH 会话的远端进程树叠在本机那一份上（`hosts.ts`）。
   const service = new HostAwareResourceService({
     metrics,
@@ -130,6 +162,8 @@ export function install(context: CoreContext): ResourceDomain {
     bus: context.bus,
     dataDir: context.dataDir,
     power: () => power.state(),
+    languageProcesses: () => languageDomain()?.manager.runningProcesses() ?? [],
+    onRound: checkLanguageMemory,
     onSample: (snapshot) =>
       thresholds.observe(
         snapshot.workspaceId,

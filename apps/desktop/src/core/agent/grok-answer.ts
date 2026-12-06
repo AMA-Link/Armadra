@@ -152,7 +152,7 @@ export function nodePermissionMode(
  */
 export async function cardAnswerGate(input: {
   readonly setting: unknown;
-  readonly launch: () => GrokLaunch;
+  readonly launch: () => GrokLaunch | Promise<GrokLaunch>;
   readonly declared?: () => string | undefined;
   readonly probe?: (exe: string | undefined) => Promise<string | undefined>;
   readonly verified?: readonly string[];
@@ -162,7 +162,7 @@ export async function cardAnswerGate(input: {
   if (verified.length === 0) {
     return { open: false, reason: "unverified_version" };
   }
-  const launch = input.launch();
+  const launch = await input.launch();
   const matches = launch.exact || input.declared?.() === launch.mode;
   const early = grokAnswerGate({
     setting: true,
@@ -253,7 +253,7 @@ export interface GrokCardSource {
   /** 偏移处的请求之后文件里发生了什么。 */
   outcomeAfter(sessionId: string, offset: number): GrokOutcome;
   /** 这个会话的 grok 进程实际的启动方式（读它的 argv 与可执行文件，不看节点声明的）。 */
-  launch(sessionId: string): GrokLaunch;
+  launch(sessionId: string): GrokLaunch | Promise<GrokLaunch>;
 }
 
 const sources = new Map<string, GrokCardSource>();

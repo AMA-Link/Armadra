@@ -48,10 +48,11 @@ export function renderLaunchd(spec: Spec): string {
   // core 收到 SIGTERM 会排空 HTTP 再退出；Background 让 launchd 不按交互任务
   // 去限流它。
   lines.push(...plistString(1, "ProcessType", "Background"));
-  if (spec.environment.length > 0) {
+  const environment = effectiveEnvironment(spec.environment);
+  if (environment.length > 0) {
     lines.push(`${indent(1)}<key>EnvironmentVariables</key>`);
     lines.push(`${indent(1)}<dict>`);
-    for (const entry of spec.environment) {
+    for (const entry of environment) {
       const [name, value] = cut(entry);
       lines.push(...plistString(2, name, value));
     }
@@ -113,7 +114,7 @@ export function renderSystemd(spec: Spec): string {
   // 一半时被杀掉。
   lines.push("KillSignal=SIGTERM");
   lines.push("TimeoutStopSec=30");
-  for (const entry of spec.environment) {
+  for (const entry of effectiveEnvironment(spec.environment)) {
     const [name, value] = cut(entry);
     lines.push(`Environment=${name}=${systemdQuote(value)}`);
   }
@@ -179,7 +180,7 @@ export function renderWindows(spec: Spec): string {
   lines.push(`set ARMADRA_ACCOUNT=${windowsPlain(spec.runAs)}`);
   lines.push(`set ARMADRA_WORKDIR=${windowsPlain(spec.workingDir)}`);
   lines.push(`set ARMADRA_LOG=${windowsPlain(spec.logPath)}`);
-  for (const entry of spec.environment) {
+  for (const entry of effectiveEnvironment(spec.environment)) {
     const [name, value] = cut(entry);
     lines.push(`REM environment: ${windowsPlain(name)}=${windowsPlain(value)}`);
   }
@@ -243,6 +244,28 @@ function executableToken(spec: Spec): string {
     default:
       return spec.executable;
   }
+}
+
+const DEFAULT_SEMI_SPACE_FLAG = "--max-semi-space-size=16";
+
+/**
+ * 在不覆盖运维已配置 `--max-semi-space-size` 的前提下补上默认值，限制 Node 24
+ * V8 新生代半空间造成的常驻内存膨胀。
+ */
+function effectiveEnvironment(environment: readonly string[]): string[] {
+  let hasNodeOptions = false;
+  const result = environment.map((entry) => {
+    const [name, value] = cut(entry);
+    if (name !== "NODE_OPTIONS") return entry;
+    hasNodeOptions = true;
+    if (value.includes("--max-semi-space-size")) return entry;
+    const trimmed = value.trim();
+    return `NODE_OPTIONS=${trimmed === "" ? DEFAULT_SEMI_SPACE_FLAG : `${trimmed} ${DEFAULT_SEMI_SPACE_FLAG}`}`;
+  });
+  if (!hasNodeOptions) {
+    result.push(`NODE_OPTIONS=${DEFAULT_SEMI_SPACE_FLAG}`);
+  }
+  return result;
 }
 
 function cut(entry: string): [string, string] {

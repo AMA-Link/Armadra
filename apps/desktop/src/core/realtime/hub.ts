@@ -45,6 +45,8 @@ export const MATERIALIZE_DEBOUNCE_MS = 1_000;
 export const IDLE_UNLOAD_MS = 60_000;
 /** 每多少条更新写一次快照并截断更新流。 */
 export const SNAPSHOT_EVERY = 500;
+/** 内存中同时保有的活动实时板上限；超出时先按 LRU 卸载空闲板，全有连接时记一次告警。 */
+export const MAX_LIVE_BOARDS = 32;
 
 export interface HubOptions {
   readonly database: DatabaseSync;
@@ -64,6 +66,7 @@ export interface HubOptions {
   readonly debounceMs?: number;
   readonly idleMs?: number;
   readonly snapshotEvery?: number;
+  readonly maxLiveBoards?: number;
 }
 
 export class LiveBoard implements SyncRoom {
@@ -80,6 +83,8 @@ export class LiveBoard implements SyncRoom {
   dirty = false;
   materializeTimer: ReturnType<typeof setTimeout> | undefined;
   idleTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 最近一次被打开、写入或有连接活动的时刻（毫秒），供超限 LRU 淘汰空闲板。 */
+  lastUsedAt: number;
   disposed = false;
 
   constructor(
@@ -89,11 +94,13 @@ export class LiveBoard implements SyncRoom {
     seq: number,
     snapshotSeq: number,
     materializedSeq: number,
+    lastUsedAt = 0,
   ) {
     this.doc = doc;
     this.seq = seq;
     this.snapshotSeq = snapshotSeq;
     this.materializedSeq = materializedSeq;
+    this.lastUsedAt = lastUsedAt;
     this.awareness = new Awareness(doc);
     // core 自己不是 awareness 成员：在线表只列人。
     this.awareness.setLocalState(null);
@@ -107,6 +114,8 @@ export class RealtimeHub {
   private readonly debounceMs: number;
   private readonly idleMs: number;
   private readonly snapshotEvery: number;
+  private readonly maxLiveBoards: number;
+  private overLimitWarned = false;
   private stopped = false;
 
   constructor(private readonly options: HubOptions) {
@@ -115,6 +124,7 @@ export class RealtimeHub {
     this.debounceMs = options.debounceMs ?? MATERIALIZE_DEBOUNCE_MS;
     this.idleMs = options.idleMs ?? IDLE_UNLOAD_MS;
     this.snapshotEvery = options.snapshotEvery ?? SNAPSHOT_EVERY;
+    this.maxLiveBoards = Math.max(1, options.maxLiveBoards ?? MAX_LIVE_BOARDS);
   }
 
   get enabled(): boolean {
@@ -145,7 +155,10 @@ export class RealtimeHub {
   ): LiveBoard | undefined {
     if (this.stopped) return undefined;
     const existing = this.boards.get(boardId);
-    if (existing !== undefined) return existing;
+    if (existing !== undefined) {
+      existing.lastUsedAt = this.now();
+      return existing;
+    }
     const row = realtimeRow(this.database, boardId);
     if (row === undefined) return undefined;
     if (!row.realtime && !allowSwitch) return undefined;
@@ -159,6 +172,8 @@ export class RealtimeHub {
           whiteboard: stored.board.whiteboard,
         });
     this.boards.set(boardId, live);
+    live.lastUsedAt = this.now();
+    this.enforceBoardCap(boardId);
     this.wire(live);
     // 0.19 之前切到实时的板没有格式号，客户端的格式闸会当成上一代格式拒绝
     // 加入（#1082）。格式 2→3 只换了白板线格式，节点与边不变，这里补上当前
@@ -243,6 +258,7 @@ export class RealtimeHub {
   /** 一条更新：追加落库、转发给其余连接、武装物化与快照。 */
   private persist(live: LiveBoard, update: Uint8Array, origin: unknown): void {
     const author = [...live.connections].find((conn) => conn === origin);
+    live.lastUsedAt = this.now();
     live.seq += 1;
     try {
       appendUpdate(
@@ -348,6 +364,7 @@ export class RealtimeHub {
 
   attach(live: LiveBoard, conn: SyncConnection): void {
     live.connections.add(conn);
+    live.lastUsedAt = this.now();
     if (live.idleTimer !== undefined) {
       clearTimeout(live.idleTimer);
       live.idleTimer = undefined;
@@ -357,19 +374,57 @@ export class RealtimeHub {
   /** 一条连接断开：清它的 awareness；最后一个走了就物化、写快照、武装卸载。 */
   detach(live: LiveBoard, conn: SyncConnection): void {
     if (!live.connections.delete(conn)) return;
+    live.lastUsedAt = this.now();
     if (conn.awarenessIds.size > 0) {
       removeAwarenessStates(live.awareness, [...conn.awarenessIds], null);
     }
     if (live.connections.size === 0) {
       this.flush(live, true);
       this.snapshot(live);
-      this.armIdle(live);
+      if (this.boards.size > this.maxLiveBoards) {
+        this.unload(live);
+      } else {
+        this.armIdle(live);
+      }
     }
   }
 
   /** core 写者碰过一块没人连着的板：空闲计时从现在重新算。 */
   touch(live: LiveBoard): void {
+    live.lastUsedAt = this.now();
     if (live.connections.size === 0) this.armIdle(live);
+  }
+
+  /**
+   * 活动板数量超过 {@link maxLiveBoards} 时，优先按 LRU 卸载无连接的空闲板；
+   * 若全部板都有活跃连接，仅记一次诊断告警，不强踢在线用户。
+   */
+  private enforceBoardCap(keepBoardId: string): void {
+    if (this.boards.size <= this.maxLiveBoards) {
+      this.overLimitWarned = false;
+      return;
+    }
+    const idle = [...this.boards.values()]
+      .filter(
+        (board) =>
+          board.boardId !== keepBoardId && board.connections.size === 0,
+      )
+      .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
+    for (const candidate of idle) {
+      if (this.boards.size <= this.maxLiveBoards) break;
+      this.unload(candidate);
+    }
+    if (this.boards.size <= this.maxLiveBoards) {
+      this.overLimitWarned = false;
+      return;
+    }
+    if (!this.overLimitWarned) {
+      this.overLimitWarned = true;
+      this.options.log?.warn("活动实时板数量超过上限", {
+        count: this.boards.size,
+        limit: this.maxLiveBoards,
+      });
+    }
   }
 
   private armIdle(live: LiveBoard): void {
@@ -436,6 +491,7 @@ export class RealtimeHub {
     live.doc.destroy();
     if (this.boards.get(live.boardId) === live)
       this.boards.delete(live.boardId);
+    if (this.boards.size <= this.maxLiveBoards) this.overLimitWarned = false;
   }
 
   /** core 退出：每块活动板物化、写快照，关掉连接。 */

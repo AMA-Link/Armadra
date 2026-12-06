@@ -174,10 +174,16 @@ export class TimelineDomain {
     const database = this.context.db.database;
     const rows = database
       .prepare(
-        "SELECT DISTINCT i.timeline_id AS id FROM timeline_items i " +
-          "WHERE i.kind = 'turn' AND i.deleted = 0 " +
-          "AND json_extract(i.data_json, '$.endedAt') IS NULL " +
-          "AND json_extract(i.data_json, '$.source') IN ('acp', 'replay')",
+        "SELECT t.id AS id FROM timelines t " +
+          "WHERE EXISTS (" +
+          "  SELECT 1 FROM timeline_items i " +
+          "  WHERE i.timeline_id = t.id " +
+          "    AND i.kind = 'turn' AND i.deleted = 0 " +
+          "    AND (instr(i.data_json, '\"endedAt\"') = 0 OR instr(i.data_json, 'null') > 0) " +
+          "    AND (instr(i.data_json, '\"acp\"') > 0 OR instr(i.data_json, '\"replay\"') > 0) " +
+          "    AND json_extract(i.data_json, '$.endedAt') IS NULL " +
+          "    AND json_extract(i.data_json, '$.source') IN ('acp', 'replay')" +
+          ")",
       )
       .all() as { id: string }[];
     let settled = 0;

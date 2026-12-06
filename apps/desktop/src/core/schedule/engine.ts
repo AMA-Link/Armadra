@@ -53,7 +53,7 @@ import type {
   ScheduleEvent,
   TargetStatus,
 } from "./contracts";
-import { ScheduleStore, conflict } from "./store";
+import { ScheduleStore, armScheduleTimer, conflict } from "./store";
 import { failedOutcome, targetNode } from "./events";
 
 /**
@@ -94,7 +94,8 @@ export class ScheduleEngine {
   private readonly publishEvent: EngineOptions["publish"];
   readonly hostId: string;
   private ticking = false;
-  private timer: ReturnType<typeof setInterval> | undefined;
+  private running = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: EngineOptions) {
     this.store = options.store;
@@ -122,24 +123,38 @@ export class ScheduleEngine {
     }
   }
 
-  /* -------------------------------- 生命周期 -------------------------------- */
-
-  /** 属于 core 的生命周期，不属于某一次请求。 */
+  /** 属于 core 的生命周期，不属于某一次请求；零活动计划时完全静默。 */
   start(): void {
-    if (this.timer !== undefined) return;
-    this.timer = setInterval(() => {
-      void this.tick().catch(() => {
-        // 一次 tick 失败不该把定时器拆掉：下一拍重来，而失败的原因（冲突、
-        // 目标暂时不在）多半就是下一拍会好的那一类。
-      });
-    }, this.poll);
-    this.timer.unref?.();
+    if (this.running) return;
+    this.running = true;
+    this.arm();
   }
 
   stop(): void {
-    if (this.timer === undefined) return;
-    clearInterval(this.timer);
+    this.running = false;
+    if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
+  }
+
+  private arm(): void {
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = undefined;
+    if (!this.running || this.ticking) return;
+    this.timer = armScheduleTimer(
+      this.store,
+      () => this.now(),
+      this.poll,
+      () => {
+        this.timer = undefined;
+        void this.tick().catch(() => {});
+      },
+    );
+  }
+
+  private transactAndArm<T>(body: () => T): T {
+    const result = this.store.transact(body);
+    this.arm();
+    return result;
   }
 
   /** 此刻有没有运行占着目标门（防休眠租约读它，终端宿主设计 §9）。 */
@@ -181,7 +196,7 @@ export class ScheduleEngine {
     const normalized = normalize(config);
     await this.verify(auth, normalized);
     const now = this.now();
-    return this.store.transact(() => {
+    return this.transactAndArm(() => {
       let plan: AutomationPlan;
       let revision = expectedRevision;
       let activation: AutomationActivation;
@@ -223,14 +238,12 @@ export class ScheduleEngine {
         plan.runCount = 0n;
         revision = snapshot.revision;
       }
-      if (plan.state === AutomationPlanState.DELETED) {
+      if (plan.state === AutomationPlanState.DELETED)
         throw invalid("这个计划已经删除");
-      }
       plan.state = AutomationPlanState.DRAFT;
       plan.nextDueUnixMs = 0n;
       plan.activationSha256 = new Uint8Array(0);
-      // 改配置就是对着一个被拒的目标做的修复动作，所以旧的连续拒绝次数不能继续
-      // 给一个刚刚被换掉的目标打标记。
+      // 改配置就是对着一个被拒的目标做的修复动作，所以旧的连续拒绝次数不能继续打标记。
       plan.needsAttention = false;
       plan.attentionReasonCode = "";
       plan.attentionStreak = 0;
@@ -241,9 +254,8 @@ export class ScheduleEngine {
       activation.authorizationId = auth.authorizationId;
       activation.configSha256 = configHash(normalized);
       activation.activationSha256 = new Uint8Array(0);
-      for (const cancelled of cancellations) {
+      for (const cancelled of cancellations)
         this.store.writeRun(cancelled.run, cancelled.revision);
-      }
       const written = this.store.writePlan(plan, revision);
       this.store.writeActivation(
         normalized.workspaceId,
@@ -313,7 +325,7 @@ export class ScheduleEngine {
     ) {
       return { plan, revision: snapshot.revision };
     }
-    return this.store.transact(() => {
+    return this.transactAndArm(() => {
       const activation = create(AutomationActivationSchema, {
         planId,
         configVersion: big(configVersion),
@@ -369,7 +381,7 @@ export class ScheduleEngine {
     if (plan.config === undefined) throw invalid();
     await this.verify(auth, plan.config);
     const now = this.now();
-    return this.store.transact(() => {
+    return this.transactAndArm(() => {
       const cancellations = this.cancelUndelivered(plan, now, "PLAN_PAUSED");
       plan.state = AutomationPlanState.PAUSED;
       plan.nextDueUnixMs = 0n;
@@ -426,7 +438,7 @@ export class ScheduleEngine {
     ) {
       throw conflict();
     }
-    return this.store.transact(() => {
+    return this.transactAndArm(() => {
       const slot = `manual:${now}`;
       const runId = hashText(plan.id, String(num(plan.configVersion)), slot);
       if (this.store.runOrUndefined(config.workspaceId, runId) !== undefined) {
@@ -544,6 +556,7 @@ export class ScheduleEngine {
       }
     } finally {
       this.ticking = false;
+      this.arm();
     }
   }
 
@@ -1088,6 +1101,7 @@ export class ScheduleEngine {
     if (found === undefined)
       throw new ScheduleError("notFound", "没有这次投递");
     this.receive({ run: found.value, revision: found.revision }, receipt);
+    this.arm();
   }
 
   private receive(snapshot: RunSnapshot, receipt: AutomationReceipt): void {

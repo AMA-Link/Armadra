@@ -15,7 +15,7 @@ import {
 } from "../canvas/menus/AddMenuContent";
 import { DockTools } from "./DockTools";
 import { useCanCreateBrowser } from "@/nodes/browser/availability";
-import { CommentModeButton } from "@/realtime/comments/CommentLayer";
+import { CommentModeButton } from "@/realtime/comments/CommentModeButton";
 import { setCanvasLocked, useCanvasLocked } from "../canvas/canvas-lock";
 import { useMenuTooltip } from "./menu-tooltip";
 import { currentViewportCenter } from "../canvas/placement";

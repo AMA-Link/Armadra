@@ -18,7 +18,7 @@ import type { RemoteResourceRead } from "../remote/resources-worker";
 import { executeLanguage, executeRemote } from "../remote/execute";
 import type { PlatformComponent } from "./platform";
 import type { HostResources, RemoteTreeMetrics } from "./sample";
-import { executableName, readProcessTable } from "./sample";
+import { executableName, readProcessTableAsync } from "./sample";
 import { connectionsOf } from "./sockets";
 
 /** 两轮读取之间至少隔这么久；采样节奏更快也不多问。 */
@@ -165,7 +165,7 @@ export class RemoteResources {
       this.hosts.delete(hostId);
       return;
     }
-    const sessions = this.clientPorts(hostId, cache);
+    const sessions = await this.clientPorts(hostId, cache);
     let languageProcesses: unknown[] = [];
     if (this.languageLive(hostId)) {
       try {
@@ -203,15 +203,15 @@ export class RemoteResources {
    * （设置里没写端口就只要求唯一）；找不到或不止一条就是不知道。结果按 `(pid, 启动时间)` 记住，连接存续期间不必
    * 每轮都问一次 `lsof`。
    */
-  private clientPorts(
+  private async clientPorts(
     hostId: string,
     cache: HostCache,
-  ): { sessionId: string; clientPort: number | null }[] {
+  ): Promise<{ sessionId: string; clientPort: number | null }[]> {
     const wanted = [...cache.wanted.entries()];
     if (wanted.length === 0) return [];
-    let table: ReturnType<typeof readProcessTable>;
+    let table: Awaited<ReturnType<typeof readProcessTableAsync>>;
     try {
-      table = readProcessTable();
+      table = await readProcessTableAsync();
     } catch {
       return wanted.map(([sessionId]) => ({ sessionId, clientPort: null }));
     }
@@ -247,7 +247,7 @@ export class RemoteResources {
         pid !== undefined && !cache.ports.has(identity(pid)),
     );
     if (unknown.length > 0) {
-      const connections = connectionsOf(unknown);
+      const connections = await connectionsOf(unknown);
       // 设置里没写端口时（走 `~/.ssh/config` 的 Port）不按端口筛，只要求唯一。
       const port = this.hostPort(hostId);
       for (const pid of unknown) {

@@ -152,7 +152,6 @@ export const MESSAGE_MODULES = {
   meta,
   updates,
   usage,
-  desktop,
   errors,
   acp,
   timeline,
@@ -183,12 +182,13 @@ export const MESSAGE_MODULES = {
   "cloud-team": cloudTeam,
   services,
   links,
-  "mod-commands": modCommands,
   "workspace-groups": workspaceGroups,
   share,
   "shared-session": sharedSession,
   "session-page": sessionPage,
   traffic,
+  // 桌面壳托盘与 Claude mod 斜杠命令只在桌面/core 与开发测试里读，不进网页生产包。
+  ...(import.meta.env.DEV ? { desktop, "mod-commands": modCommands } : {}),
   // 设计展示页只在开发构建里存在：生产构建里 `import.meta.env.DEV` 是字面量
   // false，这一项连同 `./showcase` 的文案一起被摇掉，不进产物。
   ...(import.meta.env.DEV ? { showcase } : {}),
@@ -210,6 +210,24 @@ export const messages: Record<Locale, Record<string, string>> = {
 
 export const LOCALES: readonly Locale[] = ["zh-CN", "en"];
 export const DEFAULT_LOCALE: Locale = "zh-CN";
+
+const noopUnsubscribe = (): void => undefined;
+
+/**
+ * 确保指定语言包已加载：开发态与测试里全部语言已同步就绪；生产构建由
+ * `vite.config.ts` 的 `splitI18nLocales` 替换为按语言分块的动态加载器。
+ */
+export function ensureLocale(_locale: Locale): Promise<void> {
+  return Promise.resolve();
+}
+
+export function subscribeLocaleLoaded(_listener: () => void): () => void {
+  return noopUnsubscribe;
+}
+
+export function getLocaleVersion(): number {
+  return 0;
+}
 
 export type TranslateValues = Record<string, string | number>;
 

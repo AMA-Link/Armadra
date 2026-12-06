@@ -49,6 +49,8 @@ export const FIRST_FETCH_DELAY_MS = 10_000;
 export const REFRESH_INTERVAL_MS = 5 * 60_000;
 /** 后台循环多久醒一次去**看**配置的节奏。改节奏不该需要重启。 */
 const TICK_INTERVAL_MS = 30_000;
+/** 全部关闭或手动模式时的低频检查间隔，减少空闲唤醒。 */
+const IDLE_CHECK_INTERVAL_MS = 60_000;
 /** `POST /api/usage/refresh` 是一次用户手势；30 秒一次足够，也挡住一个卡住的 UI。 */
 export const MANUAL_REFRESH_COOLDOWN_MS = 30_000;
 
@@ -365,16 +367,22 @@ export class UsageService {
     if (this.timer !== undefined) return;
     const tick = (): void => {
       const interval = this.refreshIntervalMs();
+      const usageOn = this.enabled();
+      const costOn = this.costEnabled();
+      const active = interval !== undefined && (usageOn || costOn);
       if (
-        interval !== undefined &&
+        active &&
         (this.lastBackgroundMs === undefined ||
           this.now() - this.lastBackgroundMs >= interval)
       ) {
         this.lastBackgroundMs = this.now();
-        void this.refreshThrottled();
-        void this.cost.refreshThrottled();
+        if (usageOn) void this.refreshThrottled();
+        if (costOn) void this.cost.refreshThrottled();
       }
-      this.timer = setTimeout(tick, TICK_INTERVAL_MS);
+      this.timer = setTimeout(
+        tick,
+        active ? TICK_INTERVAL_MS : IDLE_CHECK_INTERVAL_MS,
+      );
       this.timer.unref?.();
     };
     this.timer = setTimeout(tick, FIRST_FETCH_DELAY_MS);

@@ -1,4 +1,11 @@
-import { Menu, app, clipboard, webContents, type WebContents } from "electron";
+import {
+  BrowserWindow,
+  Menu,
+  app,
+  clipboard,
+  webContents,
+  type WebContents,
+} from "electron";
 
 import type { DriveEvent } from "../../shell-core/browser/drive";
 import {
@@ -52,6 +59,37 @@ import {
 
 let server: DriveServer | null = null;
 let metricsTimer: NodeJS.Timeout | null = null;
+let metricsStopped = true;
+
+/** 窗口全部隐藏或最小化时放慢壳指标上报（仍低于 core 30 s TTL，但减少 4× 唤醒）。 */
+const SHELL_METRICS_HIDDEN_INTERVAL_MS = 20_000;
+
+function hasVisibleWindow(): boolean {
+  try {
+    return BrowserWindow.getAllWindows().some(
+      (win) => !win.isDestroyed() && win.isVisible() && !win.isMinimized(),
+    );
+  } catch {
+    return true;
+  }
+}
+
+function scheduleShellMetrics(): void {
+  if (metricsStopped) return;
+  const visible = hasVisibleWindow();
+  const delay = visible
+    ? SHELL_METRICS_INTERVAL_MS
+    : SHELL_METRICS_HIDDEN_INTERVAL_MS;
+  metricsTimer = setTimeout(() => {
+    metricsTimer = null;
+    if (metricsStopped) return;
+    if (server?.connected()) {
+      publishEvent(shellMetricsEvent(sampleShellMetrics()));
+    }
+    scheduleShellMetrics();
+  }, delay);
+  metricsTimer.unref();
+}
 
 export interface BrowserWiring {
   readonly driveAddress: string;
@@ -92,7 +130,8 @@ export async function installBrowser(
 
   // A guest going away for ANY reason drops the lease. The registry calls this
   // BEFORE it forgets the entry, so the detach still has something to detach.
-  onGuestLost((nodeId, reason) => {
+  onGuestLost((nodeId, reason, webContentsId) => {
+    hostRects.delete(webContentsId);
     if (guestsOfNode(nodeId).length === 0) {
       forgetNodeTransfers(nodeId);
       openDialogs.delete(nodeId);
@@ -101,12 +140,9 @@ export async function installBrowser(
   });
 
   // 壳自身的进程占用，定时报给 core 的资源域（`./metrics`）。core 没连上时
-  // 不报：发不到任何人手里。
-  metricsTimer = setInterval(() => {
-    if (!server?.connected()) return;
-    publishEvent(shellMetricsEvent(sampleShellMetrics()));
-  }, SHELL_METRICS_INTERVAL_MS);
-  metricsTimer.unref();
+  // 不报；窗口全部隐藏或最小化时降频，减少空闲唤醒。
+  metricsStopped = false;
+  scheduleShellMetrics();
 
   return { driveAddress: server.address, driveToken: server.token };
 }
@@ -130,8 +166,10 @@ export function driveConnected(): boolean {
 }
 
 export function stopBrowser(): void {
-  if (metricsTimer) clearInterval(metricsTimer);
+  metricsStopped = true;
+  if (metricsTimer) clearTimeout(metricsTimer);
   metricsTimer = null;
+  hostRects.clear();
   server?.close();
   server = null;
   setPublisher(() => {});
@@ -176,6 +214,7 @@ export function handleUnregister(raw: unknown): { ok: boolean } {
         ? (raw as { webContentsId?: unknown }).webContentsId
         : undefined;
   if (typeof id !== "number") return { ok: false };
+  hostRects.delete(id);
   unregisterGuest(id, "unregistered");
   return { ok: true };
 }

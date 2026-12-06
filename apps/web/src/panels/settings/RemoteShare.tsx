@@ -41,6 +41,10 @@ import { useWorkspacesQuery } from "../../app/workspaces-query";
 import { useCanvasStore } from "../../store/canvas-store";
 import { QrImage } from "./pages/gateway/PairingCard";
 import {
+  RELAY_PENDING_KEY,
+  SHARE_STATUS_KEY,
+} from "./pages/remote-access/keys";
+import {
   ResponsiveAlertDialog,
   ResponsiveAlertDialogAction,
   ResponsiveAlertDialogCancel,
@@ -105,9 +109,7 @@ const EXPIRY_DAYS = [1, 7, 30] as const;
 /** 新建链接的可用次数；缺省取 core 允许的上限（多次可用）。 */
 export const USES_OPTIONS = [1, 10, 100, SHARE_LINK_MAX_USES] as const;
 
-export const SHARE_STATUS_KEY = ["identity", "cloud", "status"] as const;
-/** 已撤销、中继侧还欠着清理的登记（契约 §31.4）。 */
-export const RELAY_PENDING_KEY = ["identity", "cloud", "relayPending"] as const;
+export { RELAY_PENDING_KEY, SHARE_STATUS_KEY };
 
 export function shareLinksKey(serviceId: string) {
   return ["remote", "links", serviceId] as const;

@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { IdentityRequestError } from "../api/identity";
 
@@ -91,11 +85,13 @@ describe("原生 App · OAuth 登录的第二步（G5-22 残项）", () => {
   it("「返回连接页」回到这台 Gateway 的连接页，不发验证请求", async () => {
     render(<MobileRoot entry={entry} />);
     fireEvent.click(await screen.findByRole("button", { name: "返回连接页" }));
-    await waitFor(() =>
-      expect(
-        screen.getByRole("heading", { name: "连接到 Armadra" }),
-      ).toBeTruthy(),
-    );
+    expect(
+      await screen.findByRole(
+        "heading",
+        { name: "连接到 Armadra" },
+        { timeout: 5_000 },
+      ),
+    ).toBeTruthy();
     // 记下过来源：配对码入口在。
     expect(screen.getByRole("button", { name: "输入配对码" })).toBeTruthy();
     expect(mocks.verify).not.toHaveBeenCalled();

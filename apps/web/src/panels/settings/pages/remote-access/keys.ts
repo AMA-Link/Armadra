@@ -11,10 +11,16 @@ import {
 } from "../../../../api/remote-services";
 import { useAccess } from "../../../../app/use-access";
 import { reloadIntoSettings } from "../../../../sources/bootstrap";
-import { RELAY_PENDING_KEY, SHARE_STATUS_KEY } from "../../RemoteShare";
-import { groupFingerprint } from "../gateway/PairingCard";
 
 export const SOURCES_QUERY_KEY = ["sources", "list"] as const;
+export const SHARE_STATUS_KEY = ["identity", "cloud", "status"] as const;
+/** 已撤销、中继侧还欠着清理的登记（契约 §31.4）。 */
+export const RELAY_PENDING_KEY = ["identity", "cloud", "relayPending"] as const;
+
+/** 64 位十六进制按两位一组、冒号分开，和系统证书详情里的写法一样，好对照。 */
+export function groupFingerprint(hex: string): string {
+  return (hex.toUpperCase().match(/.{1,2}/g) ?? []).join(":");
+}
 /** 中转账号能不能改口令（按 serviceId 分）。 */
 export const PASSWORD_CHANGEABLE_KEY = [
   "sources",

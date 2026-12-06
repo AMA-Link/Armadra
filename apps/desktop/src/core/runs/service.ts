@@ -84,6 +84,7 @@ export class RunService implements RunDeliveryBridge {
   private timer: NodeJS.Timeout | undefined;
   private stopped = false;
   private scheduled = false;
+  private active = false;
   private sweepPromise: Promise<void> | undefined;
   private recoveryPromise: Promise<void> | undefined;
   private readonly recoveringIds: string[];
@@ -97,11 +98,14 @@ export class RunService implements RunDeliveryBridge {
   }
   begin(): void {
     this.unsubscribing.push(
-      this.options.context.bus.on("run.report", () => this.nudge()),
+      this.options.context.bus.on("run.report", () => {
+        if (this.active) this.nudge();
+      }),
     );
     this.unsubscribing.push(
       this.options.context.bus.on("workspace.event", ({ event }) => {
         if (
+          this.active &&
           [
             "board.changed",
             "terminal.exit",
@@ -112,23 +116,40 @@ export class RunService implements RunDeliveryBridge {
           this.nudge();
       }),
     );
-    if (this.options.sweepEveryMs !== false) {
-      this.timer = setInterval(
-        () => this.nudge(),
-        this.options.sweepEveryMs ?? 1000,
-      );
-      this.timer.unref();
-    }
-    this.nudge();
+    const hasActive =
+      this.recoveringIds.length > 0 || activeRuns(this.database).length > 0;
+    this.syncTimer(hasActive);
+    if (hasActive) this.nudge();
   }
   async stop(): Promise<void> {
     this.stopped = true;
-    if (this.timer) clearInterval(this.timer);
+    this.syncTimer(false);
     for (const off of this.unsubscribing.splice(0)) off();
     this.notifications.emit("closing");
     await this.sweepPromise;
     await Promise.allSettled([...this.inFlight.values()]);
     setRunDeliveryBridge(this.database, undefined);
+  }
+  private syncTimer(hasActive: boolean): void {
+    this.active = hasActive;
+    if (this.stopped || this.options.sweepEveryMs === false) {
+      if (this.timer) {
+        clearInterval(this.timer);
+        this.timer = undefined;
+      }
+      return;
+    }
+    if (hasActive) {
+      if (this.timer) return;
+      this.timer = setInterval(
+        () => this.nudge(),
+        this.options.sweepEveryMs ?? 1000,
+      );
+      this.timer.unref();
+    } else if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = undefined;
+    }
   }
   private nudge(): void {
     if (this.stopped || this.scheduled || this.options.sweepEveryMs === false)
@@ -342,6 +363,7 @@ export class RunService implements RunDeliveryBridge {
       return { runId, state: "queued" };
     });
     if (!result.replayed) {
+      this.syncTimer(true);
       this.notify(result.result.runId);
       this.nudge();
     }
@@ -742,6 +764,7 @@ export class RunService implements RunDeliveryBridge {
       transaction(this.database, () => this.aggregate(run.id));
       this.notify(run.id);
     }
+    this.syncTimer(activeRuns(this.database).length > 0);
   }
   private launchTask(task: TaskRow): Promise<void> {
     const existing = this.inFlight.get(task.id);
@@ -1164,6 +1187,7 @@ export class RunService implements RunDeliveryBridge {
       this.markCancelling(current, "cancel_requested", false);
       return { runId: id, state: "cancelling", alreadyTerminal: false };
     });
+    this.syncTimer(true);
     this.notify(id);
     this.nudge();
     return result.result;

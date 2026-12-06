@@ -140,6 +140,7 @@ export class WorkflowEngine {
   private readonly again = new Set<string>();
   private timer: NodeJS.Timeout | undefined;
   private unsubscribe: (() => void) | undefined;
+  private started = false;
   private stopped = false;
   /**
    * 每个节点最近的几次 hook 上报的提示词（`working` 事件带的 `lastMessage`）。
@@ -160,22 +161,14 @@ export class WorkflowEngine {
     this.log = options.log ?? (() => {});
   }
 
-  /** 订阅事件、武装扫描，并立刻扫一遍——那一遍就是重启之后的续跑。 */
+  /** 订阅事件并立刻扫一遍（重启续跑）；仅在存在活动工作流运行时按需武装周期扫描。 */
   start(): void {
+    this.started = true;
     const bus = this.options.bus;
     if (bus !== undefined) {
       this.unsubscribe = bus.on("workspace.event", ({ event }) => {
         this.handleEvent(event);
       });
-    }
-    const every = this.options.sweepEveryMs ?? WORKFLOW_SWEEP_MS;
-    if (every !== false) {
-      this.timer = setInterval(() => {
-        void this.sweep().catch((error: unknown) => {
-          this.log("工作流扫描失败", { error: describe(error) });
-        });
-      }, every);
-      this.timer.unref?.();
     }
     void this.sweep().catch((error: unknown) => {
       this.log("工作流续跑失败", { error: describe(error) });
@@ -184,9 +177,23 @@ export class WorkflowEngine {
 
   async stop(): Promise<void> {
     this.stopped = true;
-    if (this.timer !== undefined) clearInterval(this.timer);
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = undefined;
     this.unsubscribe?.();
     await Promise.allSettled([...this.chains.values()]);
+  }
+
+  private armSweep(): void {
+    if (!this.started || this.stopped || this.timer !== undefined) return;
+    const every = this.options.sweepEveryMs ?? WORKFLOW_SWEEP_MS;
+    if (every === false) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      void this.sweep().catch((error: unknown) => {
+        this.log("工作流扫描失败", { error: describe(error) });
+      });
+    }, every);
+    this.timer.unref?.();
   }
 
   /* --------------------------------- 起跑 --------------------------------- */
@@ -297,7 +304,9 @@ export class WorkflowEngine {
     this.publishRun(run, "running");
     this.log("工作流已起跑", { runId, templateId: request.template.id });
     await this.progress(runId);
-    return runById(this.database, runId) as RunRow;
+    const updated = runById(this.database, runId) as RunRow;
+    if (!RUN_FINAL.includes(updated.status)) this.armSweep();
+    return updated;
   }
 
   /* --------------------------------- 人 ------------------------------------ */
@@ -474,9 +483,12 @@ export class WorkflowEngine {
   /** 一遍完整的对账：每次没结束的运行推一次。重启之后第一遍就是续跑。 */
   async sweep(): Promise<void> {
     if (this.stopped) return;
-    await Promise.all(
-      activeRuns(this.database).map((run) => this.progress(run.id)),
-    );
+    const runs = activeRuns(this.database);
+    if (runs.length === 0) return;
+    await Promise.all(runs.map((run) => this.progress(run.id)));
+    if (!this.stopped && activeRuns(this.database).length > 0) {
+      this.armSweep();
+    }
   }
 
   /**

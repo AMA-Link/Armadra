@@ -523,6 +523,14 @@ export function failLaunch(
   return Number(changes.changes);
 }
 
+/** 队列里当前有没有任何行（空闲清扫的零开销快路径）。 */
+export function hasQueueRows(database: DatabaseSync): boolean {
+  return (
+    database.prepare("SELECT 1 FROM agent_send_queue LIMIT 1").get() !==
+    undefined
+  );
+}
+
 /** 还排着的目标，出队泵扫一遍时问它。 */
 export function targetsWithPending(
   database: DatabaseSync,

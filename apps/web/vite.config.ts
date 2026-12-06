@@ -138,7 +138,178 @@ const vendorGroups = [
     priority: 20,
     test: /[\\/]node_modules[\\/](react-markdown|remark-.*|rehype-.*|micromark.*|mdast-.*|hast-.*|unified|unist-.*|vfile.*|bail|trough|devlop|decode-named-character-reference|character-entities.*|property-information|space-separated-tokens|comma-separated-tokens|html-url-attributes|estree-util-is-identifier-name|ccount|markdown-table|longest-streak|zwitch|escape-string-regexp)[\\/]/,
   },
+  {
+    name: "icons",
+    priority: 20,
+    includeDependenciesRecursively: false,
+    test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
+  },
+  {
+    name: "tanstack-query",
+    priority: 20,
+    includeDependenciesRecursively: false,
+    test: /[\\/]node_modules[\\/]@tanstack[\\/](react-query|query-core)[\\/]/,
+  },
+  {
+    name: "motion",
+    priority: 20,
+    includeDependenciesRecursively: false,
+    test: /[\\/]node_modules[\\/](motion|motion-dom|motion-utils|framer-motion)[\\/]/,
+  },
+  {
+    name: "shared-vendor",
+    priority: 15,
+    tags: ["$initial" as const],
+    includeDependenciesRecursively: false,
+    // 入口静态可达（`$initial`）的其余第三方库与 workspace 共享包（不依赖 apps/web/src），
+    // 避免零散依赖落回入口 chunk 与 `app-core` 形成循环依赖。
+    test: /([\\/]node_modules[\\/]|[\\/]packages[\\/](shared|board)[\\/])/,
+  },
+  {
+    name: "app-core",
+    priority: 10,
+    tags: ["$initial" as const],
+    includeDependenciesRecursively: false,
+    // 仅收拢入口静态可达（`$initial`）的业务模块为单一块（保留 `main.tsx` 在入口 chunk）：
+    // 1. 消除入口与懒加载面板共享小模块带来的几十个 0.1–3 kB modulepreload；
+    // 2. 懒加载面板/弹窗/重依赖不会被误吸入首屏；
+    // 3. 不再把相互引用的 `ui`/`store`/`canvas` 拆成多块，彻底杜绝跨块循环依赖导致模块求值期未初始化。
+    test: (id: string) => {
+      const norm = id.replace(/\\/g, "/");
+      return (
+        norm.includes("/apps/web/src/") &&
+        !norm.endsWith("/apps/web/src/main.tsx")
+      );
+    },
+  },
 ];
+
+/**
+ * 生产构建按语言分块（`zh-CN` / `en` 各一个纯数据动态 chunk）：
+ * 启动只拉当前生效语言，不把未激活语言打进首屏 `preferences-store`。
+ * 开发态与 Vitest 不启用此插件，保持全部语言同步可用。
+ */
+function splitI18nLocales(): Plugin {
+  const entry = fileURLToPath(new URL("./src/i18n/index.ts", import.meta.url));
+  const normEntry = entry.replace(/\\/g, "/");
+  const VIRTUAL_ZH = "virtual:armadra-i18n/zh-CN";
+  const VIRTUAL_EN = "virtual:armadra-i18n/en";
+  let catalogsPromise: Promise<
+    Record<"zh-CN" | "en", Record<string, string>>
+  > | null = null;
+
+  const loadCatalogs = (): Promise<
+    Record<"zh-CN" | "en", Record<string, string>>
+  > => {
+    catalogsPromise ??= (async () => {
+      const { build } = await import("vite");
+      const result = await build({
+        configFile: false,
+        logLevel: "silent",
+        define: {
+          "import.meta.env.DEV": "false",
+          "import.meta.env.PROD": "true",
+        },
+        build: {
+          write: false,
+          minify: false,
+          emptyOutDir: false,
+          lib: {
+            entry,
+            formats: ["cjs"],
+            fileName: () => "i18n-catalog.cjs",
+          },
+        },
+      });
+      const outputs = Array.isArray(result) ? result : [result];
+      let code = "";
+      for (const output of outputs) {
+        if (!("output" in output)) continue;
+        const chunk = output.output.find((item) => item.type === "chunk");
+        if (chunk && chunk.type === "chunk") {
+          code = chunk.code;
+          break;
+        }
+      }
+      if (!code) throw new Error("i18n catalog build produced no chunk");
+      const mod: { exports: Record<string, unknown> } = { exports: {} };
+      const runner = new Function("exports", "module", code);
+      runner(mod.exports, mod);
+      return mod.exports.messages as Record<
+        "zh-CN" | "en",
+        Record<string, string>
+      >;
+    })();
+    return catalogsPromise;
+  };
+
+  return {
+    name: "armadra-split-i18n-locales",
+    apply: "build",
+    buildStart() {
+      catalogsPromise = null;
+    },
+    resolveId(id) {
+      if (id === VIRTUAL_ZH) return `\0${VIRTUAL_ZH}`;
+      if (id === VIRTUAL_EN) return `\0${VIRTUAL_EN}`;
+      return null;
+    },
+    async load(id) {
+      if (id === `\0${VIRTUAL_ZH}`) {
+        const catalogs = await loadCatalogs();
+        return `export default ${JSON.stringify(catalogs["zh-CN"])};`;
+      }
+      if (id === `\0${VIRTUAL_EN}`) {
+        const catalogs = await loadCatalogs();
+        return `export default ${JSON.stringify(catalogs.en)};`;
+      }
+      if (id.split("?")[0]?.replace(/\\/g, "/") === normEntry) {
+        return `
+export const LOCALES = ["zh-CN", "en"];
+export const DEFAULT_LOCALE = "zh-CN";
+export const MESSAGE_MODULES = {};
+export const messages = { "zh-CN": {}, en: {} };
+const loaded = new Set();
+const inflight = new Map();
+const listeners = new Set();
+let version = 0;
+export function getLocaleVersion() { return version; }
+export function subscribeLocaleLoaded(listener) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+export function ensureLocale(locale) {
+  if (loaded.has(locale)) return Promise.resolve();
+  const pending = inflight.get(locale);
+  if (pending) return pending;
+  const load = (locale === "en"
+    ? import("${VIRTUAL_EN}")
+    : import("${VIRTUAL_ZH}")
+  ).then((mod) => {
+    messages[locale] = mod.default;
+    loaded.add(locale);
+    inflight.delete(locale);
+    version += 1;
+    for (const listener of [...listeners]) listener();
+  }, (err) => {
+    inflight.delete(locale);
+    throw err;
+  });
+  inflight.set(locale, load);
+  return load;
+}
+export function translate(locale, key, values = {}) {
+  const template = messages[locale][key] ?? messages["zh-CN"][key] ?? key;
+  return template.replace(/\\{(\\w+)\\}/g, (whole, name) =>
+    Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : whole
+  );
+}
+`;
+      }
+      return null;
+    },
+  };
+}
 
 /**
  * 推送的 service worker（契约 §19，`src/mobile/sw.ts`）。
@@ -204,7 +375,11 @@ function serviceWorker(): Plugin {
 // 必须让页面在运行时按来源自己解析 Runtime 地址，否则本机碰巧在跑的一个
 // 开发 Runtime 会把「空地址」烤进产物，壳里一启动就报错。
 export default defineConfig(({ command }) => ({
-  plugins: [react(), tailwindcss(), serviceWorker()],
+  plugins: [react(), tailwindcss(), serviceWorker(), splitI18nLocales()],
+  optimizeDeps: {
+    // 开发服务器只从应用入口扫描预构建依赖，不把仅用于 dev 的 `showcase.html` 拖进首启扫描。
+    entries: ["index.html"],
+  },
   resolve: {
     alias: {
       // shadcn CLI 生成的组件用 `@/` 引用彼此，别名必须和
@@ -216,6 +391,9 @@ export default defineConfig(({ command }) => ({
     },
   },
   build: {
+    // 显式开启压缩：electron-vite 6 预设把 renderer 的 minify 默认设为 false，
+    // 这里显式声明 `true`（Vite 8 走内置 Oxc）确保桌面壳与网页产物一致压缩。
+    minify: true,
     rolldownOptions: {
       // 生产入口只有应用本身：`showcase.html`（设计展示页）只给开发服务器用，
       // 显式列出来，以后有人加第二个入口时也不会把展示页带进 dist/

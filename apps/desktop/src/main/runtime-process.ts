@@ -70,6 +70,25 @@ export function coreEntry(
  * 与启动器走 hook 服务的令牌，没有哪个调用方要它；从操作员的 shell 或探针的
  * 临时环境里继承下来也不能让桌面壳退回旧规则。
  */
+const DEFAULT_SEMI_SPACE_FLAG = "--max-semi-space-size=16";
+
+/**
+ * 限制 core 子进程在 Node 24 下的 V8 新生代半空间常驻内存，且不覆盖用户或
+ * 运维已经通过 `execArgv` / `NODE_OPTIONS` 指定的 `--max-semi-space-size`。
+ */
+export function coreExecArgv(
+  base: readonly string[],
+  env: NodeJS.ProcessEnv,
+): string[] {
+  if (
+    base.some((arg) => arg.startsWith("--max-semi-space-size")) ||
+    (env.NODE_OPTIONS ?? "").includes("--max-semi-space-size")
+  ) {
+    return [...base];
+  }
+  return [...base, DEFAULT_SEMI_SPACE_FLAG];
+}
+
 export function coreEnvironment(
   base: NodeJS.ProcessEnv,
   extra: Record<string, string> = {},
@@ -146,6 +165,8 @@ export class RuntimeProcess {
   private exited = false;
   /** When the child last printed a line, on either pipe; its sign of life. */
   private lastOutput: number | undefined;
+  /** Readiness waiters woken immediately when core announces, listens, or exits. */
+  private readonly progressListeners = new Set<() => void>();
 
   /** True when this shell started the Runtime, and so may stop it. */
   owns(): boolean {
@@ -163,6 +184,22 @@ export class RuntimeProcess {
   /** `Date.now()` of the child's latest output line, if it printed any. */
   lastOutputAt(): number | undefined {
     return this.lastOutput;
+  }
+
+  /**
+   * Subscribes to child lifecycle progress (instance announcement, listening
+   * log line, or early exit) so `probeOwnedRuntime` wakes immediately instead
+   * of waiting out the full probe timer interval.
+   */
+  onProgress(listener: () => void): () => void {
+    this.progressListeners.add(listener);
+    return () => {
+      this.progressListeners.delete(listener);
+    };
+  }
+
+  private notifyProgress(): void {
+    for (const listener of [...this.progressListeners]) listener();
   }
 
   start(address: RuntimeAddress): void {
@@ -228,6 +265,7 @@ export class RuntimeProcess {
     // packaged install is sure to have — behave as plain Node.
     const child = fork(executable, args, {
       silent: true,
+      execArgv: coreExecArgv(process.execArgv, env),
       env: { ...env, ELECTRON_RUN_AS_NODE: "1" },
     });
     secretChannel?.attach(child);
@@ -237,12 +275,14 @@ export class RuntimeProcess {
     attachTicketChannel(child);
     child.on("error", (error) => {
       this.exited = true;
+      this.notifyProgress();
       process.stderr.write(
         `Could not start the core at ${executable}: ${error.message}\n`,
       );
     });
     child.on("exit", () => {
       this.exited = true;
+      this.notifyProgress();
     });
     if (child.stdout) this.watchOutput(child.stdout);
     // stderr is where the core's own log goes. Left unread it would fill the
@@ -265,7 +305,12 @@ export class RuntimeProcess {
     lines.on("line", (line) => {
       this.lastOutput = Date.now();
       const id = parseAnnouncement(line);
-      if (id !== undefined && this.announced === undefined) this.announced = id;
+      if (id !== undefined && this.announced === undefined) {
+        this.announced = id;
+        this.notifyProgress();
+      } else if (line.includes("Armadra core is listening")) {
+        this.notifyProgress();
+      }
       process.stderr.write(`core: ${line}\n`);
     });
   }
@@ -481,7 +526,9 @@ export type OwnedProbe =
 export type ProbedRuntime = Pick<
   RuntimeProcess,
   "announcedInstance" | "exitedEarly" | "lastOutputAt"
->;
+> & {
+  readonly onProgress?: (listener: () => void) => () => void;
+};
 
 export interface ProbeDeps {
   readonly now?: () => number;
@@ -510,7 +557,23 @@ export async function probeOwnedRuntime(
 ): Promise<OwnedProbe> {
   const now = deps.now ?? Date.now;
   const check = deps.health ?? socketHealth;
-  const pause = deps.sleep ?? sleep;
+  const pause =
+    deps.sleep ??
+    (runtime.onProgress === undefined
+      ? sleep
+      : (ms: number) =>
+          new Promise<void>((done) => {
+            let settled = false;
+            const finish = (): void => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              off();
+              done();
+            };
+            const off = runtime.onProgress!(finish);
+            const timer = setTimeout(finish, ms);
+          }));
   const started = now();
   for (;;) {
     const health = await check(address);

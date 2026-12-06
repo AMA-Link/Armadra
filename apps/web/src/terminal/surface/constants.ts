@@ -33,6 +33,8 @@ export const RESIZE_DEBOUNCE_MS = 80;
 export const DETACH_GRACE_MS = 5_000;
 
 export const TERMINAL_SCROLLBACK = 5_000;
+/** tmux 后端由 tmux 自己管滚屏历史，xterm 原生滚动条隐藏，保留少量缓冲即可。 */
+export const TMUX_TERMINAL_SCROLLBACK = 500;
 
 /** 铃声闪一下头部图标的时长（§18.3 铃声行）。 */
 export const BELL_FLASH_MS = 600;

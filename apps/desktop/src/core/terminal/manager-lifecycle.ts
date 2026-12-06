@@ -109,6 +109,7 @@ export async function recycleSession(
     host.remember({
       ...record,
       kind,
+      backendRef: handle.backendRef ?? null,
       generation: handle.generation,
       pid: handle.pid,
       exited: false,
@@ -247,6 +248,7 @@ export async function reviveSession(
       workspaceId,
       ownerNodeId: (row.owner_node_id as string | null) ?? null,
       kind,
+      backendRef: handle.backendRef ?? null,
       generation: handle.generation,
       pid: handle.pid,
       cols: DEFAULT_COLS,

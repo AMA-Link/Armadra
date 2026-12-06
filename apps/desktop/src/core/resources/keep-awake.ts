@@ -78,11 +78,14 @@ export class KeepAwake {
 
   /** 让两把租约与「现在该不该醒着」一致。 */
   reconcile(): void {
-    const nowMs = this.now();
-    for (const [nodeId, at] of this.working) {
-      if (nowMs - at >= WORKING_STALE_MS) this.working.delete(nodeId);
+    if (this.working.size > 0) {
+      const nowMs = this.now();
+      for (const [nodeId, at] of this.working) {
+        if (nowMs - at >= WORKING_STALE_MS) this.working.delete(nodeId);
+      }
     }
     const enabled = this.options.enabled();
+    if (!enabled && this.held.size === 0) return;
     this.hold("session", enabled && this.working.size > 0);
     this.hold("automation", enabled && this.automationActive());
   }

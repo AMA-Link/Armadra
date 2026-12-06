@@ -29,7 +29,7 @@ import { cancelCameraIntent } from "../flow/camera-intent";
 import { applyBoardViewport, centerOnNode } from "../flow/use-flow-viewport";
 import { CanvasOverlays } from "../flow/overlays/CanvasOverlays";
 import { CursorLayer } from "../../realtime/CursorLayer";
-import { CommentLayer } from "../../realtime/comments/CommentLayer";
+import { followBoard, useCommentsStore } from "../../realtime/comments/store";
 import { setTool, useTool } from "../interaction/tool-store";
 import { useLayoutDirectionSync } from "../layout-direction";
 import { useCanvasMenus } from "../menus/CanvasMenus";
@@ -57,6 +57,34 @@ import { boardColor, boardImage } from "./whiteboard/paint-env";
 import { createWhiteboardSync } from "./whiteboard/sync";
 import { createBoardTool } from "./whiteboard/tools";
 import { itemAtEvent } from "./whiteboard/interactions";
+
+const LazyComments = React.lazy(() =>
+  import("../../realtime/comments/CommentLayer").then((module) => ({
+    default: module.Comments,
+  })),
+);
+
+/**
+ * 评论层占位：空板启动时只订阅评论列表，不把 `CommentThread` / `react-markdown`
+ * 拖进首屏预加载；板上有评论、进入评论模式或起草新钉时才按需加载完整评论层。
+ */
+function CommentLayerSlot() {
+  const workspaceId = useCanvasStore((state) => state.workspace?.id ?? null);
+  const boardId = useCanvasStore((state) => state.boardId);
+  const active = useCommentsStore(
+    (state) => state.comments.length > 0 || state.mode || state.draft !== null,
+  );
+  React.useEffect(
+    () => followBoard(workspaceId, boardId),
+    [workspaceId, boardId],
+  );
+  if (workspaceId === null || boardId === null || !active) return null;
+  return (
+    <React.Suspense fallback={null}>
+      <LazyComments workspaceId={workspaceId} boardId={boardId} />
+    </React.Suspense>
+  );
+}
 
 /**
  * 画布（自研画板引擎 `@armadra/board`，docs/design/board-engine.md）。
@@ -349,7 +377,7 @@ function BoardWorkspaceInner() {
             <WorldOverlay>
               <CanvasOverlays />
               <CursorLayer />
-              <CommentLayer />
+              <CommentLayerSlot />
             </WorldOverlay>
           </BoardView>
           <BoardMinimap board={board} />

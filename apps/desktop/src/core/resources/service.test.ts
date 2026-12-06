@@ -412,6 +412,81 @@ describe("一轮一张表：异步、超时、不叠加", () => {
     expect(one.host.cpuPercent).not.toBeNull();
     expect(two.host.cpuPercent).toBe(one.host.cpuPercent);
   });
+
+  it("onRound 每轮只触发一次，供语言服务器连续 3 轮超 RSS 守卫使用", async () => {
+    vi.useFakeTimers();
+    let rssBytes = 500 * 1024 * 1024;
+    const roundPids: number[] = [];
+    const stopped: string[] = [];
+    const fakeHub = {
+      overRss: 0,
+      process: { pid: process.pid },
+      async stopProcess(_state: string, why: string) {
+        stopped.push(why);
+      },
+    };
+    const { Manager } = await import("../language/lifecycle");
+    const manager = new Manager({
+      settings: { snapshot: () => ({}) } as never,
+      events: () => ({
+        session: () => {},
+        server: () => {},
+        fileChanged: () => {},
+      }),
+      version: "0.0.0",
+    });
+    (manager as unknown as { hubs: Map<string, unknown> }).hubs.set(
+      "w\u0000ts",
+      fakeHub,
+    );
+    const ceiling = 256 * 1024 * 1024;
+    current = rig(
+      async () => new Map([[process.pid, { ...row(process.pid), rssBytes }]]),
+      {
+        onRound: (sampled) => {
+          roundPids.push(sampled.refresh.table.get(process.pid)?.rssBytes ?? 0);
+          const samples = new Map<number, number>();
+          for (const [pid, entry] of sampled.refresh.table) {
+            samples.set(pid, entry.rssBytes);
+          }
+          void manager.noteMemory(samples, ceiling);
+        },
+      },
+    );
+    const { service, workspaces } = current;
+    const sub0 = service.subscribe(workspaces[0]!, {});
+    const sub1 = service.subscribe(workspaces[1]!, {});
+    const step = async (): Promise<void> => {
+      current!.clock += 2_000;
+      service.subscribe(workspaces[0]!, {
+        subscriptionId: sub0.subscriptionId,
+      });
+      service.subscribe(workspaces[1]!, {
+        subscriptionId: sub1.subscriptionId,
+      });
+      await vi.advanceTimersByTimeAsync(2_000);
+    };
+    // 第 1 轮（即使订阅了两个工作空间，onRound 也只计一次，不会提前停机）
+    await step();
+    expect(roundPids).toHaveLength(1);
+    expect(fakeHub.overRss).toBe(1);
+    expect(stopped).toEqual([]);
+    // 第 2 轮超限
+    await step();
+    expect(fakeHub.overRss).toBe(2);
+    expect(stopped).toEqual([]);
+    // 第 3 轮回到上限内：连续计数归零
+    rssBytes = 128 * 1024 * 1024;
+    await step();
+    expect(fakeHub.overRss).toBe(0);
+    expect(stopped).toEqual([]);
+    // 连续 3 轮超限：触发 resource_exhausted 停机
+    rssBytes = 500 * 1024 * 1024;
+    await step();
+    await step();
+    await step();
+    expect(stopped).toEqual(["resource_exhausted"]);
+  });
 });
 
 describe("低频探针的缓存", () => {

@@ -86,6 +86,42 @@ describe("opening the database", () => {
         }
       ).journal_mode,
     ).toBe("wal");
+    expect(
+      Number(
+        (
+          opened.database.prepare("PRAGMA synchronous").get() as {
+            synchronous: number;
+          }
+        ).synchronous,
+      ),
+    ).toBe(1);
+    expect(
+      Number(
+        (
+          opened.database.prepare("PRAGMA busy_timeout").get() as {
+            timeout: number;
+          }
+        ).timeout,
+      ),
+    ).toBe(5000);
+    expect(
+      Number(
+        (
+          opened.database.prepare("PRAGMA cache_size").get() as {
+            cache_size: number;
+          }
+        ).cache_size,
+      ),
+    ).toBe(-16000);
+    expect(
+      Number(
+        (
+          opened.database.prepare("PRAGMA temp_store").get() as {
+            temp_store: number;
+          }
+        ).temp_store,
+      ),
+    ).toBe(2);
   });
 
   it("is idempotent: a second open applies nothing", () => {

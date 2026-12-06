@@ -14,6 +14,7 @@ import {
 } from "../mobile/native-bridge";
 import { backoffCeiling } from "../lib/backoff";
 import { localSource } from "./source";
+import { revokeAbandonedSession } from "./session-revoker";
 import {
   type SessionTokens,
   createSessionTokens,
@@ -840,8 +841,7 @@ function sessionIdOf(token: string): string {
  */
 async function revokeAbandoned(sessionId: string): Promise<void> {
   try {
-    const { revokeSession } = await import("./security");
-    await revokeSession(sessionId);
+    await revokeAbandonedSession(sessionId);
   } catch {
     /* 撤不掉不影响新会话。 */
   }

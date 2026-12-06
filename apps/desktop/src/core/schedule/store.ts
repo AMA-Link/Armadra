@@ -108,6 +108,30 @@ export interface CommandSessionRecord {
 export const COMMAND_SESSION_READY = 1;
 export const COMMAND_SESSION_UNREBUILDABLE = 2;
 
+/** 有活动计划时的最长休眠上限：兜底时钟跳变或无显式到期时刻的计划。 */
+export const MAX_SCHEDULE_IDLE_WAIT_MS = 60_000;
+
+export interface ScheduleWakeHint {
+  readonly activePlans: number;
+  readonly hasInFlight: boolean;
+  readonly earliestDueMs: number | null;
+}
+
+/** 计算下一次 `setTimeout` 等待毫秒数；无活动计划且无在途运行时答 `undefined`（彻底静默）。 */
+export function nextScheduleDelayMs(
+  hint: ScheduleWakeHint,
+  nowMs: number,
+  pollMs: number,
+): number | undefined {
+  if (hint.activePlans === 0 && !hint.hasInFlight) return undefined;
+  if (hint.hasInFlight) return pollMs;
+  if (hint.earliestDueMs === null) return MAX_SCHEDULE_IDLE_WAIT_MS;
+  return Math.max(
+    pollMs,
+    Math.min(hint.earliestDueMs - nowMs, MAX_SCHEDULE_IDLE_WAIT_MS),
+  );
+}
+
 /** 命令会话那张表的一行。`launch` 是 0020 之前的 protobuf 字节，R7 删掉。 */
 interface CommandSessionRow extends Omit<CommandSessionRecord, "launch"> {
   readonly launch: Uint8Array | null;
@@ -282,6 +306,39 @@ export class ScheduleStore {
           "ORDER BY workspace_id, plan_id",
       )
       .all() as { workspaceId: string; planId: string }[];
+  }
+
+  /**
+   * 调度器下一次该醒的线索：有在途运行（占着门或计划挂着 active/pending）按 poll
+   * 推进；否则按最早的 `next_due_at_ms` 排；零活动计划且无在途运行时返回空，不设闹钟。
+   */
+  scheduleWakeHint(): ScheduleWakeHint {
+    const inFlight = this.activeRunCount() > 0;
+    const row = this.database
+      .prepare(
+        "SELECT COUNT(*) AS activePlans, " +
+          "MIN(CASE WHEN next_due_at_ms > 0 THEN next_due_at_ms END) AS earliestDueMs, " +
+          "SUM(CASE WHEN COALESCE(json_extract(payload_json, '$.activeRunId'), '') <> '' " +
+          "OR COALESCE(json_extract(payload_json, '$.pendingRunId'), '') <> '' THEN 1 ELSE 0 END) AS busyPlans " +
+          "FROM automation_plans " +
+          "WHERE state = 'AUTOMATION_PLAN_STATE_ACTIVE' " +
+          "AND workspace_id NOT IN (SELECT id FROM workspaces WHERE archived_at IS NOT NULL)",
+      )
+      .get() as
+      | {
+          activePlans?: number;
+          earliestDueMs?: number | null;
+          busyPlans?: number | null;
+        }
+      | undefined;
+    return {
+      activePlans: Number(row?.activePlans ?? 0),
+      hasInFlight: inFlight || Number(row?.busyPlans ?? 0) > 0,
+      earliestDueMs:
+        row?.earliestDueMs === null || row?.earliestDueMs === undefined
+          ? null
+          : Number(row.earliestDueMs),
+    };
   }
 
   /* --------------------------------- 激活记录 ------------------------------- */
@@ -792,4 +849,22 @@ export class ScheduleStore {
       { payload: Uint8Array | null; payload_json: string | null } | undefined;
     return row === undefined ? undefined : payloadOf(row, receiptFromJson);
   }
+}
+
+export function armScheduleTimer(
+  store: ScheduleStore,
+  now: () => number,
+  poll: number,
+  onDue: () => void,
+): ReturnType<typeof setTimeout> | undefined {
+  let delay: number | undefined;
+  try {
+    delay = nextScheduleDelayMs(store.scheduleWakeHint(), now(), poll);
+  } catch {
+    return undefined;
+  }
+  if (delay === undefined) return undefined;
+  const timer = setTimeout(onDue, delay);
+  timer.unref?.();
+  return timer;
 }

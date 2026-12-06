@@ -315,6 +315,7 @@ export class TerminalManager {
       workspaceId: String(row.workspace_id),
       ownerNodeId: (row.owner_node_id as string | null) ?? null,
       kind: kindOfRow,
+      backendRef: (row.backend_ref as string | null) ?? null,
       generation,
       pid,
       cols: DEFAULT_COLS,
@@ -362,11 +363,8 @@ export class TerminalManager {
       }
     });
     every(DORMANCY_INTERVAL_MS, () => this.applyDormancy());
-    // 「停手十秒自动恢复」要在没有任何输入的情况下发生，所以租约得有人来看
-    // 一眼；显式接管没有窗口，扫不到它。
-    every(DRIVE_SWEEP_INTERVAL_MS, async () => {
-      this.sweepDrives();
-    });
+    // 「停手十秒自动恢复」要在没有任何输入的情况下发生，按需只在存在软租约时武装。
+    this.drives.start(DRIVE_SWEEP_INTERVAL_MS);
   }
 
   /* -------------------------------- lifecycle ------------------------------ */
@@ -438,6 +436,7 @@ export class TerminalManager {
         workspaceId: request.workspaceId,
         ownerNodeId: request.ownerNodeId ?? null,
         kind,
+        backendRef: handle.backendRef ?? null,
         generation: handle.generation,
         pid: handle.pid,
         cols: DEFAULT_COLS,
@@ -1164,11 +1163,15 @@ export class TerminalManager {
         continue;
       }
       for (const record of records) {
-        const reference = this.database
-          .prepare("SELECT backend_ref FROM terminal_sessions WHERE id = ?")
-          .get(record.id) as { backend_ref?: string | null } | undefined;
-        const name = reference?.backend_ref;
-        if (name === undefined || name === null) continue;
+        let name = record.backendRef;
+        if (name === undefined) {
+          const reference = this.database
+            .prepare("SELECT backend_ref FROM terminal_sessions WHERE id = ?")
+            .get(record.id) as { backend_ref?: string | null } | undefined;
+          name = reference?.backend_ref ?? null;
+          record.backendRef = name;
+        }
+        if (name === null) continue;
         if (alive.has(name)) continue;
         this.markExited(record.id, null);
       }
@@ -1278,6 +1281,7 @@ export class TerminalManager {
   async shutdown(options: { reap?: boolean } = {}): Promise<void> {
     this.stopping = true;
     this.programs.dispose();
+    this.drives.stop();
     for (const timer of this.timers) clearInterval(timer);
     this.timers.length = 0;
     for (const [kind, backend] of this.backends) {
@@ -1351,13 +1355,14 @@ export class TerminalManager {
   private withKey<T>(key: SessionKey, job: () => Promise<T>): Promise<T> {
     const previous = this.gates.get(key) ?? Promise.resolve();
     const next = previous.then(job, job);
-    this.gates.set(
-      key,
-      next.then(
-        () => undefined,
-        () => undefined,
-      ),
+    const tail = next.then(
+      () => undefined,
+      () => undefined,
     );
+    this.gates.set(key, tail);
+    void tail.then(() => {
+      if (this.gates.get(key) === tail) this.gates.delete(key);
+    });
     return next;
   }
 }

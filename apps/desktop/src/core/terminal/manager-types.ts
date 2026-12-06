@@ -67,6 +67,8 @@ export interface SessionRecord {
   readonly workspaceId: string;
   readonly ownerNodeId: string | null;
   kind: BackendKind;
+  /** 持久后端的句柄名（`terminal_sessions.backend_ref`）；缓存避免存活巡检 N+1 查库。 */
+  backendRef?: string | null;
   generation: number;
   pid: number | undefined;
   cols: number;

@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { LEGACY_PREFIX, gitEnvironment } from "./command";
 import { type GitStatus, parsePorcelainZ, summarizeStatus } from "./status";
 import { sha256Hex } from "./support";
@@ -131,6 +131,110 @@ function readBytes(
   });
   if (result.status !== 0 || result.stdout === null) return undefined;
   return result.stdout;
+}
+
+/**
+ * Async variant of {@link gitFingerprint}: uses non-blocking `execFile("git", ...)`
+ * and runs independent repository reads concurrently so handoff capture never
+ * stalls the event loop.
+ */
+export async function gitFingerprintAsync(
+  workspace: Fingerprinted | undefined,
+): Promise<GitFingerprint> {
+  if (workspace === undefined) return UNAVAILABLE;
+  const root = workspace.rootPath;
+  const top = await readAsync(root, ["rev-parse", "--show-toplevel"]);
+  if (top === undefined) return UNAVAILABLE;
+  const repository = top.trim();
+  const common = await readAsync(repository, [
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-common-dir",
+  ]);
+  const repositoryId = common === undefined ? null : sha256Hex(common.trim());
+  const worktreeId = sha256Hex(repository);
+  if (!workspace.execute) {
+    return { ...UNAVAILABLE, repositoryId, worktreeId };
+  }
+  const [head, index, status] = await Promise.all([
+    readAsync(repository, ["rev-parse", "--verify", "--quiet", "HEAD"]),
+    readBytesAsync(repository, ["ls-files", "--stage", "-z"]),
+    readStatusAsync(repository),
+  ]);
+  const observed = index !== undefined;
+  return {
+    headOid: head === undefined ? null : nonEmpty(head.trim()),
+    indexDigest: index === undefined ? null : sha256Hex(index),
+    worktreeDigest:
+      status === undefined ? null : sha256Hex(JSON.stringify(status)),
+    repositoryId,
+    worktreeId,
+    status: observed ? "observed" : "unavailable",
+    worktreeDigestBasis: "statusSummary",
+  };
+}
+
+async function readStatusAsync(
+  repository: string,
+): Promise<GitStatus | undefined> {
+  const [summary, entries] = await Promise.all([
+    readAsync(repository, [
+      "status",
+      "--porcelain=v2",
+      "--branch",
+      "--untracked-files=all",
+    ]),
+    readAsync(repository, [
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--untracked-files=all",
+    ]),
+  ]);
+  if (summary === undefined || entries === undefined) return undefined;
+  const { branch, ahead, behind, changedCount } = summarizeStatus(summary);
+  return {
+    repository: true,
+    branch,
+    changedCount,
+    ...(ahead === undefined ? {} : { ahead }),
+    ...(behind === undefined ? {} : { behind }),
+    files: parsePorcelainZ(entries),
+  };
+}
+
+async function readAsync(
+  directory: string,
+  args: readonly string[],
+): Promise<string | undefined> {
+  const bytes = await readBytesAsync(directory, args);
+  return bytes === undefined ? undefined : bytes.toString("utf8");
+}
+
+function readBytesAsync(
+  directory: string,
+  args: readonly string[],
+): Promise<Buffer | undefined> {
+  return new Promise((resolve) => {
+    execFile(
+      "git",
+      [...LEGACY_PREFIX, ...args],
+      {
+        cwd: directory,
+        env: gitEnvironment(),
+        windowsHide: true,
+        encoding: "buffer",
+        maxBuffer: 16 * 1024 * 1024,
+      },
+      (error, stdout) => {
+        if (error !== null || !Buffer.isBuffer(stdout)) {
+          resolve(undefined);
+          return;
+        }
+        resolve(stdout);
+      },
+    );
+  });
 }
 
 function nonEmpty(value: string): string | null {

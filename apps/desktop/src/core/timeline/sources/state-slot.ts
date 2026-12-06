@@ -57,7 +57,7 @@ export interface StateSlotContext {
    * 这个节点的审批卡现在可不可以在终端里代答（两道门与启动模式都过了，契约 §127）。
    * 缺省 / 没装配 = 不可以。只有问「要不要为这张卡建审批记录」时用。
    */
-  answerCards?(launch: () => CardLaunch): Promise<{
+  answerCards?(launch: () => CardLaunch | Promise<CardLaunch>): Promise<{
     readonly open: boolean;
     readonly reason?: string;
   }>;

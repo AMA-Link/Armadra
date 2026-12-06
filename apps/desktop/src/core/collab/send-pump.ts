@@ -7,7 +7,12 @@ import { loadNode, loadSession } from "./nodes";
 import { writeReceipts, writeSubmitUnconfirmed } from "./receipts";
 import { submitConfirms } from "./submit-confirm";
 import { sendLimits } from "./send-limits";
-import { expireQueue, pendingFor, targetsWithPending } from "./send-queue";
+import {
+  expireQueue,
+  hasQueueRows,
+  pendingFor,
+  targetsWithPending,
+} from "./send-queue";
 import { type CollabContext, nowDate, nowSeconds } from "./service";
 import { type ProgramBlockTracker, programBlocks } from "./program-block";
 import { RouterCards } from "./router-cards";
@@ -241,15 +246,18 @@ export class SendPump {
   sweep(): number {
     const context = this.context();
     if (context === undefined) return 0;
-    // 清扫的同时捎带一次首投探测：这把定时器已经在转了，而那类目标需要的正好
-    // 是「隔一会儿再看一眼」。不等它的结果——清扫的返回值说的是过期，不是投递。
-    void this.probeSilentStarters();
     try {
-      const now = nowSeconds(context);
-      // 标完过期、删之前写回执：删的时候只删回执已经写过的（§4）。
-      const expired = expireQueue(context.database, now, () =>
-        writeReceipts(context, now),
-      );
+      let expired = 0;
+      if (hasQueueRows(context.database)) {
+        // 清扫的同时捎带一次首投探测：这把定时器已经在转了，而那类目标需要的正好
+        // 是「隔一会儿再看一眼」。不等它的结果——清扫的返回值说的是过期，不是投递。
+        void this.probeSilentStarters();
+        const now = nowSeconds(context);
+        // 标完过期、删之前写回执：删的时候只删回执已经写过的（§4）。
+        expired = expireQueue(context.database, now, () =>
+          writeReceipts(context, now),
+        );
+      }
       for (const id of this.cards.due(context)) void this.drain(id);
       this.releaseProgramBlocks(context);
       this.checkSubmits();

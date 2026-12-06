@@ -37,6 +37,8 @@ export class BoardEdgeRouter {
   private readonly listeners = new Set<() => void>();
   private dirty = true;
   private params: LayoutParams | null = null;
+  private cachedOrdered: readonly Entity<CanvasNode>[] | null = null;
+  private cachedEdges: readonly Entity<CanvasNode>[] = [];
   private stop: () => void;
 
   constructor(private readonly board: DomBoard<CanvasNode>) {
@@ -56,9 +58,14 @@ export class BoardEdgeRouter {
     return () => this.listeners.delete(listener);
   };
 
-  /** 全部连线的 id（场景里带 `ends` 的实体），按场景顺序。 */
+  /** 全部连线的 id（场景里带 `ends` 的实体），按场景顺序（按 `ordered()` 引用缓存，免得每次 pointermove 重分配）。 */
   edges(): readonly Entity<CanvasNode>[] {
-    return this.board.scene.ordered().filter((entity) => entity.ends);
+    const ordered = this.board.scene.ordered();
+    if (ordered !== this.cachedOrdered) {
+      this.cachedOrdered = ordered;
+      this.cachedEdges = ordered.filter((entity) => entity.ends);
+    }
+    return this.cachedEdges;
   }
 
   /** 某条边的布局；不存在或两端还没尺寸时为 `null`。 */
