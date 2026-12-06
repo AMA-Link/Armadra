@@ -147,6 +147,7 @@ export class ThresholdWatch {
     try {
       if (!this.options.wanted()) return 0;
       const threshold = this.options.threshold();
+      if (!(threshold > 0)) return 0;
       for (const workspaceId of this.options.workspaces()) {
         if (this.options.watched?.(workspaceId) === true) continue;
         try {

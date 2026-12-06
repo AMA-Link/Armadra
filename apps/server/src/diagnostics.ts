@@ -1,4 +1,4 @@
-import { readFileSync, unwatchFile, watchFile } from "node:fs";
+import { type FSWatcher, readFileSync, watch } from "node:fs";
 import { join } from "node:path";
 import {
   DATA_COLLECTION_NONE,
@@ -53,7 +53,7 @@ export interface ServerDiagnosticsOptions {
   readonly env: NodeJS.ProcessEnv;
   readonly release: string;
   readonly log: CoreLog;
-  readonly loadSdk?: () => NodeSentryLike;
+  readonly loadSdk?: () => NodeSentryLike | Promise<NodeSentryLike>;
   readonly readSettings?: () => string | null;
   readonly scrub?: ScrubContext;
   readonly watch?: boolean;
@@ -108,13 +108,13 @@ export function nodeSentryOptions(
   };
 }
 
-const POLL_MS = 5_000;
+const SETTINGS_FILENAME = "settings.json";
 const FLUSH_MS = 2_000;
 
 export function installServerDiagnostics(
   options: ServerDiagnosticsOptions,
 ): ServerDiagnostics {
-  const settingsPath = join(options.dataDir, "settings.json");
+  const settingsPath = join(options.dataDir, SETTINGS_FILENAME);
   const readSettings =
     options.readSettings ??
     (() => {
@@ -127,8 +127,7 @@ export function installServerDiagnostics(
   const scrub = options.scrub ?? scrubContext(options.env);
   const loadSdk =
     options.loadSdk ??
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    (() => require("@sentry/node") as NodeSentryLike);
+    (async () => (await import("@sentry/node")) as unknown as NodeSentryLike);
   const exit = options.exit ?? ((code: number) => process.exit(code));
   const { log } = options;
 
@@ -162,7 +161,7 @@ export function installServerDiagnostics(
     }
     if (wanted === null) return;
     try {
-      sdk ??= loadSdk();
+      sdk ??= await loadSdk();
       sdk.init(
         nodeSentryOptions(
           sdk,
@@ -190,11 +189,32 @@ export function installServerDiagnostics(
   };
 
   void refresh();
-  const watching = options.watch !== false;
-  if (watching) {
-    watchFile(settingsPath, { interval: POLL_MS, persistent: false }, () => {
-      void refresh();
-    });
+  let watcher: FSWatcher | undefined;
+  if (options.watch !== false) {
+    try {
+      // 监听数据目录而非单个文件：兼容原子替换重命名（tmp → settings.json）
+      // 以及启动时文件尚不存在的情况，同时避免 5 s `stat` 轮询。
+      watcher = watch(
+        options.dataDir,
+        { persistent: false },
+        (_eventType, filename) => {
+          if (
+            filename === null ||
+            filename === undefined ||
+            String(filename) === SETTINGS_FILENAME
+          ) {
+            void refresh();
+          }
+        },
+      );
+      watcher.on("error", () => {
+        watcher?.close();
+        watcher = undefined;
+      });
+    } catch {
+      // 数据目录不存在或平台不支持 fs.watch 时静默降级，不回退到高频 stat 轮询。
+      watcher = undefined;
+    }
   }
 
   return {
@@ -212,7 +232,8 @@ export function installServerDiagnostics(
       }
     },
     async stop() {
-      if (watching) unwatchFile(settingsPath);
+      watcher?.close();
+      watcher = undefined;
       await applying;
       await apply(null);
     },

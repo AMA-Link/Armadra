@@ -108,6 +108,12 @@ export function openDatabase(options: OpenOptions): OpenedDatabase {
     if (journal?.journal_mode?.toLowerCase() !== "wal") {
       database.exec("PRAGMA journal_mode = WAL");
     }
+    // Connection-level WAL tuning (safe after preflight and journal_mode = WAL).
+    database.exec("PRAGMA synchronous = NORMAL");
+    database.exec("PRAGMA busy_timeout = 5000");
+    database.exec("PRAGMA cache_size = -16000");
+    database.exec("PRAGMA temp_store = MEMORY");
+    database.exec("PRAGMA mmap_size = 67108864");
 
     // 单向门的备份。位置是刻意的：在 `BEGIN IMMEDIATE` 之外，因为 SQLite 的
     // `VACUUM INTO` 不能在事务里跑；在 0015 应用之前，因为应用之后这个库对
@@ -173,7 +179,16 @@ export function openDatabase(options: OpenOptions): OpenedDatabase {
     unified: hasLedger(database)
       ? appliedVersions(database).includes(UNIFIED_VERSION)
       : false,
-    close: () => database.close(),
+    close: () => {
+      if (options.migrate !== false) {
+        try {
+          database.exec("PRAGMA optimize");
+        } catch {
+          // Already closed or read-only.
+        }
+      }
+      database.close();
+    },
   };
 }
 

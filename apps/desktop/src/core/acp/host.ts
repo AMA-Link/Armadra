@@ -650,7 +650,12 @@ export async function startAcp(
             config = configOptionsOf(result);
             opened = "load";
           } else {
-            const result = await opener.resumeSession(id, options.cwd);
+            const result = await withDeadline(
+              opener.resumeSession(id, options.cwd),
+              options.sessionTimeoutMs ?? SESSION_NEW_TIMEOUT_MS,
+              "acp_resume_timeout",
+              "the agent did not resume the session in time",
+            );
             modes = reportedModes(options.agentId, result.modes, "existing");
             config = configOptionsOf(result);
             opened = "resume";
@@ -896,20 +901,16 @@ export function withSilence<T>(
   });
 }
 
-/** 到点没答就拒（`acp_session_timeout`）；调用方收进程。 */
-function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+/** 到点没答就拒（缺省 `acp_session_timeout`）；调用方收进程。 */
+function withDeadline<T>(
+  work: Promise<T>,
+  ms: number,
+  code: "acp_session_timeout" | "acp_resume_timeout" = "acp_session_timeout",
+  message = "the agent did not open a session in time",
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(
-      () =>
-        reject(
-          new AcpError(
-            "acp_session_timeout",
-            "the agent did not open a session in time",
-          ),
-        ),
-      ms,
-    );
+    timer = setTimeout(() => reject(new AcpError(code, message)), ms);
     timer.unref?.();
   });
   return Promise.race([work, deadline]).finally(() => clearTimeout(timer));

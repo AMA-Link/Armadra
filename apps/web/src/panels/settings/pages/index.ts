@@ -1,50 +1,91 @@
-import type { ReactElement } from "react";
+import * as React from "react";
 
-import { AboutPage } from "./AboutPage";
-import { AccountsSharingPage } from "./AccountsSharingPage";
-import { AgentsPage } from "./AgentsPage";
-import { ArchivePage } from "./ArchivePage";
-import { BrowserPage } from "./BrowserPage";
-import { CredentialsPage } from "./CredentialsPage";
-import { CustomAgentsPage } from "./CustomAgentsPage";
-import { DefaultsPage } from "./DefaultsPage";
-import { ForgePage } from "./ForgePage";
-import { GeneralPage } from "./GeneralPage";
-import { KeybindingsPage } from "./KeybindingsPage";
-import { MachinesPage } from "./MachinesPage";
-import { NotificationsPage } from "./NotificationsPage";
-import { RemoteAccessPage } from "./remote-access/RemoteAccessPage";
-import { ServicePage } from "./ServicePage";
-import { SessionsPage } from "./SessionsPage";
-import { TerminalLookPage } from "./TerminalLookPage";
-import { UsagePage } from "./UsagePage";
-import { WhiteboardPage } from "./WhiteboardPage";
-import { WorkspacePage } from "./WorkspacePage";
-import { SecurityPage } from "./security/SecurityPage";
+type Page = () => React.ReactElement | null;
 
-type Page = () => ReactElement | null;
+/**
+ * 每一页按需懒加载：打开设置只拉当前分区，不再把 21 页的表单、表格与图表
+ * 一次打进 `SettingsDialog`。包成函数组件以保持 `typeof SECTION_PAGES[id] === "function"`。
+ */
+function lazyPage(
+  loader: () => Promise<{ default: React.ComponentType }>,
+): Page {
+  const Lazy = React.lazy(loader);
+  return function LazySettingsPage() {
+    return React.createElement(Lazy);
+  };
+}
 
 /** 分区 id → 页面。顺序由 `nav.ts` 决定，这里只管挂组件；一页一个组件。 */
 export const SECTION_PAGES: Readonly<Record<string, Page>> = {
-  defaults: DefaultsPage,
-  general: GeneralPage,
-  notifications: NotificationsPage,
-  whiteboard: WhiteboardPage,
-  terminalLook: TerminalLookPage,
-  browser: BrowserPage,
-  keybindings: KeybindingsPage,
-  agents: AgentsPage,
-  customAgents: CustomAgentsPage,
-  sessions: SessionsPage,
-  credentials: CredentialsPage,
-  usage: UsagePage,
-  workspace: WorkspacePage,
-  archive: ArchivePage,
-  service: ServicePage,
-  machines: MachinesPage,
-  forge: ForgePage,
-  remoteAccess: RemoteAccessPage,
-  security: SecurityPage,
-  accounts: AccountsSharingPage,
-  about: AboutPage,
+  defaults: lazyPage(() =>
+    import("./DefaultsPage").then((m) => ({ default: m.DefaultsPage })),
+  ),
+  general: lazyPage(() =>
+    import("./GeneralPage").then((m) => ({ default: m.GeneralPage })),
+  ),
+  notifications: lazyPage(() =>
+    import("./NotificationsPage").then((m) => ({
+      default: m.NotificationsPage,
+    })),
+  ),
+  whiteboard: lazyPage(() =>
+    import("./WhiteboardPage").then((m) => ({ default: m.WhiteboardPage })),
+  ),
+  terminalLook: lazyPage(() =>
+    import("./TerminalLookPage").then((m) => ({ default: m.TerminalLookPage })),
+  ),
+  browser: lazyPage(() =>
+    import("./BrowserPage").then((m) => ({ default: m.BrowserPage })),
+  ),
+  keybindings: lazyPage(() =>
+    import("./KeybindingsPage").then((m) => ({ default: m.KeybindingsPage })),
+  ),
+  agents: lazyPage(() =>
+    import("./AgentsPage").then((m) => ({ default: m.AgentsPage })),
+  ),
+  customAgents: lazyPage(() =>
+    import("./CustomAgentsPage").then((m) => ({ default: m.CustomAgentsPage })),
+  ),
+  sessions: lazyPage(() =>
+    import("./SessionsPage").then((m) => ({ default: m.SessionsPage })),
+  ),
+  credentials: lazyPage(() =>
+    import("./CredentialsPage").then((m) => ({ default: m.CredentialsPage })),
+  ),
+  usage: lazyPage(() =>
+    import("./UsagePage").then((m) => ({ default: m.UsagePage })),
+  ),
+  workspace: lazyPage(() =>
+    import("./WorkspacePage").then((m) => ({ default: m.WorkspacePage })),
+  ),
+  archive: lazyPage(() =>
+    import("./ArchivePage").then((m) => ({ default: m.ArchivePage })),
+  ),
+  service: lazyPage(() =>
+    import("./ServicePage").then((m) => ({ default: m.ServicePage })),
+  ),
+  machines: lazyPage(() =>
+    import("./MachinesPage").then((m) => ({ default: m.MachinesPage })),
+  ),
+  forge: lazyPage(() =>
+    import("./ForgePage").then((m) => ({ default: m.ForgePage })),
+  ),
+  remoteAccess: lazyPage(() =>
+    import("./remote-access/RemoteAccessPage").then((m) => ({
+      default: m.RemoteAccessPage,
+    })),
+  ),
+  security: lazyPage(() =>
+    import("./security/SecurityPage").then((m) => ({
+      default: m.SecurityPage,
+    })),
+  ),
+  accounts: lazyPage(() =>
+    import("./AccountsSharingPage").then((m) => ({
+      default: m.AccountsSharingPage,
+    })),
+  ),
+  about: lazyPage(() =>
+    import("./AboutPage").then((m) => ({ default: m.AboutPage })),
+  ),
 };

@@ -179,8 +179,13 @@ export class TaskWatch {
   /** 看一遍所有 `running` 的行；答这一遍落了几行。 */
   sweep(): number {
     const database = this.options.database;
-    const now = (this.options.clock ?? Date.now)();
     const running = runningTaskRuns(database);
+    if (running.length === 0) {
+      if (this.cursors.size > 0) this.cursors.clear();
+      if (this.trackers.size > 0) this.trackers.clear();
+      return 0;
+    }
+    const now = (this.options.clock ?? Date.now)();
     const live = new Set(running.map((run) => run.taskId));
     for (const taskId of this.cursors.keys()) {
       if (!live.has(taskId)) this.cursors.delete(taskId);

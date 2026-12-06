@@ -1,11 +1,14 @@
 // 最先：zod 不用 `new Function`（Trusted Types，`lib/zod-config.ts`）；这个模块在入口之前就会求值。
 import "../lib/zod-config";
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { PERMISSION_MODES, type PermissionMode } from "@armadra/shared";
 import {
   DEFAULT_LOCALE,
   LOCALES,
+  ensureLocale,
+  getLocaleVersion,
+  subscribeLocaleLoaded,
   translate,
   type Locale,
   type TranslateValues,
@@ -468,6 +471,7 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   },
   setLocale(locale) {
     writeStored(LOCALE_KEY, locale);
+    void ensureLocale(locale);
     set({ locale });
   },
   setSystemTheme(systemTheme) {
@@ -825,9 +829,15 @@ export type Translate = (key: string, values?: TranslateValues) => string;
  */
 export function useT(): Translate {
   const locale = usePreferencesStore((state) => state.locale);
+  const version = useSyncExternalStore(
+    subscribeLocaleLoaded,
+    getLocaleVersion,
+    getLocaleVersion,
+  );
   return useMemo<Translate>(
     () => (key, values) => translate(locale, key, values),
-    [locale],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 生产包按语言异步加载，语言包到位时触发消费方重渲
+    [locale, version],
   );
 }
 

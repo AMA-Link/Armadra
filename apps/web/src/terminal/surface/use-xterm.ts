@@ -28,7 +28,11 @@ import { ctrlEnterInput, trackKeyProtocol } from "./key-protocol";
 import { deliverInput, deliverReply } from "./use-handle";
 import { trackQueryReplies } from "./query-reply";
 import { loseWebglContexts } from "../render-budget";
-import { RESIZE_DEBOUNCE_MS, TERMINAL_SCROLLBACK } from "./constants";
+import {
+  RESIZE_DEBOUNCE_MS,
+  TERMINAL_SCROLLBACK,
+  TMUX_TERMINAL_SCROLLBACK,
+} from "./constants";
 import type { SurfaceRefs } from "./refs";
 
 /**
@@ -61,7 +65,10 @@ export function useXtermInstance(
       // 重建时沿用上一次对齐过的行列数，首帧 fit 与它一致就不发 resize。
       ...(grid ? { cols: grid.cols, rows: grid.rows } : {}),
       allowProposedApi: true,
-      scrollback: TERMINAL_SCROLLBACK,
+      scrollback:
+        refs.backendRef.current === "tmux"
+          ? TMUX_TERMINAL_SCROLLBACK
+          : TERMINAL_SCROLLBACK,
       // 原生滚动条被 CSS 藏掉了（§18.2 规则 1），滚屏靠 tmux 历史；
       // 这里留着 xterm 自己的滚动能力，只是看不见滚动条。
       ...terminalAppearance(refs.preferencesRef.current, container),
@@ -243,11 +250,15 @@ export function useXtermInstance(
       const sessionId = refs.sessionIdRef.current;
       if (lines !== 0 && sessionId) void postScroll(sessionId, lines);
     };
+    let viewportEl: HTMLElement | null = null;
     const onWheel = (event: WheelEvent) => {
       if (refs.backendRef.current !== "tmux") return;
       if (terminal.modes.mouseTrackingMode !== "none") return;
-      const viewport = container.querySelector<HTMLElement>(".xterm-viewport");
-      if (viewport && viewport.scrollHeight > viewport.clientHeight) return;
+      if (!viewportEl?.isConnected) {
+        viewportEl = container.querySelector<HTMLElement>(".xterm-viewport");
+      }
+      if (viewportEl && viewportEl.scrollHeight > viewportEl.clientHeight)
+        return;
       event.preventDefault();
       const lines = accumulator.push(event, terminal.rows);
       if (lines === 0) return;

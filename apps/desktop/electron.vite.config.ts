@@ -69,6 +69,7 @@ function renderer(command: "serve" | "build", mode: string): UserConfig {
     root: web,
     build: {
       ...build,
+      minify: true,
       outDir: resolve(here, "out/renderer"),
       emptyOutDir: true,
       // Vite 8 builds with rolldown, so the entry belongs in
@@ -338,6 +339,7 @@ export default defineConfig(({ command, mode }) => {
         buildCore({ reuseWebDist }),
       ],
       build: {
+        minify: true,
         rollupOptions: {
           // `entry` 是包的入口（`package.json` 的 `main`）：先判 `Armadra serve`，再
           // `require("./index")`。两个入口各自一份文件，没有共享块。
@@ -353,6 +355,7 @@ export default defineConfig(({ command, mode }) => {
     preload: {
       plugins: [externalizeDepsPlugin({ exclude: BUNDLED_WORKSPACE_PACKAGES })],
       build: {
+        minify: true,
         rollupOptions: {
           input: { index: resolve(here, "src/preload/index.ts") },
           external: EXTERNAL,

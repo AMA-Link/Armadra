@@ -9,6 +9,7 @@ import * as React from "react";
 import type { ActivityPhase, SessionActivity } from "@armadra/shared";
 
 import { activeSourceId } from "@/sources/scope";
+import { useSecondClock } from "@/lib/second-clock";
 
 import { timelineKey, useTimelineStore } from "./store";
 
@@ -164,13 +165,7 @@ export function useSmoothedActivity(
 export function useActivityElapsed(
   activity: SessionActivity | undefined,
 ): number {
-  const [now, setNow] = React.useState(() => Date.now());
   const since = activity?.since;
-  React.useEffect(() => {
-    if (since === undefined) return;
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(id);
-  }, [since]);
+  const now = useSecondClock(since !== undefined);
   return since === undefined ? 0 : Math.max(0, now - since);
 }

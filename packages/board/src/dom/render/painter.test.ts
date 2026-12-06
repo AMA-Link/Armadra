@@ -11,7 +11,7 @@ import {
 import type { Camera, DomKindSpec } from "../types";
 import type { RenderEnv } from "./env";
 import { createLayers } from "./layers";
-import { createPainter, dotGap, PAD } from "./painter";
+import { createPainter, dotGap, PAD, ZOOM_SETTLE_MS } from "./painter";
 
 /** 记录调用的假 2D 上下文。 */
 function fakeCtx(): Record<string, unknown> & { calls: string[] } {
@@ -220,7 +220,39 @@ describe("createPainter", () => {
     expect(paints).toEqual(["c@55,15"]);
   });
 
-  it("点阵画在下带，缩小时间距翻倍；关闭点阵不画", () => {
+  it("缩放过程中先拉伸复用离屏位图，停手去抖后再重栅格化", () => {
+    vi.useFakeTimers();
+    try {
+      const { layers, scene, painter, ctxs, camera, run, paints } = setup();
+      scene.transact((d) => d.set(make("a")));
+      painter.flush();
+      expect(paints.length).toBe(1);
+
+      camera.set({ x: 10, y: 20, zoom: 1.5 });
+      run();
+      // 缩放帧里直接拉伸旧位图，不重跑实体 paint。
+      expect(paints.length).toBe(1);
+      const drawCall = ctxs.get(layers.under)!.calls.at(-1)!;
+      expect(drawCall).toBe(
+        `drawImage([object HTMLCanvasElement],${Math.round(2 * (10 - PAD * 1.5))},${Math.round(2 * (20 - PAD * 1.5))},${Math.round((200 + 2 * PAD) * 2 * 1.5)},${Math.round((100 + 2 * PAD) * 2 * 1.5)})`,
+      );
+
+      // 去抖期间再次缩放：仍不重画，重置计时器。
+      vi.advanceTimersByTime(ZOOM_SETTLE_MS - 20);
+      camera.set({ x: 10, y: 20, zoom: 2 });
+      run();
+      expect(paints.length).toBe(1);
+
+      // 停手满 ZOOM_SETTLE_MS 后触发高清重栅格化。
+      vi.advanceTimersByTime(ZOOM_SETTLE_MS);
+      run();
+      expect(paints.length).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("点阵用 CanvasPattern 平铺在下带，缩小时间距翻倍；关闭点阵不画", () => {
     expect(dotGap(1, 200, 100)).toBe(20);
     expect(dotGap(0.25, 200, 100)).toBe(40);
     expect(dotGap(0.1, 200, 100)).toBe(160);
@@ -228,11 +260,16 @@ describe("createPainter", () => {
     const { layers, painter, ctxs } = setup();
     painter.configure({ dots: true, color: (n) => (n === "dot" ? "#999" : n) });
     painter.flush();
-    const calls = ctxs.get(layers.under)!.calls;
-    expect(calls).toContain("fillStyle=#999");
-    expect(calls).toContain("fill()");
+    const underCalls = ctxs.get(layers.under)!.calls;
+    const tile = [...ctxs.entries()].find(
+      ([canvas]) => canvas !== layers.under && canvas !== layers.over,
+    )!;
+    expect(tile[1].calls).toContain("fillStyle=#999");
+    expect(underCalls.some((c) => c.startsWith("createPattern("))).toBe(true);
+    expect(underCalls.some((c) => c.startsWith("fillRect("))).toBe(true);
+    expect(underCalls.some((c) => c.startsWith("rect("))).toBe(false);
     expect(
-      ctxs.get(layers.over)!.calls.some((c) => c.startsWith("rect(")),
+      ctxs.get(layers.over)!.calls.some((c) => c.startsWith("fillRect(")),
     ).toBe(false);
   });
 
@@ -240,14 +277,13 @@ describe("createPainter", () => {
     const { layers, painter, ctxs } = setup();
     painter.configure({ dots: true });
     painter.flush();
-    expect(ctxs.get(layers.under)!.calls).toContain(
-      "fillStyle=rgba(0,0,0,0.18)",
-    );
+    const tileCtx = [...ctxs.entries()].find(
+      ([canvas]) => canvas !== layers.under && canvas !== layers.over,
+    )![1];
+    expect(tileCtx.calls).toContain("fillStyle=rgba(0,0,0,0.18)");
     painter.configure({ theme: "dark" });
     painter.flush();
-    expect(ctxs.get(layers.under)!.calls).toContain(
-      "fillStyle=rgba(255,255,255,0.18)",
-    );
+    expect(tileCtx.calls).toContain("fillStyle=rgba(255,255,255,0.18)");
   });
 
   it("destroy 取消排队的帧并退订", () => {

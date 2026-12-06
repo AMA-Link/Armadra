@@ -49,6 +49,8 @@ export const SWITCH_GAP_MS = 25;
 export const MEMORY_TURNS = 3;
 /** 窗口里最多攒多少个操作就强制刷写，防止一帧里灌进海量操作。 */
 export const MAX_PENDING_OPS = 2_000;
+/** 空闲多久后释放时间线的内存条目（数据已在库里，后续再写时自动重载尾部）。 */
+export const IDLE_RELEASE_MS = 5 * 60_000;
 
 export interface WriterTimers {
   now(): number;
@@ -83,6 +85,8 @@ export interface TimelineWriterOptions {
   readonly log?: {
     warn(message: string, fields?: Record<string, unknown>): void;
   };
+  /** 刷空后空闲多久释放内存状态；`0` 关闭，缺省 {@link IDLE_RELEASE_MS}。 */
+  readonly idleReleaseMs?: number;
 }
 
 export interface WriteEvent {
@@ -115,6 +119,7 @@ interface Entry {
   committedSeq: number;
   pending: TimelineOp[];
   timer: unknown;
+  idleTimer: unknown;
   /** 当前挂着的定时器是不是「切换」那一种（可以被更紧的 `now` 取代）。 */
   timerDueAt: number;
   lastFlushAt: number;
@@ -131,13 +136,17 @@ const URGENT_KINDS: ReadonlySet<string> = new Set([
 
 export class TimelineWriter {
   private readonly entries = new Map<string, Entry>();
+  /** 因空闲超时释放掉内存状态的已打开时间线；后续再写时按需从库重载尾部。 */
+  private readonly evicted = new Map<string, OpenTimeline>();
   private readonly timers: WriterTimers;
+  private readonly idleReleaseMs: number;
   private stopped = false;
   /** 已刷写的次数（测试与诊断用）。 */
   flushes = 0;
 
   constructor(private readonly options: TimelineWriterOptions) {
     this.timers = options.timers ?? realTimers;
+    this.idleReleaseMs = options.idleReleaseMs ?? IDLE_RELEASE_MS;
   }
 
   /* -------------------------------- 打开 -------------------------------- */
@@ -148,6 +157,7 @@ export class TimelineWriter {
    */
   open(input: OpenTimeline): void {
     if (this.entries.has(input.timelineId)) return;
+    this.evicted.delete(input.timelineId);
     const row = this.options.store.ensure(
       {
         id: input.timelineId,
@@ -166,6 +176,7 @@ export class TimelineWriter {
       committedSeq: state.seq,
       pending: [],
       timer: undefined,
+      idleTimer: undefined,
       timerDueAt: 0,
       lastFlushAt: 0,
       lastKind: undefined,
@@ -214,6 +225,7 @@ export class TimelineWriter {
     options: WriteOptions = {},
   ): TimelineOp[] {
     const entry = this.require(timelineId);
+    this.clearIdle(entry);
     const ops = produce(entry.state);
     if (ops.length === 0) return [];
     const before = entry.state;
@@ -359,25 +371,78 @@ export class TimelineWriter {
     for (const entry of this.entries.values()) {
       if (entry.timer !== undefined) this.timers.clearTimeout(entry.timer);
       entry.timer = undefined;
+      this.clearIdle(entry);
     }
     this.entries.clear();
+    this.evicted.clear();
   }
 
   /** 把一条时间线的内存状态丢掉（节点删除、会话终结后）；先刷空。 */
   release(timelineId: string): void {
+    this.evicted.delete(timelineId);
     const entry = this.entries.get(timelineId);
     if (entry === undefined) return;
     this.flushEntry(entry);
     if (entry.timer !== undefined) this.timers.clearTimeout(entry.timer);
+    this.clearIdle(entry);
     this.entries.delete(timelineId);
   }
 
-  private require(timelineId: string): Entry {
+  /**
+   * 刷空并释放内存条目（会话退出或空闲超时用），但保留重新打开的资格，
+   * 避免退出后晚到的一条补写抛 `timeline is not open`。
+   */
+  evict(timelineId: string): void {
     const entry = this.entries.get(timelineId);
+    if (entry === undefined) return;
+    this.flushEntry(entry);
+    if (entry.timer !== undefined) this.timers.clearTimeout(entry.timer);
+    this.clearIdle(entry);
+    this.entries.delete(timelineId);
+    if (this.evicted.size >= 1024) {
+      const oldest = this.evicted.keys().next().value;
+      if (oldest !== undefined) this.evicted.delete(oldest);
+    }
+    this.evicted.set(entry.timelineId, {
+      timelineId: entry.timelineId,
+      workspaceId: entry.workspaceId,
+      nodeId: entry.nodeId,
+    });
+  }
+
+  private require(timelineId: string): Entry {
+    let entry = this.entries.get(timelineId);
+    if (entry === undefined && !this.stopped) {
+      const evicted = this.evicted.get(timelineId);
+      if (evicted !== undefined) {
+        this.open(evicted);
+        entry = this.entries.get(timelineId);
+      }
+    }
     if (entry === undefined) {
       throw new Error(`timeline ${timelineId} is not open`);
     }
     return entry;
+  }
+
+  private clearIdle(entry: Entry): void {
+    if (entry.idleTimer !== undefined) {
+      this.timers.clearTimeout(entry.idleTimer);
+      entry.idleTimer = undefined;
+    }
+  }
+
+  private armIdle(entry: Entry): void {
+    this.clearIdle(entry);
+    if (this.stopped || this.idleReleaseMs <= 0) return;
+    const handle = this.timers.setTimeout(() => {
+      entry.idleTimer = undefined;
+      if (this.entries.get(entry.timelineId) !== entry) return;
+      if (entry.pending.length > 0) return;
+      this.evict(entry.timelineId);
+    }, this.idleReleaseMs);
+    (handle as { unref?: () => void } | undefined)?.unref?.();
+    entry.idleTimer = handle;
   }
 
   private schedule(
@@ -441,6 +506,7 @@ export class TimelineWriter {
         compacted,
         to,
         this.timers.now(),
+        entry.state.items,
       );
     } catch (error) {
       // 库写不进去（关库中、磁盘满）：留着窗口，下一次再试；内存状态不回退。
@@ -468,6 +534,7 @@ export class TimelineWriter {
       ops: compacted,
     });
     this.trim(entry);
+    this.armIdle(entry);
   }
 
   /** 内存里只留最近 {@link MEMORY_TURNS} 个回合；更老的回合已经在库里。 */

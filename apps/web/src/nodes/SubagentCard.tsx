@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useT } from "@/app/preferences-store";
 import { formatClock } from "@/lib/format";
 import { formatTokens } from "@/lib/cost";
+import { useSecondClock } from "@/lib/second-clock";
 import type { SubagentCardModel } from "@/agent/subagent-store";
 import { IconButton } from "@/ui/icon-button";
 import { StatusPill } from "@/ui/status-pill";
@@ -25,15 +26,8 @@ export interface SubagentCardProps {
 export function SubagentCard({ card, now: fixedNow }: SubagentCardProps) {
   const t = useT();
   const working = card.state === "working";
-  const [tick, setNow] = React.useState(() => Date.now());
-  const now = fixedNow ?? tick;
+  const now = useSecondClock(working, fixedNow);
   const [open, setOpen] = React.useState(false);
-
-  React.useEffect(() => {
-    if (!working || fixedNow !== undefined) return;
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [working, fixedNow]);
 
   // 结束之后用回报的时长；还在跑就自己数秒。
   const elapsed = working

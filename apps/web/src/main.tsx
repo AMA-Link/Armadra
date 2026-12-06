@@ -2,9 +2,8 @@
 import "./lib/zod-config";
 import { installDefaultTrustedTypesPolicy } from "./lib/trusted-types";
 // 本地打包的两款界面字体（设计系统 §2.6），排在一切样式之前：Inter 开光学尺寸轴，
-// Geist Mono 用默认字重轴。只有 @font-face，woff2 由 Vite 打成本地资源。
-import "@fontsource-variable/inter/opsz.css";
-import "@fontsource-variable/geist-mono";
+// Geist Mono 用默认字重轴，仅拉丁子集（woff2 由 Vite 打成本地资源）。
+import "./fonts.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { MotionConfig } from "motion/react";
@@ -14,14 +13,18 @@ import "./styles/app.css";
 import "./styles/nodes.css";
 // 画布样式（舞台、宿主、把手、缩略图、连线）。它曾挂在旧画布入口上，入口删掉后要在这里引。
 import "./styles/canvas.css";
-import { applyInitialTheme } from "./app/preferences-store";
+import {
+  applyInitialTheme,
+  usePreferencesStore,
+} from "./app/preferences-store";
+import { ensureLocale } from "./i18n";
 import { mountSplash } from "./splash/mount";
 import { MobileRoot } from "./mobile/MobileRoot";
 import { PendingApprovalDialog } from "./sources/e2e/PendingApprovalDialog";
 import { prepareEntry, type Entry } from "./mobile/entry";
 import { installPageErrorReporting } from "./diagnostics/report";
 import { installShellTransport } from "./api/shell-transport";
-import { ChallengePage, isChallengePath } from "./challenge/ChallengePage";
+import { isChallengePath } from "./challenge/turnstile";
 
 /**
  * 中继托管的挑战页（`/app/challenge`，契约 §62.2）：只渲染 Turnstile 组件，令牌
@@ -31,16 +34,26 @@ import { ChallengePage, isChallengePath } from "./challenge/ChallengePage";
 installDefaultTrustedTypesPolicy();
 
 if (isChallengePath(globalThis.location.pathname)) {
-  createRoot(document.getElementById("root")!).render(
-    <StrictMode>
-      <ChallengePage />
-    </StrictMode>,
-  );
+  void Promise.all([
+    import("./challenge/ChallengePage"),
+    ensureLocale(usePreferencesStore.getState().locale),
+  ]).then(([{ ChallengePage }]) => {
+    createRoot(document.getElementById("root")!).render(
+      <StrictMode>
+        <ChallengePage />
+      </StrictMode>,
+    );
+  });
 } else {
   boot();
 }
 
 function boot() {
+  /** 先并发拉起当前语言的文案分块，与 `prepareEntry()` 并行，不阻塞开屏。 */
+  const localeReady = ensureLocale(usePreferencesStore.getState().locale).catch(
+    () => undefined,
+  );
+
   /** 浅色主题的首帧不能先闪深色：开屏与 App 挂载之前就把主题写好。 */
   applyInitialTheme();
 
@@ -68,7 +81,7 @@ function boot() {
     kind: "app",
   }));
 
-  void entry.then((entry) => {
+  void Promise.all([entry, localeReady]).then(([resolvedEntry]) => {
     createRoot(document.getElementById("root")!).render(
       <StrictMode>
         <MotionConfig
@@ -76,7 +89,7 @@ function boot() {
           // 与 tokens.css 的 `--dur-base` / `--ease-out` 同值（设计系统 §8.2）
           transition={MOTION_TRANSITION}
         >
-          <MobileRoot entry={entry} />
+          <MobileRoot entry={resolvedEntry} />
           <PendingApprovalDialog />
         </MotionConfig>
       </StrictMode>,

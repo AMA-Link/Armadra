@@ -148,6 +148,7 @@ export class CanvasPresence {
   private readonly ttlMs: number;
   private readonly idleMs: number;
   private timer: ReturnType<typeof setInterval> | undefined;
+  private sweepMs: number | undefined;
   /**
    * 实时板判定（补全架构 §6.3）：实时板上租约不再拦写入，也不再显示「谁在
    * 编辑」——那由 awareness 给出；在线表只用于显示谁在看。实时域装配时登记。
@@ -160,16 +161,27 @@ export class CanvasPresence {
     this.idleMs = options.idleMs ?? LEASE_IDLE_MS;
   }
 
-  /** 武装过期扫描。`unref`：没人在看画布时它不该拖住进程退出。 */
+  /** 按需武装过期扫描：只有存在活跃画布查看者时才起定时器，零人在线时不唤醒。 */
   start(everyMs = PRESENCE_SWEEP_MS): void {
-    if (this.timer !== undefined) return;
-    this.timer = setInterval(() => this.sweep(), everyMs);
-    this.timer.unref?.();
+    this.sweepMs = everyMs;
+    this.syncTimer();
   }
 
   stop(): void {
+    this.sweepMs = undefined;
     if (this.timer !== undefined) clearInterval(this.timer);
     this.timer = undefined;
+  }
+
+  private syncTimer(): void {
+    if (this.sweepMs !== undefined && this.boards.size > 0) {
+      if (this.timer !== undefined) return;
+      this.timer = setInterval(() => this.sweep(), this.sweepMs);
+      this.timer.unref?.();
+    } else if (this.timer !== undefined) {
+      clearInterval(this.timer);
+      this.timer = undefined;
+    }
   }
 
   /** 登记实时板判定；返回撤销函数。 */
@@ -260,7 +272,10 @@ export class CanvasPresence {
     if (this.handToSole(entry)) changed = true;
     if (changed) this.publish(boardId, entry);
     const snapshot = this.view(boardId, entry);
-    if (entry.clients.size === 0) this.boards.delete(boardId);
+    if (entry.clients.size === 0) {
+      this.boards.delete(boardId);
+      this.syncTimer();
+    }
     return snapshot;
   }
 
@@ -382,6 +397,7 @@ export class CanvasPresence {
       if (changed) this.publish(boardId, entry);
       if (entry.clients.size === 0) this.boards.delete(boardId);
     }
+    this.syncTimer();
   }
 
   /** 摘掉断开的客户端、释放空闲的租约；变了的画布各发一帧。 */
@@ -392,6 +408,7 @@ export class CanvasPresence {
       if (changed) this.publish(boardId, entry);
       if (entry.clients.size === 0) this.boards.delete(boardId);
     }
+    this.syncTimer();
   }
 
   /* -------------------------------- 内部 --------------------------------- */
@@ -405,6 +422,7 @@ export class CanvasPresence {
       lease: null,
     };
     this.boards.set(boardId, created);
+    this.syncTimer();
     return created;
   }
 

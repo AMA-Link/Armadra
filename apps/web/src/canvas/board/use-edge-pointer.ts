@@ -29,6 +29,8 @@ export function useEdgePointer(
 
   const edgeAt = React.useCallback(
     (clientX: number, clientY: number): string | null => {
+      // 无连线时直接短路：避免空画布上每次 pointermove 都读 getBoundingClientRect() 触发布局计算。
+      if (router.edges().length === 0) return null;
       const rect = stage.current?.getBoundingClientRect();
       if (!rect) return null;
       const world = board.camera.screenToWorld({
@@ -67,6 +69,7 @@ export function useEdgePointer(
     if (!element) return;
     let over: string | null = null;
     let saved = "";
+    let stageHost: HTMLElement | null = null;
     const onMove = (event: PointerEvent) => {
       if (event.buttons !== 0 || board.gestureActive()) return;
       const target = event.target as Element;
@@ -75,12 +78,14 @@ export function useEdgePointer(
         : null;
       if (id !== over) {
         over = id;
-        const host = element.querySelector<HTMLElement>("[data-board-stage]");
-        if (host) {
+        if (!stageHost?.isConnected) {
+          stageHost = element.querySelector<HTMLElement>("[data-board-stage]");
+        }
+        if (stageHost) {
           if (id) {
-            saved = host.style.cursor;
-            host.style.cursor = "pointer";
-          } else host.style.cursor = saved;
+            saved = stageHost.style.cursor;
+            stageHost.style.cursor = "pointer";
+          } else stageHost.style.cursor = saved;
         }
       }
       // 提示文字会随投递结果变，每次移动都对一遍。

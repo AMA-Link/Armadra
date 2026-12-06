@@ -336,8 +336,30 @@ function BoardSignalsFeed({
         boardSignals(mergeSessions(data ?? [], statuses, Date.now(), programs)),
       );
     publish();
-    const timer = setInterval(publish, 5_000);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const start = () => {
+      if (timer !== null || document.hidden) return;
+      timer = setInterval(publish, 5_000);
+    };
+    const stop = () => {
+      if (timer === null) return;
+      clearInterval(timer);
+      timer = null;
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        stop();
+      } else {
+        publish();
+        start();
+      }
+    };
+    start();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [store, data, statuses, programs]);
   return null;
 }

@@ -170,12 +170,27 @@ describe("三种平台的渲染", () => {
     const content = render(spec);
     expect(content).toContain("WorkingDirectory=/srv/armadra 100%%");
     expect(content).toContain('Environment=TZ="UTC"');
+    expect(content).toContain(
+      'Environment=NODE_OPTIONS="--max-semi-space-size=16"',
+    );
     expect(content).toContain("KillSignal=SIGTERM");
     expect(content).not.toContain("systemctl enable");
     expect(readWritePaths(spec)).toEqual([
       "/srv/armadra 100%",
       "/var/lib/armadra",
     ]);
+    // 运维已显式配置 --max-semi-space-size 时不覆盖。
+    const custom = render(
+      normalizeSpec({
+        ...BASE,
+        platform: "linux",
+        environment: ["NODE_OPTIONS=--max-semi-space-size=32"],
+      }),
+    );
+    expect(custom).toContain(
+      'Environment=NODE_OPTIONS="--max-semi-space-size=32"',
+    );
+    expect(custom).not.toContain("--max-semi-space-size=16");
   });
 
   it("Windows 是一段要运维自己去跑的脚本，CRLF 换行", () => {

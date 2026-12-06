@@ -20,6 +20,7 @@ import {
   type Captured,
   capture,
   captureArgs,
+  captureAsync,
   readTranscriptTail,
 } from "../handoff/capture";
 import { readSourceRange, rangeRequestOf } from "../handoff/source-range";
@@ -42,6 +43,33 @@ export function handoffCapture(
     };
   }
   if (args.transcriptOnly !== true) return capture(root, request);
+  return {
+    files: [],
+    git: UNAVAILABLE,
+    ...(request.transcript === undefined
+      ? {}
+      : { transcript: readTranscriptTail(request.transcript) }),
+  };
+}
+
+/** Async Worker entry point: avoids blocking the event loop on `git` subprocesses. */
+export async function handoffCaptureAsync(
+  root: string,
+  args: Record<string, unknown>,
+): Promise<Captured> {
+  const request = captureArgs(args);
+  if (args.transcriptRange !== undefined) {
+    const range = rangeRequestOf(args.transcriptRange);
+    return {
+      files: [],
+      git: UNAVAILABLE,
+      range:
+        range === undefined
+          ? { state: "badCursor" as const }
+          : readSourceRange(range),
+    };
+  }
+  if (args.transcriptOnly !== true) return captureAsync(root, request);
   return {
     files: [],
     git: UNAVAILABLE,

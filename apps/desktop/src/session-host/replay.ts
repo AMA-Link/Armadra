@@ -31,17 +31,24 @@ export const DEFAULT_CAPACITY = 200 * 1024;
 
 /** The smallest capacity that is still a capacity. */
 const MINIMUM_CAPACITY = 1024;
+/** Lookbehind/lookahead window used by {@link safeCut} to avoid splitting escapes. */
+const SAFE_CUT_WINDOW = 4096;
+/** Bound chunk count for pathological tiny writes (e.g. 1-byte pushes). */
+const MAX_CHUNKS = 1024;
 
 /**
  * A bounded tail of a session's output.
  *
- * Trimming happens at a boundary that is safe to *start reading from*, never
- * at an arbitrary byte: cutting a UTF-8 sequence in half puts a replacement
- * character on screen forever, and cutting an escape sequence in half feeds
- * xterm a fragment it will interpret as text.
+ * Stored as a chunk queue so high-throughput streaming drops whole expired
+ * chunks in O(1) without copying the ring on every push. Trimming at a safe
+ * UTF-8 / escape boundary happens lazily on {@link snapshot} (or when coalescing
+ * many tiny chunks) while preserving the full {@link SAFE_CUT_WINDOW} lookbehind
+ * so the resulting byte slice matches per-push trimming.
  */
 export class ReplayBuffer {
-  private bytes: Buffer = Buffer.alloc(0);
+  private chunks: Buffer[] = [];
+  private head = 0;
+  private totalBytes = 0;
   private readonly capacity: number;
   /**
    * Whether anything has ever been dropped. A client that knows its replay is
@@ -54,27 +61,50 @@ export class ReplayBuffer {
   }
 
   push(chunk: Buffer): void {
-    this.bytes =
-      this.bytes.byteLength === 0
-        ? Buffer.from(chunk)
-        : Buffer.concat([this.bytes, chunk]);
-    if (this.bytes.byteLength <= this.capacity) return;
-    const target = this.bytes.byteLength - this.capacity;
-    const cut = safeCut(this.bytes, target);
-    this.bytes = Buffer.from(this.bytes.subarray(cut));
-    this.dropped = true;
+    if (chunk.byteLength === 0) return;
+    const keepWindow = this.capacity + SAFE_CUT_WINDOW;
+    if (chunk.byteLength >= keepWindow) {
+      const start = chunk.byteLength - keepWindow;
+      const tail = Buffer.from(chunk.subarray(start));
+      this.chunks = [tail];
+      this.head = 0;
+      this.totalBytes = tail.byteLength;
+      this.dropped = true;
+      return;
+    }
+    this.chunks.push(Buffer.from(chunk));
+    this.totalBytes += chunk.byteLength;
+    if (this.totalBytes > this.capacity) {
+      this.dropped = true;
+      while (this.head < this.chunks.length) {
+        const first = this.chunks[this.head] as Buffer;
+        if (this.totalBytes - first.byteLength < keepWindow) break;
+        this.totalBytes -= first.byteLength;
+        this.head += 1;
+      }
+      if (this.head > 64 && this.head * 2 >= this.chunks.length) {
+        this.chunks = this.chunks.slice(this.head);
+        this.head = 0;
+      }
+    }
+    if (this.chunks.length - this.head > MAX_CHUNKS) {
+      this.materialize();
+    }
   }
 
   snapshot(): Buffer {
-    return this.bytes;
+    return this.materialize();
   }
 
   get length(): number {
-    return this.bytes.byteLength;
+    if (this.totalBytes > this.capacity) this.materialize();
+    return this.totalBytes;
   }
 
   get empty(): boolean {
-    return this.bytes.byteLength === 0;
+    if (this.totalBytes === 0) return true;
+    if (this.totalBytes <= this.capacity) return false;
+    return this.length === 0;
   }
 
   get truncated(): boolean {
@@ -83,8 +113,31 @@ export class ReplayBuffer {
 
   /** A session that ended and was recycled starts its replay over. */
   clear(): void {
-    this.bytes = Buffer.alloc(0);
+    this.chunks = [];
+    this.head = 0;
+    this.totalBytes = 0;
     this.dropped = false;
+  }
+
+  private materialize(): Buffer {
+    const active = this.chunks.length - this.head;
+    if (active === 0) return Buffer.alloc(0);
+    let merged =
+      active === 1
+        ? (this.chunks[this.head] as Buffer)
+        : Buffer.concat(
+            this.head === 0 ? this.chunks : this.chunks.slice(this.head),
+            this.totalBytes,
+          );
+    if (merged.byteLength > this.capacity) {
+      const cut = safeCut(merged, merged.byteLength - this.capacity);
+      merged = Buffer.from(merged.subarray(cut));
+      this.dropped = true;
+    }
+    this.chunks = merged.byteLength > 0 ? [merged] : [];
+    this.head = 0;
+    this.totalBytes = merged.byteLength;
+    return merged;
   }
 }
 
@@ -111,7 +164,7 @@ export function safeCut(bytes: Buffer, from: number): number {
   // If the cut lands inside an escape sequence, skip to just past it. The
   // window is generous enough for an OSC title and small enough that a stream
   // of ESC bytes cannot turn this into a scan of the whole buffer.
-  const WINDOW = 4096;
+  const WINDOW = SAFE_CUT_WINDOW;
   const limit = Math.min(bytes.byteLength, index + WINDOW);
   // Look backwards a little: an ESC just before the cut means the bytes at the
   // cut are that sequence's tail.

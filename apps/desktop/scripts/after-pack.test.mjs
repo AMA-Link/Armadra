@@ -151,24 +151,29 @@ test("a platform's placements are its out/ bundles, the notices and every migrat
 
 test("the server shell and its page go under resources/server, the page being the desktop's own", () => {
   const root = mkdtempSync(join(tmpdir(), "after-pack-server-"));
+  const chunks = mkdtempSync(join(tmpdir(), "after-pack-chunks-"));
   try {
     mkdirSync(join(root, "assets"), { recursive: true });
     writeFileSync(join(root, "index.html"), "<html></html>");
     writeFileSync(join(root, "assets", "app-abc12345.js"), "");
-    const placed = serverResources(root);
+    writeFileSync(join(chunks, "sentry.cjs"), "");
+    const placed = serverResources(root, chunks);
     assert.deepEqual(
       placed.map((r) => r.to),
       [
         "server/main.js",
+        "server/chunks/sentry.cjs",
         "server/web/assets/app-abc12345.js",
         "server/web/index.html",
       ],
     );
     assert.equal(placed[0].from, "../server/out/main.js");
-    // Without the page's files only the shell is listed (a checkout that has
-    // not built yet); the hook itself refuses to pack in that state.
+    // Without the page's files or chunks only the shell is listed (a checkout
+    // that has not built yet); the hook itself refuses to pack in that state.
     assert.deepEqual(
-      serverResources(join(root, "nope")).map((r) => r.to),
+      serverResources(join(root, "nope"), join(chunks, "nope")).map(
+        (r) => r.to,
+      ),
       ["server/main.js"],
     );
     assert.doesNotThrow(() => requireServerBuild(root, "main.js", () => true));
@@ -191,6 +196,7 @@ test("the server shell and its page go under resources/server, the page being th
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
+    rmSync(chunks, { recursive: true, force: true });
   }
 });
 

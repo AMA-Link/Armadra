@@ -223,6 +223,11 @@ export interface ResourceServiceOptions {
    * 抛错不影响采样。
    */
   readonly onSample?: (snapshot: ResourceSnapshot) => void;
+  /**
+   * 每完成一轮整机进程表刷新调用一次（不按工作空间重复）：给按轮次计数的守卫
+   * （例如语言服务器连续 3 轮超过 `maxRssBytes` 后停机）。抛错不影响采样。
+   */
+  readonly onRound?: (sampled: SampleRound) => void;
 }
 
 export class ResourceService {
@@ -364,6 +369,11 @@ export class ResourceService {
           performance.now() - started,
           sampled.atMs,
         );
+        try {
+          this.options.onRound?.(sampled);
+        } catch {
+          // 轮次回调出错不停采样。
+        }
         return sampled;
       },
       (error: unknown) => {

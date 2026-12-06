@@ -29,9 +29,11 @@ import {
   grokSlotProvider,
   locateEvents,
   parseEtime,
+  parsePsProcessTable,
   pidStartMsOf,
-  psProcessTable,
+  psProcessTableAsync,
   readActiveSessions,
+  resetProcessTableCache,
 } from "./grok-events";
 import { installCoreStateSources } from "./index";
 
@@ -378,20 +380,25 @@ describe("陈旧的行：进程不在了、pid 被复用", () => {
     b.slot!.stop();
   });
 
-  it("etime 的几种写法与真实进程表里的自己", () => {
+  it("etime 的几种写法与真实进程表里的自己", async () => {
     expect(parseEtime("00:08")).toBe(8);
     expect(parseEtime("01:02:03")).toBe(3723);
     expect(parseEtime("2-03:04:05")).toBe(2 * 86_400 + 3 * 3_600 + 4 * 60 + 5);
     expect(parseEtime("garbage")).toBeUndefined();
+    const parsed = parsePsProcessTable("  10 1 00:08 /usr/bin/grok\n", 100_000);
+    expect(parsed.parents.get(10)).toBe(1);
+    expect(parsed.names.get(10)).toBe("grok");
+    expect(parsed.startedMs?.get(10)).toBe(92_000);
     if (process.platform === "win32") return;
     // 查一个运行了很久的进程（pid 1）：启动时间读得出、而且在很久以前。精度约一秒，
     // 所以只断言「早于一分钟前」，不拿自己的 `process.uptime()` 去比。
-    const real = psProcessTable(() => Date.now() + 3_600_000);
+    resetProcessTableCache();
+    const real = await psProcessTableAsync(() => Date.now() + 3_600_000);
     const init = real?.startedMs?.get(1);
     expect(init).toBeDefined();
     expect(init as number).toBeLessThan(Date.now() + 3_600_000 - 60_000);
-    // 进程表的缓存按「现在」算：把这趟用的假时间挪走，别留给后面的用例。
-    psProcessTable(() => 0);
+    // 进程表的缓存按「现在」算：把这趟用的假时间清掉，别留给后面的用例。
+    resetProcessTableCache();
   });
 });
 

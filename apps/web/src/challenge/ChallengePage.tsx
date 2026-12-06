@@ -7,14 +7,11 @@ import { TextSwap } from "@/ui/text-swap";
 import { TurnstileWidget } from "./TurnstileWidget";
 import {
   CHALLENGE_MESSAGE,
-  CHALLENGE_PATH,
   challengeAction,
+  isChallengePath,
 } from "./turnstile";
 
-/** 路径是不是挑战页（中继托管的 `/app/challenge`）。 */
-export function isChallengePath(pathname: string): boolean {
-  return pathname === CHALLENGE_PATH || pathname === `${CHALLENGE_PATH}/`;
-}
+export { isChallengePath };
 
 /**
  * 挑战页（契约 §62.2）：只渲染组件。令牌用 `postMessage` 交给嵌它的页面，且只发给

@@ -57,15 +57,30 @@ export function terminalSchemeAttribute(
  * 应用的深浅色主题（`<html data-theme>`）变化时，调用 `apply` 重设 xterm 的
  * `options.theme`。只换调色板，不重建实例（否则整屏内容会没）。返回解除函数。
  *
+ * 全页共享一个 `MutationObserver`（引用计数归零时断开），20 个终端不再挂 20 个观察器。
  * 终端偏好里的「配色」不走这里：它是偏好依赖，经 `terminalAppearance` 重设。
  */
+const appThemeListeners = new Set<() => void>();
+let appThemeObserver: MutationObserver | null = null;
+
 export function watchAppTheme(apply: () => void): () => void {
-  const watcher = new MutationObserver(apply);
-  watcher.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-theme"],
-  });
-  return () => watcher.disconnect();
+  appThemeListeners.add(apply);
+  if (appThemeObserver === null) {
+    appThemeObserver = new MutationObserver(() => {
+      for (const listener of [...appThemeListeners]) listener();
+    });
+    appThemeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+  }
+  return () => {
+    appThemeListeners.delete(apply);
+    if (appThemeListeners.size === 0 && appThemeObserver !== null) {
+      appThemeObserver.disconnect();
+      appThemeObserver = null;
+    }
+  };
 }
 
 /**
@@ -78,8 +93,9 @@ export function watchAppTheme(apply: () => void): () => void {
  * 兜底值只在 `getComputedStyle` 拿不到时用（jsdom、样式表还没加载）。
  */
 export function terminalTheme(element: HTMLElement) {
+  const computed = getComputedStyle(element);
   const token = (name: string, fallback: string) =>
-    cssValue(element, name, fallback);
+    computed.getPropertyValue(name).trim() || fallback;
   const background = token("--term-bg", "#0a0a0a");
   return {
     background,

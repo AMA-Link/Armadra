@@ -28,7 +28,6 @@ import {
 } from "node:net";
 import { type SecureContext, createSecureContext } from "node:tls";
 import { join } from "node:path";
-import * as acme from "acme-client";
 import { OUTBOUND } from "../net/outbound";
 import type { CoreLog } from "../platform";
 import {
@@ -276,11 +275,12 @@ export function acmeClientIssuer(
   directoryUrl: string,
   caBundle?: string,
 ): AcmeIssuer {
-  if (caBundle !== undefined) {
-    // acme-client 的 HTTP 走它自己的 axios 实例；一个进程只有一个 ACME 目录。
-    acme.axios.defaults.httpsAgent = new HttpsAgent({ ca: caBundle });
-  }
   return async (request) => {
+    const acme = await import("acme-client");
+    if (caBundle !== undefined) {
+      // acme-client 的 HTTP 走它自己的 axios 实例；一个进程只有一个 ACME 目录。
+      acme.axios.defaults.httpsAgent = new HttpsAgent({ ca: caBundle });
+    }
     const client = new acme.Client({
       directoryUrl,
       accountKey: request.accountKey,

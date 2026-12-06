@@ -27,6 +27,7 @@ import {
 import {
   FIRST_FLUSH_MS,
   FLUSH_INTERVAL_MS,
+  IDLE_RELEASE_MS,
   SWITCH_GAP_MS,
   type TimelineFrame,
   TimelineWriter,
@@ -442,5 +443,28 @@ describe("blob", () => {
       .items.find((i) => "kind" in i && i.kind === "assistant");
     const part = item && "parts" in item ? item.parts[0] : undefined;
     expect(part).toMatchObject({ type: "image", bytes: 9 });
+  });
+});
+
+describe("空闲内存释放", () => {
+  it("刷空后空闲超期自动释放内存条目，后续再写时无感从库重载继续", () => {
+    writer.turnBegin("s1", ctx(), { text: "q" });
+    writer.acpUpdate("s1", msg("第一段"), ctx());
+    timers.advance(FIRST_FLUSH_MS);
+    expect(writer.has("s1")).toBe(true);
+    timers.advance(IDLE_RELEASE_MS);
+    expect(writer.has("s1")).toBe(false);
+    // 后续再写不抛错，序号接着库里走，内容不丢。
+    const beforeHead = store.get("s1")!.headSeq;
+    const ops = writer.acpUpdate("s1", msg("第二段"), ctx());
+    expect(ops[0]?.seq).toBe(beforeHead + 1);
+    expect(writer.has("s1")).toBe(true);
+    writer.flush();
+    const item = store
+      .sync("s1", 0)!
+      .items.find((i) => "kind" in i && i.kind === "assistant");
+    expect(item && "parts" in item && item.parts).toEqual([
+      { type: "text", text: "第一段第二段" },
+    ]);
   });
 });

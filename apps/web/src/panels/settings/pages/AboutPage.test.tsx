@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
@@ -831,11 +833,37 @@ describe("设置 → 关于：手机更新", () => {
 });
 
 describe("设置 → 关于：开源许可", () => {
+  const noticesPath = resolve(process.cwd(), "../../THIRD_PARTY_NOTICES.md");
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    const content = readFileSync(noticesPath, "utf8");
+    fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.includes("THIRD_PARTY_NOTICES.md")) {
+          return new Response(content, { status: 200 });
+        }
+        return new Response("Not Found", { status: 404 });
+      });
+  });
+
+  afterEach(() => {
+    fetchSpy.mockRestore();
+  });
+
   it("第三方声明是生成文件的全文，带 Electron/Chromium 的随包声明", async () => {
     const text = await loadThirdPartyNotices();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(text.startsWith("# Third-party notices\n")).toBe(true);
     expect(text).toContain("LICENSES.chromium.html");
     expect(text).toContain("### react@");
+  });
+
+  it("静态资源请求失败时抛出错误，交由 Loadable 展示重试", async () => {
+    fetchSpy.mockResolvedValueOnce(new Response("error", { status: 503 }));
+    await expect(loadThirdPartyNotices()).rejects.toThrow("503");
   });
 
   it("打开许可对话框才加载并显示声明正文", async () => {
@@ -847,6 +875,7 @@ describe("设置 → 关于：开源许可", () => {
         <AboutPage />
       </QueryClientProvider>,
     );
+    expect(fetchSpy).not.toHaveBeenCalled();
     expect(client.getQueryState(["third-party-notices"])?.status).not.toBe(
       "success",
     );
@@ -854,5 +883,6 @@ describe("设置 → 关于：开源许可", () => {
     await waitFor(() =>
       expect(screen.getByText(/# Third-party notices/)).toBeTruthy(),
     );
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });

@@ -61,6 +61,9 @@ export const EPHEMERAL_EVENTS: ReadonlySet<string> = new Set([
   // 补发过去的增量只会让重连的页面多吃一遍它已经同步过的帧。
   "timeline.delta",
   "timeline.activity",
+  // 每 2 s 一次的资源快照：重连的面板直接读 `GET …/resources` 并续订，
+  // 落进 outbox 只会刷盘并把有价值的业务事件挤出保留窗口。
+  "resource.sample",
 ]);
 
 /**

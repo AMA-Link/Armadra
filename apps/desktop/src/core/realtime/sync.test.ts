@@ -7,6 +7,7 @@ import * as syncProtocol from "y-protocols/sync";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 
+import { createBoard } from "../canvas/boards";
 import { loadBoard, saveBoard } from "../canvas/documents";
 import { stickyNode } from "../canvas/nodes.fixture";
 import { BOARD_FORMAT, BOARD_FORMAT_KEY } from "@armadra/shared";
@@ -406,5 +407,46 @@ describe("暂停与恢复", () => {
     encoding.writeVarUint(encoder, MESSAGE_QUERY_AWARENESS);
     client.conn?.receive(encoding.toUint8Array(encoder));
     expect(client.inbox).toHaveLength(1);
+  });
+
+  it("活动板超出上限时先按 LRU 卸载空闲板；全有连接时不踢人只记一次告警", () => {
+    let clock = 1_000;
+    const warnings: Record<string, unknown>[] = [];
+    const capped = boardFixture({
+      maxLiveBoards: 2,
+      now: () => (clock += 10),
+      log: {
+        warn: (_msg, fields) => {
+          warnings.push(fields ?? {});
+        },
+        error: () => {},
+      },
+    });
+    try {
+      const b1 = capped.board.id;
+      const b2 = createBoard(capped.core.database, capped.workspaceId, "B2").id;
+      const b3 = createBoard(capped.core.database, capped.workspaceId, "B3").id;
+      const live1 = capped.hub.open(capped.workspaceId, b1, true)!;
+      const live2 = capped.hub.open(capped.workspaceId, b2, true)!;
+      // 刷新 b1 的访问时间，让 b2 成为最旧空闲板。
+      capped.hub.touch(live1);
+      const live3 = capped.hub.open(capped.workspaceId, b3, true)!;
+      expect(live2.disposed).toBe(true);
+      expect(capped.hub.live(b2)).toBeUndefined();
+      expect(capped.hub.live(b1)).toBe(live1);
+      expect(capped.hub.live(b3)).toBe(live3);
+      expect(warnings).toHaveLength(0);
+
+      // 给 b1 和 b3 接上活跃连接，再开 b2：不踢活跃板，但记一次告警。
+      const c1 = new MemoryClient("c1");
+      const c3 = new MemoryClient("c3");
+      c1.connect(capped.hub, live1);
+      c3.connect(capped.hub, live3);
+      capped.hub.open(capped.workspaceId, b2, true);
+      expect(capped.hub.liveBoards()).toHaveLength(3);
+      expect(warnings).toHaveLength(1);
+    } finally {
+      capped.close();
+    }
   });
 });

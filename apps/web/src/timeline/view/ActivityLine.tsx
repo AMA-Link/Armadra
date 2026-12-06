@@ -2,6 +2,7 @@ import * as React from "react";
 import type { ActivityPhase, SessionActivity } from "@armadra/shared";
 
 import { useT } from "@/app/preferences-store";
+import { useSecondClock } from "@/lib/second-clock";
 import { StatusLine, type StatusTone } from "@/ui/status-pill";
 import { formatDuration } from "./format";
 import { useSmoothedActivity } from "../use-activity";
@@ -29,17 +30,6 @@ export function toneOfPhase(phase: DisplayPhase): StatusTone {
   if (phase === "sleeping") return "paused";
   if (phase === "exited" || phase === "idle") return "idle";
   return "working";
-}
-
-function useNow(active: boolean, intervalMs = 1000): number {
-  const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(timer);
-  }, [active, intervalMs]);
-  return now;
 }
 
 /** 阶段后面的细节：工具标题、回放条数、启动步骤。 */
@@ -81,8 +71,7 @@ export function ActivityLine({ activity, now: fixedNow }: ActivityLineProps) {
   const phase = displayPhaseOf(shown);
   const visible = phase !== "idle" && shown !== undefined;
   const ticking = visible && fixedNow === undefined;
-  const clock = useNow(ticking);
-  const now = fixedNow ?? clock;
+  const now = useSecondClock(ticking, fixedNow);
   if (!visible) return null;
 
   const waiting = phase === "awaiting_approval" || phase === "awaiting_input";

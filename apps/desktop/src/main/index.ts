@@ -472,25 +472,65 @@ async function start(): Promise<void> {
   // variable's: a double-clicked application inherits nobody's shell.
   setPackagedShell(app.isPackaged);
   registerIpc();
-  // core 拿不到 `safeStorage`，封与解经 fork 的 IPC 问这里（W-SECRETS）。
-  setSecretChannel(await secretChannel(safeStorage));
 
-  // The drive channel binds BEFORE the Runtime is spawned, because its address
-  // and one-time token only reach the Runtime through that spawn's environment.
-  // A shell that cannot bind it opens anyway: browser nodes then answer
-  // `browser_unavailable`, which is a named absence rather than a broken window.
-  try {
+  // Overlap independent startup I/O:
+  // 1) `secretChannel(safeStorage)` + `installBrowser(...)` must finish before
+  //    spawning core (their env vars travel into the child process).
+  // 2) `startPageSource(...)` is independent of core spawn and can bind in
+  //    parallel with both channel setup and core startup.
+  const pagePromise = startPageSource(
+    process.env.ELECTRON_RENDERER_URL,
+    app.isPackaged,
+    join(__dirname, "../renderer"),
+    process.env.ARMADRA_DESKTOP_EXTERNAL_RENDERER === "1",
+  );
+  const [secrets, wiring] = await Promise.all([
+    secretChannel(safeStorage),
+    // The drive channel binds BEFORE the Runtime is spawned, because its address
+    // and one-time token only reach the Runtime through that spawn's environment.
+    // A shell that cannot bind it opens anyway: browser nodes then answer
+    // `browser_unavailable`, which is a named absence rather than a broken window.
     // The downloads directory is Electron's answer, and only this file is in
     // a position to ask: a download a PERSON started goes there rather than
     // into the agent's staging queue (`shell-core/browser/downloads.ts`).
-    const wiring = await installBrowser(dataDir(), app.getPath("downloads"));
+    installBrowser(dataDir(), app.getPath("downloads")).catch((error) => {
+      process.stderr.write(
+        `Browser drive channel unavailable: ${error instanceof Error ? error.message : error}\n`,
+      );
+      return undefined;
+    }),
+  ]);
+  // core 拿不到 `safeStorage`，封与解经 fork 的 IPC 问这里（W-SECRETS）。
+  setSecretChannel(secrets);
+  if (wiring !== undefined) {
     setDriveEnvironment(wiring.driveAddress, wiring.driveToken);
     traceLifecycle("browser drive channel ready");
-  } catch (error) {
-    process.stderr.write(
-      `Browser drive channel unavailable: ${error instanceof Error ? error.message : error}\n`,
-    );
   }
+
+  // Spawn core as early as possible so Node boot + DB open + socket bind overlap
+  // with menu/tray/pressure setup and static page server binding.
+  const owns = ownsRuntime(
+    development,
+    process.env.ARMADRA_DESKTOP_OWNS_RUNTIME,
+  );
+  const runtimeReady: Promise<string | undefined> = owns
+    ? (() => {
+        const address = ownedRuntimeAddress();
+        runtime.start(address);
+        return waitForRuntime(runtime, address)
+          .then(() => runtime.announcedInstance())
+          .catch((error) => {
+            const message =
+              error instanceof Error ? error.message : String(error);
+            process.stderr.write(`${message}\n`);
+            // A Runtime that never became ours is not a degraded window, it is a
+            // window whose every request will fail (用户实测反馈 F1 was read as
+            // "install failed, 404"). Say so where the user is looking.
+            dialog.showErrorBox("Armadra 后台未就绪", message);
+            return undefined;
+          });
+      })()
+    : Promise.resolve(undefined);
 
   // The system integration (W2.1). All of it is installed before the window
   // exists: the intercept is a per-window hook, so registering it afterwards
@@ -536,12 +576,7 @@ async function start(): Promise<void> {
     quit: () => app.quit(),
   });
 
-  page = await startPageSource(
-    process.env.ELECTRON_RENDERER_URL,
-    app.isPackaged,
-    join(__dirname, "../renderer"),
-    process.env.ARMADRA_DESKTOP_EXTERNAL_RENDERER === "1",
-  );
+  page = await pagePromise;
   setPageUrl(page.url);
   // Only the Vite dev server serves inline scripts (the refresh preamble).
   applyContentSecurityPolicy(page.origin, {
@@ -554,22 +589,7 @@ async function start(): Promise<void> {
   traceLifecycle(`page origin ${page.origin}`);
 
   // 自己起的 core 就绪后的实例号；没起来或不归这个壳管就没有。
-  let ownInstance: string | undefined;
-  if (ownsRuntime(development, process.env.ARMADRA_DESKTOP_OWNS_RUNTIME)) {
-    const address = ownedRuntimeAddress();
-    runtime.start(address);
-    try {
-      await waitForRuntime(runtime, address);
-      ownInstance = runtime.announcedInstance();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      process.stderr.write(`${message}\n`);
-      // A Runtime that never became ours is not a degraded window, it is a
-      // window whose every request will fail (用户实测反馈 F1 was read as
-      // "install failed, 404"). Say so where the user is looking.
-      dialog.showErrorBox("Armadra 后台未就绪", message);
-    }
-  }
+  const ownInstance = await runtimeReady;
 
   // 自己起的 core：只认带着它宣告的实例号的那条记录，不用上一个被杀掉的 core 留下的（#485）。
   publishEndpoints(

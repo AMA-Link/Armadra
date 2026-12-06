@@ -77,7 +77,7 @@ import {
   TRANSFER_CAPABILITY,
   WATCH_CAPABILITY,
 } from "./capabilities";
-import { handoffCapture } from "./handoff-worker";
+import { handoffCaptureAsync } from "./handoff-worker";
 import { readRemoteResources } from "./resources-worker";
 import { unwatchFiles, watchFiles } from "./watch-worker";
 import { writePngExport, writeTextExport } from "../assets/exports";
@@ -795,7 +795,9 @@ export const OPERATIONS: Readonly<Record<string, Operation>> = {
 
   /* ------------------------------ 交接 ------------------------------ */
   /** 交接材料里要在执行主机上读的：文件引用、Git 指纹、SSH Agent 的转录尾巴。 */
-  "handoff.capture": read((_c, root, args) => handoffCapture(root, args)),
+  "handoff.capture": read(
+    async (_c, root, args) => await handoffCaptureAsync(root, args),
+  ),
 
   "git.rebaseTodo": read(
     async (context, root, args) =>
