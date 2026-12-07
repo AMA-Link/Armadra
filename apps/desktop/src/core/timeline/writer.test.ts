@@ -447,6 +447,39 @@ describe("blob", () => {
 });
 
 describe("空闲内存释放", () => {
+  it("释放后读状态按需重载：仍看得到没结束的回合，续写不另开回合", () => {
+    writer.turnBegin("s1", ctx(), { text: "q" });
+    writer.acpUpdate("s1", msg("第一段"), ctx());
+    timers.advance(FIRST_FLUSH_MS);
+    timers.advance(IDLE_RELEASE_MS);
+    expect(writer.has("s1")).toBe(false);
+    const state = writer.state("s1");
+    const turns = Object.values(state?.items ?? {}).filter(
+      (item) => item.kind === "turn",
+    );
+    expect(turns).toHaveLength(1);
+    expect(turns[0]).toMatchObject({ turn: 1 });
+    expect(writer.has("s1")).toBe(true);
+  });
+
+  it("会话退出时刷不进库就不释放，窗口与重试都留着", () => {
+    writer.turnBegin("s1", ctx(), { text: "q" });
+    timers.advance(FIRST_FLUSH_MS);
+    const original = store.apply.bind(store);
+    let fail = true;
+    store.apply = (...args) => {
+      if (fail) throw new Error("disk full");
+      return original(...args);
+    };
+    writer.acpUpdate("s1", msg("别丢"), ctx());
+    writer.evict("s1");
+    expect(writer.has("s1")).toBe(true);
+    fail = false;
+    timers.advance(FLUSH_INTERVAL_MS * 4);
+    expect(store.get("s1")?.headSeq).toBe(writer.state("s1")!.seq);
+    expect(JSON.stringify(store.sync("s1", 0))).toContain("别丢");
+  });
+
   it("刷空后空闲超期自动释放内存条目，后续再写时无感从库重载继续", () => {
     writer.turnBegin("s1", ctx(), { text: "q" });
     writer.acpUpdate("s1", msg("第一段"), ctx());

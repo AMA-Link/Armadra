@@ -471,7 +471,8 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   },
   setLocale(locale) {
     writeStored(LOCALE_KEY, locale);
-    void ensureLocale(locale);
+    // 语言包加载失败（离线、升级后旧页签取不到分块）时界面退回已加载的语言。
+    void ensureLocale(locale).catch(() => undefined);
     set({ locale });
   },
   setSystemTheme(systemTheme) {

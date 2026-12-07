@@ -300,7 +300,9 @@ export function ensureLocale(locale) {
   return load;
 }
 export function translate(locale, key, values = {}) {
-  const template = messages[locale][key] ?? messages["zh-CN"][key] ?? key;
+  // 目标语言包还在路上（或加载失败）时退到任何已加载的语言，不把键名露给用户。
+  const template =
+    messages[locale][key] ?? messages["zh-CN"][key] ?? messages.en[key] ?? key;
   return template.replace(/\\{(\\w+)\\}/g, (whole, name) =>
     Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : whole
   );

@@ -271,18 +271,31 @@ export class DependencyService {
    */
   async sweep(): Promise<void> {
     if (this.stopped) return;
-    this.reconcile();
-    const launches = pendingLaunches(this.database);
-    await Promise.all(
-      launches.map(async (launch) => {
-        if (loadNode(this.database, launch.nodeId) === undefined) {
-          forgetLaunch(this.database, launch.nodeId);
-          return;
-        }
-        await this.maybeLaunch(launch.nodeId);
-      }),
-    );
-    if (!this.stopped && this.hasPendingWork()) this.armSweep();
+    try {
+      this.reconcile();
+      const launches = pendingLaunches(this.database);
+      await Promise.all(
+        launches.map(async (launch) => {
+          if (loadNode(this.database, launch.nodeId) === undefined) {
+            forgetLaunch(this.database, launch.nodeId);
+            return;
+          }
+          await this.maybeLaunch(launch.nodeId);
+        }),
+      );
+    } finally {
+      // 一遍出错也要续上下一拍，否则还在等的边与没起的下游再也没人推进。
+      this.rearmIfPending();
+    }
+  }
+
+  private rearmIfPending(): void {
+    if (this.stopped) return;
+    try {
+      if (this.hasPendingWork()) this.armSweep();
+    } catch {
+      this.armSweep();
+    }
   }
 
   /**

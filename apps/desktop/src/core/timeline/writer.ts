@@ -187,9 +187,14 @@ export class TimelineWriter {
     return this.entries.has(timelineId);
   }
 
-  /** 内存里的状态（含还没刷写的部分）。 */
+  /**
+   * 内存里的状态（含还没刷写的部分）。空闲释放过的时间线在这里按需从库重载，
+   * 调用方（续写回合、算 `ord`、比对头部）看到的仍是同一条时间线。
+   */
   state(timelineId: string): TimelineState | undefined {
-    return this.entries.get(timelineId)?.state;
+    return (
+      this.entries.get(timelineId)?.state ?? this.reload(timelineId)?.state
+    );
   }
 
   /** 下一个回合的序号：内存里最大回合 +1，空的从 1 起。 */
@@ -396,6 +401,8 @@ export class TimelineWriter {
     const entry = this.entries.get(timelineId);
     if (entry === undefined) return;
     this.flushEntry(entry);
+    // 没刷进库（关库中、磁盘满）：留着条目与重试定时器，不能把窗口丢掉。
+    if (entry.pending.length > 0) return;
     if (entry.timer !== undefined) this.timers.clearTimeout(entry.timer);
     this.clearIdle(entry);
     this.entries.delete(timelineId);
@@ -411,18 +418,20 @@ export class TimelineWriter {
   }
 
   private require(timelineId: string): Entry {
-    let entry = this.entries.get(timelineId);
-    if (entry === undefined && !this.stopped) {
-      const evicted = this.evicted.get(timelineId);
-      if (evicted !== undefined) {
-        this.open(evicted);
-        entry = this.entries.get(timelineId);
-      }
-    }
+    const entry = this.entries.get(timelineId) ?? this.reload(timelineId);
     if (entry === undefined) {
       throw new Error(`timeline ${timelineId} is not open`);
     }
     return entry;
+  }
+
+  /** 空闲释放过的时间线按需重新打开（从库重载尾部）；没释放过答 `undefined`。 */
+  private reload(timelineId: string): Entry | undefined {
+    if (this.stopped) return undefined;
+    const evicted = this.evicted.get(timelineId);
+    if (evicted === undefined) return undefined;
+    this.open(evicted);
+    return this.entries.get(timelineId);
   }
 
   private clearIdle(entry: Entry): void {

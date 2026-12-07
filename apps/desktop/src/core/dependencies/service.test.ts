@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AgentFixture, agentFixture, callerFor } from "../agent/fixture";
 import { EventBus } from "../bus";
 import {
@@ -669,5 +669,41 @@ describe("判定（纯函数）", () => {
         { exists: true, status: status({ state: "error" }) },
       ),
     ).toEqual({ kind: "failed", reason: "upstreamFailed" });
+  });
+});
+
+describe("周期扫描", () => {
+  it("一遍扫描抛错之后下一拍照常再扫", async () => {
+    // 上游没做完：这条边一直在等，扫描就该一直续着。
+    report(upstream, "working");
+    await openAfter();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const timed = new DependencyService({
+      database: fixture.database,
+      collab: () => fixture.collab,
+      bus,
+      clock: () => clock,
+      sweepEveryMs: 50,
+    });
+    try {
+      const internals = timed as unknown as { reconcile: () => Set<string> };
+      const real = internals.reconcile.bind(timed);
+      let calls = 0;
+      vi.spyOn(internals, "reconcile").mockImplementation(() => {
+        calls += 1;
+        if (calls === 1) throw new Error("transient");
+        return real();
+      });
+      timed.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls).toBe(1);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(calls).toBe(2);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(calls).toBe(3);
+    } finally {
+      await timed.stop();
+      vi.useRealTimers();
+    }
   });
 });

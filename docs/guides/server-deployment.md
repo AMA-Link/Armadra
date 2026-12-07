@@ -297,6 +297,14 @@ systemctl restart armadra-server
 node apps/server/out/main.js upgrade --rollback --confirm && systemctl restart armadra-server
 ```
 
+`main.js` 与它旁边的 `chunks/`（Sentry、邮件、ACME 的懒加载分块）是一个单元，升级与回滚一起换：
+
+- 候选要连同同级的 `chunks/` 一起准备好，也就是把整个 `out/`（或桌面安装包的 `resources/server/`）放到 `/opt/armadra/next/`，不要只拷 `main.js`。`next/chunks/` 会整个替换现役 `main.js` 旁边的 `chunks/`。
+- 换下来的两样分别留在 `main.js.previous` 与 `chunks.previous/`，`--rollback` 一起放回；失败的那一套留在 `main.js.failed` 与 `chunks.failed/`。
+- 候选的 `main.js` 引用了 `chunks/` 而旁边没有这个目录：计划阶段就拒绝，磁盘不动（否则升级后 ACME 续期等会 module-not-found）。
+- 候选旁边没有 `chunks/`（单文件的老构建，依赖都内联）：升级后现役旁边也不留 `chunks/`，旧的改名为 `chunks.previous/`。原来就没有 `chunks/` 的老安装升级到新版：回滚后同样回到没有。
+- 换到一半失败，已挪位的 `main.js` 与 `chunks/` 按逆序放回原样。Windows 上目录里有文件被占用时改名会失败，同样走这条回滚；升级前先停服务更稳。
+
 ## 8. 安全基线
 
 - **只开 HTTPS**：页面带 `Strict-Transport-Security: max-age=31536000`；会话 Cookie 是 `__Host-` 前缀、`Secure`、`HttpOnly`、`SameSite=Strict`，

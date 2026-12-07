@@ -36,7 +36,8 @@ installDefaultTrustedTypesPolicy();
 if (isChallengePath(globalThis.location.pathname)) {
   void Promise.all([
     import("./challenge/ChallengePage"),
-    ensureLocale(usePreferencesStore.getState().locale),
+    // 文案分块取不到时照样渲染挑战页（翻译退回已加载的语言），不能停在白屏。
+    ensureLocale(usePreferencesStore.getState().locale).catch(() => undefined),
   ]).then(([{ ChallengePage }]) => {
     createRoot(document.getElementById("root")!).render(
       <StrictMode>

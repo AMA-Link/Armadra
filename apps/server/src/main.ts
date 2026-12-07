@@ -57,6 +57,7 @@ import {
   replace,
   rollback,
   rollbackAvailable,
+  candidateChunks,
   verifyCandidate,
   verifyChecksum,
 } from "./service/upgrade";
@@ -623,6 +624,7 @@ async function runUpgrade(
     return 2;
   }
   verifyCandidate(candidate);
+  const chunks = candidateChunks(candidate);
   const checksumFile = single(values, "--checksum-file");
   const digest =
     checksumFile === undefined
@@ -636,6 +638,7 @@ async function runUpgrade(
     candidate: resolve(candidate),
     target,
     candidateVersion: report.version,
+    chunks: chunks ?? null,
     sha256: digest,
     applied: false,
   };
@@ -643,6 +646,9 @@ async function runUpgrade(
     emit(io, json, plan, () =>
       [
         `计划：用 ${plan.candidate}（${report.version}）替换 ${target}`,
+        chunks === undefined
+          ? "候选旁边没有 chunks/：升级后目标旁边也不留 chunks/（老安装的会改名成 chunks.previous）"
+          : `分块目录 ${chunks} 一起替换 ${target} 旁边的 chunks/`,
         digest === undefined ? "没有给校验文件" : `sha256 已核对：${digest}`,
         "加 --confirm 才会真的动；在那之前磁盘上一个字节都没变。",
       ].join("\n"),
@@ -655,7 +661,7 @@ async function runUpgrade(
     json,
     { ...plan, applied: true, previous },
     () =>
-      `已替换 ${target}；换下来的那一份在 ${previous}，回滚用 upgrade --rollback --confirm`,
+      `已替换 ${target} 与旁边的 chunks/；换下来的那一份在 ${previous}（chunks.previous），回滚用 upgrade --rollback --confirm`,
   );
   return 0;
 }
