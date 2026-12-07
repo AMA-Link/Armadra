@@ -28,6 +28,7 @@ import {
 import { errors } from "./errors.js";
 import { jsonValueSchema } from "./json.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `gitRepository.*`（契约 §40.2）：仓库级的读与操作队列——工作空间下发现的
@@ -58,37 +59,49 @@ import { meta, oc } from "./meta.js";
  * 读 / 写 / 执行授权是域里的判断（`git_execution_required`）。
  */
 
-const workspaceRef = z.object({ workspaceId: z.string().min(1) });
+const workspaceRef = lazySchema(() =>
+  z.object({ workspaceId: z.string().min(1) }),
+);
 
 /** 一个检出：工作空间内的相对目录，缺省是根（`.`）。 */
-const checkout = workspaceRef.extend({ path: z.string().optional() });
+const checkout = lazySchema(() =>
+  workspaceRef.extend({ path: z.string().optional() }),
+);
 
 /** 一个非负整数：procedure 里是数字，旧路径的查询串里是数字串。 */
-const count = z.union([z.number(), z.string()]);
+const count = lazySchema(() => z.union([z.number(), z.string()]));
 
 /** 一个开关：procedure 里是布尔，旧路径的查询串里是 `"true"`。 */
-const flag = z.union([z.boolean(), z.string()]);
+const flag = lazySchema(() => z.union([z.boolean(), z.string()]));
 
 /** 一组路径：procedure 里是数组；旧路径的查询串里是逗号拼成的一个字符串。 */
-const pathList = z.union([z.array(z.string()), z.string()]);
+const pathList = lazySchema(() => z.union([z.array(z.string()), z.string()]));
 
 /** 分页读：从哪个引用读、一页几条、上一页给的游标。 */
-const page = checkout.extend({
-  reference: z.string().optional(),
-  limit: count.optional(),
-  cursor: z.string().nullish(),
-});
+const page = lazySchema(() =>
+  checkout.extend({
+    reference: z.string().optional(),
+    limit: count.optional(),
+    cursor: z.string().nullish(),
+  }),
+);
 
 /** 一个操作：`kind` 说是哪一种，其余字段随种类而定，由域校验。 */
-const action = z.object({ kind: z.string() }).catchall(jsonValueSchema);
+const action = lazySchema(() =>
+  z.object({ kind: z.string() }).catchall(jsonValueSchema),
+);
 
 /** 页面看到的仓库状态（CAS）：HEAD 与分支变了就拒绝。 */
-const expected = z.object({
-  headOid: z.string().nullish(),
-  branch: z.string().nullish(),
-});
+const expected = lazySchema(() =>
+  z.object({
+    headOid: z.string().nullish(),
+    branch: z.string().nullish(),
+  }),
+);
 
-const operationRef = workspaceRef.extend({ operationId: z.string().min(1) });
+const operationRef = lazySchema(() =>
+  workspaceRef.extend({ operationId: z.string().min(1) }),
+);
 
 const WORKSPACE = "/api/workspaces/{workspaceId}/git";
 const REPOSITORY = `${WORKSPACE}/repository`;
@@ -131,10 +144,12 @@ export const gitRepository = {
    */
   repositories: oc
     .input(
-      workspaceRef.extend({
-        refresh: flag.optional(),
-        maxDepth: count.optional(),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          refresh: flag.optional(),
+          maxDepth: count.optional(),
+        }),
+      ),
     )
     .output(gitRepositoryListSchema)
     .errors(read)
@@ -152,30 +167,32 @@ export const gitRepository = {
    */
   log: oc
     .input(
-      workspaceRef.extend({
-        repositories: z.array(z.string()).nullish(),
-        refs: z
-          .object({
-            kind: z.string().optional(),
-            names: z.array(z.string()).optional(),
-          })
-          .nullish(),
-        authors: z.array(z.string()).optional(),
-        since: z.string().nullish(),
-        until: z.string().nullish(),
-        paths: z.array(z.string()).optional(),
-        text: z
-          .object({
-            query: z.string(),
-            regex: z.boolean().optional(),
-            matchCase: z.boolean().optional(),
-          })
-          .nullish(),
-        cursor: z.string().nullish(),
-        limit: z.number().optional(),
-        /** `date`（缺省）或 `topo`，自协议 1.52（#976）；不认识的值由域答 `bad_request`。 */
-        order: z.string().optional(),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          repositories: z.array(z.string()).nullish(),
+          refs: z
+            .object({
+              kind: z.string().optional(),
+              names: z.array(z.string()).optional(),
+            })
+            .nullish(),
+          authors: z.array(z.string()).optional(),
+          since: z.string().nullish(),
+          until: z.string().nullish(),
+          paths: z.array(z.string()).optional(),
+          text: z
+            .object({
+              query: z.string(),
+              regex: z.boolean().optional(),
+              matchCase: z.boolean().optional(),
+            })
+            .nullish(),
+          cursor: z.string().nullish(),
+          limit: z.number().optional(),
+          /** `date`（缺省）或 `topo`，自协议 1.52（#976）；不认识的值由域答 `bad_request`。 */
+          order: z.string().optional(),
+        }),
+      ),
     )
     .output(gitLogPageSchema)
     .errors(paged)
@@ -204,9 +221,11 @@ export const gitRepository = {
    */
   avatars: oc
     .input(
-      workspaceRef.extend({
-        ids: z.array(z.number().int().positive()).max(50),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          ids: z.array(z.number().int().positive()).max(50),
+        }),
+      ),
     )
     .output(gitAvatarsSchema)
     .errors(read)
@@ -288,7 +307,7 @@ export const gitRepository = {
     ),
   /** 一个储藏改了哪些文件。 */
   stashDetail: oc
-    .input(checkout.extend({ oid: z.string() }))
+    .input(lazySchema(() => checkout.extend({ oid: z.string() })))
     .output(gitStashDetailSchema)
     .errors(read)
     .meta(
@@ -300,7 +319,7 @@ export const gitRepository = {
     ),
   /** 一个引用（缺省 `HEAD`）的历史，按游标分页；`paths` 只看动过这些路径的提交。 */
   history: oc
-    .input(page.extend({ paths: pathList.optional() }))
+    .input(lazySchema(() => page.extend({ paths: pathList.optional() })))
     .output(gitHistoryPageSchema)
     .errors(paged)
     .meta(
@@ -324,7 +343,11 @@ export const gitRepository = {
     ),
   /** 一个提交改了哪些文件；`base` 缺省对第一父提交比较。 */
   commitDetail: oc
-    .input(checkout.extend({ oid: z.string(), base: z.string().optional() }))
+    .input(
+      lazySchema(() =>
+        checkout.extend({ oid: z.string(), base: z.string().optional() }),
+      ),
+    )
     .output(gitCommitDetailSchema)
     .errors(read)
     .meta(
@@ -337,11 +360,13 @@ export const gitRepository = {
   /** 一个提交里一个文件的差异；`base` 同上。 */
   commitFile: oc
     .input(
-      checkout.extend({
-        oid: z.string(),
-        base: z.string().optional(),
-        file: z.string(),
-      }),
+      lazySchema(() =>
+        checkout.extend({
+          oid: z.string(),
+          base: z.string().optional(),
+          file: z.string(),
+        }),
+      ),
     )
     .output(gitCommitFileDiffSchema)
     .errors(read)
@@ -354,7 +379,11 @@ export const gitRepository = {
     ),
   /** cherry-pick 一个提交前的预览；合并提交要给 `mainline`。 */
   cherryPickPreview: oc
-    .input(checkout.extend({ oid: z.string(), mainline: count.optional() }))
+    .input(
+      lazySchema(() =>
+        checkout.extend({ oid: z.string(), mainline: count.optional() }),
+      ),
+    )
     .output(gitCherryPickPreviewSchema)
     .errors(read)
     .meta(
@@ -366,7 +395,7 @@ export const gitRepository = {
     ),
   /** 交互式 rebase 到 `onto` 会重放的提交，按顺序。 */
   rebaseTodo: oc
-    .input(checkout.extend({ onto: z.string() }))
+    .input(lazySchema(() => checkout.extend({ onto: z.string() })))
     .output(gitRebaseTodoPreviewSchema)
     .errors(read)
     .meta(
@@ -382,10 +411,12 @@ export const gitRepository = {
    */
   statusBatch: oc
     .input(
-      workspaceRef.extend({
-        paths: z.array(z.string()),
-        pathspecs: z.array(z.string()).optional(),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          paths: z.array(z.string()),
+          pathspecs: z.array(z.string()).optional(),
+        }),
+      ),
     )
     .output(gitStatusBatchSchema)
     .errors(read)
@@ -402,11 +433,13 @@ export const gitRepository = {
    */
   worktreeBinding: oc
     .input(
-      workspaceRef.extend({
-        worktreePath: z.string(),
-        branch: z.string().nullish(),
-        repositoryId: z.string().nullish(),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          worktreePath: z.string(),
+          branch: z.string().nullish(),
+          repositoryId: z.string().nullish(),
+        }),
+      ),
     )
     .output(gitWorktreeBindingVerdictSchema)
     .errors(read)
@@ -439,7 +472,7 @@ export const gitRepository = {
   operations: {
     list: oc
       .input(checkout)
-      .output(z.array(gitRepositoryOperationSchema))
+      .output(lazySchema(() => z.array(gitRepositoryOperationSchema)))
       .errors(read)
       .meta(
         meta({
@@ -453,7 +486,7 @@ export const gitRepository = {
      * 继续 / 中止 / 跳过整合时 `action.sessionId` 必须是这个工作空间的会话。
      */
     start: oc
-      .input(checkout.extend({ action, expected }))
+      .input(lazySchema(() => checkout.extend({ action, expected })))
       .output(gitRepositoryOperationSchema)
       .errors(write)
       .meta(

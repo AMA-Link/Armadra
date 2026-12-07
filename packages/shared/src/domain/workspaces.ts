@@ -1,12 +1,15 @@
 import { z } from "zod";
 
 import { timestampSchema } from "./internal.js";
+import { lazySchema } from "../lazy-schema.js";
 
-export const workspacePermissionsSchema = z.object({
-  read: z.boolean().default(true),
-  write: z.boolean().default(true),
-  execute: z.boolean().default(true),
-});
+export const workspacePermissionsSchema = lazySchema(() =>
+  z.object({
+    read: z.boolean().default(true),
+    write: z.boolean().default(true),
+    execute: z.boolean().default(true),
+  }),
+);
 
 export const DEFAULT_WORKSPACE_PERMISSIONS = {
   read: true,
@@ -25,40 +28,48 @@ export const WORKSPACE_COLORS = [
   "#DC4C4A",
 ] as const;
 
-export const workspaceSchema = z.object({
-  id: z.string().uuid(),
-  name: z.string().min(1).max(120),
-  rootPath: z.string().min(1),
-  color: z.string().min(1).max(32).default(WORKSPACE_COLORS[0]),
-  permissions: workspacePermissionsSchema.default(
-    DEFAULT_WORKSPACE_PERMISSIONS,
-  ),
-  /**
-   * Where this workspace's files, search and Git run (H02). Empty — and the
-   * runtime omits the field entirely for a local workspace — means the machine
-   * the Runtime is on. Anything else is an SSH execution host id, and then
-   * `rootPath` is a path on *that* host.
-   */
-  executionHostId: z.string().max(64).default(""),
-  lastOpenedAt: timestampSchema,
-  createdAt: timestampSchema,
-  updatedAt: timestampSchema,
-});
+export const workspaceSchema = lazySchema(() =>
+  z.object({
+    id: z.string().uuid(),
+    name: z.string().min(1).max(120),
+    rootPath: z.string().min(1),
+    color: z.string().min(1).max(32).default(WORKSPACE_COLORS[0]),
+    permissions: workspacePermissionsSchema.default(
+      DEFAULT_WORKSPACE_PERMISSIONS,
+    ),
+    /**
+     * Where this workspace's files, search and Git run (H02). Empty — and the
+     * runtime omits the field entirely for a local workspace — means the machine
+     * the Runtime is on. Anything else is an SSH execution host id, and then
+     * `rootPath` is a path on *that* host.
+     */
+    executionHostId: z.string().max(64).default(""),
+    lastOpenedAt: timestampSchema,
+    createdAt: timestampSchema,
+    updatedAt: timestampSchema,
+  }),
+);
 
-export const boardSummarySchema = z.object({
-  id: z.string().uuid(),
-  name: z.string().min(1).max(120),
-  nodeCount: z.number().int().nonnegative(),
-});
+export const boardSummarySchema = lazySchema(() =>
+  z.object({
+    id: z.string().uuid(),
+    name: z.string().min(1).max(120),
+    nodeCount: z.number().int().nonnegative(),
+  }),
+);
 
-export const workspaceSummarySchema = workspaceSchema.extend({
-  boards: z.array(boardSummarySchema).default([]),
-});
+export const workspaceSummarySchema = lazySchema(() =>
+  workspaceSchema.extend({
+    boards: z.array(boardSummarySchema).default([]),
+  }),
+);
 
 /** 归档里的一行（契约 §89）。 */
-export const archivedWorkspaceSchema = workspaceSchema.extend({
-  archivedAt: timestampSchema,
-});
+export const archivedWorkspaceSchema = lazySchema(() =>
+  workspaceSchema.extend({
+    archivedAt: timestampSchema,
+  }),
+);
 
 export type ArchivedWorkspace = z.infer<typeof archivedWorkspaceSchema>;
 export type BoardSummary = z.infer<typeof boardSummarySchema>;

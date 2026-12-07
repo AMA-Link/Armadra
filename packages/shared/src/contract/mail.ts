@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { errors } from "./errors.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `mail.*`（契约 §43.5；邮件通道的形状见 §28）：服务器壳配了 SMTP 之后，把刚签出
@@ -26,7 +27,7 @@ const sendFields = {
   to: z.string(),
   locale: z.string().optional(),
 };
-const sent = z.object({ sent: z.boolean() });
+const sent = lazySchema(() => z.object({ sent: z.boolean() }));
 const sendErrors = errors.pick(
   "bad_request",
   "unauthenticated",
@@ -41,8 +42,12 @@ const sendErrors = errors.pick(
 export const mail = {
   /** 配没配 SMTP，以及发件人。 */
   status: oc
-    .input(z.object({}).optional())
-    .output(z.object({ configured: z.boolean(), from: z.string().nullable() }))
+    .input(lazySchema(() => z.object({}).optional()))
+    .output(
+      lazySchema(() =>
+        z.object({ configured: z.boolean(), from: z.string().nullable() }),
+      ),
+    )
     .errors(errors.pick("unauthenticated"))
     .meta(
       meta({
@@ -53,7 +58,9 @@ export const mail = {
     ),
   /** 把邀请链接发出去：令牌是签出那一刻交给调用方的那一枚。 */
   sendInvitation: oc
-    .input(z.object({ invitationId: z.string(), ...sendFields }))
+    .input(
+      lazySchema(() => z.object({ invitationId: z.string(), ...sendFields })),
+    )
     .output(sent)
     .errors(sendErrors)
     .meta(
@@ -65,7 +72,9 @@ export const mail = {
     ),
   /** 把口令重置链接发出去；这台服务器没有重置链接时答 `404`。 */
   sendPasswordReset: oc
-    .input(z.object({ principalId: z.string(), ...sendFields }))
+    .input(
+      lazySchema(() => z.object({ principalId: z.string(), ...sendFields })),
+    )
     .output(sent)
     .errors(sendErrors)
     .meta(

@@ -4,6 +4,7 @@ import { devicePlatformSchema } from "../api/identity-security.js";
 import { cloud } from "./cloud.js";
 import { errors } from "./errors.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `identity.*`：会话与设备（契约 §42.1），加上云登录与登记 `identity.cloud.*`
@@ -36,47 +37,55 @@ const section = (
     legacy: { method, path },
   });
 
-const grantSchema = z.object({
-  permission: z.string(),
-  workspaceId: z.string(),
-  executionHostId: z.string(),
-  /** 契约 §79（1.46 起）：只限这一条终端 / ACP 会话的授权（会话分享）。 */
-  resourceId: z.string().optional(),
-});
+const grantSchema = lazySchema(() =>
+  z.object({
+    permission: z.string(),
+    workspaceId: z.string(),
+    executionHostId: z.string(),
+    /** 契约 §79（1.46 起）：只限这一条终端 / ACP 会话的授权（会话分享）。 */
+    resourceId: z.string().optional(),
+  }),
+);
 
 /** `GET /api/identity/session` 的形状：密钥不在里面。 */
-export const identitySessionWireSchema = z.object({
-  hostId: z.string(),
-  device: z.object({
-    deviceId: z.string(),
-    principalId: z.string(),
-    displayName: z.string(),
-    role: z.string(),
-    createdAtUnixMs: z.number(),
-    revision: z.number(),
+export const identitySessionWireSchema = lazySchema(() =>
+  z.object({
+    hostId: z.string(),
+    device: z.object({
+      deviceId: z.string(),
+      principalId: z.string(),
+      displayName: z.string(),
+      role: z.string(),
+      createdAtUnixMs: z.number(),
+      revision: z.number(),
+    }),
+    scopes: z.array(grantSchema),
+    expiresAtUnixMs: z.number(),
   }),
-  scopes: z.array(grantSchema),
-  expiresAtUnixMs: z.number(),
-});
+);
 export type IdentitySessionWire = z.infer<typeof identitySessionWireSchema>;
 
-export const identityDeviceWireSchema = z.object({
-  deviceId: z.string(),
-  principalId: z.string(),
-  name: z.string(),
-  role: z.string(),
-  epoch: z.number(),
-  createdAtMs: z.number(),
-  revokedAtMs: z.number(),
-  platform: devicePlatformSchema.optional(),
-  lastSeenAtMs: z.number().optional(),
-});
+export const identityDeviceWireSchema = lazySchema(() =>
+  z.object({
+    deviceId: z.string(),
+    principalId: z.string(),
+    name: z.string(),
+    role: z.string(),
+    epoch: z.number(),
+    createdAtMs: z.number(),
+    revokedAtMs: z.number(),
+    platform: devicePlatformSchema.optional(),
+    lastSeenAtMs: z.number().optional(),
+  }),
+);
 
-export const identityDevicePageWireSchema = z.object({
-  devices: z.array(identityDeviceWireSchema),
-  nextId: z.string(),
-  hasMore: z.boolean(),
-});
+export const identityDevicePageWireSchema = lazySchema(() =>
+  z.object({
+    devices: z.array(identityDeviceWireSchema),
+    nextId: z.string(),
+    hasMore: z.boolean(),
+  }),
+);
 export type IdentityDevicePageWire = z.infer<
   typeof identityDevicePageWireSchema
 >;
@@ -85,7 +94,7 @@ export const identity = {
   cloud,
   /** 这条会话：登录快照 ∪ 现编的共享授权（成员）。 */
   session: oc
-    .input(z.object({}).optional())
+    .input(lazySchema(() => z.object({}).optional()))
     .output(identitySessionWireSchema)
     .errors(denied)
     .meta(section("identity:read", "GET", "/api/identity/session")),
@@ -93,20 +102,30 @@ export const identity = {
     /** 本人配过的设备，按 id 分页（`limit` 1–200，缺省 50）。 */
     list: oc
       .input(
-        z
-          .object({
-            afterId: z.string().optional(),
-            limit: z.number().optional(),
-          })
-          .optional(),
+        lazySchema(() =>
+          z
+            .object({
+              afterId: z.string().optional(),
+              limit: z.number().optional(),
+            })
+            .optional(),
+        ),
       )
       .output(identityDevicePageWireSchema)
       .errors({ ...denied, ...errors.pick("bad_request") })
       .meta(section("identity:read", "GET", "/api/identity/devices")),
     /** 撤销本人的一台设备；`expectedRevision` 是读到时的 epoch。 */
     revoke: oc
-      .input(z.object({ deviceId: z.string(), expectedRevision: z.number() }))
-      .output(z.object({ deviceId: z.string(), revoked: z.literal(true) }))
+      .input(
+        lazySchema(() =>
+          z.object({ deviceId: z.string(), expectedRevision: z.number() }),
+        ),
+      )
+      .output(
+        lazySchema(() =>
+          z.object({ deviceId: z.string(), revoked: z.literal(true) }),
+        ),
+      )
       .errors({
         ...denied,
         ...errors.pick("bad_request", "not_found", "conflict"),

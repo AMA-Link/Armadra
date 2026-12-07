@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * Node credentials — `credentialRef` (contract §20,
@@ -14,15 +15,17 @@ import { z } from "zod";
  * One credential entry as the API answers it. The value lives in the secret
  * store and never travels: `isSet` is all a response says about it.
  */
-export const credentialEntrySchema = z.looseObject({
-  ref: z.string().min(1).max(200),
-  providerId: z.string().min(1).max(120),
-  kind: z.string().min(1).max(60),
-  label: z.string().max(200),
-  isSet: z.boolean(),
-  /** Last time a node terminal took the value (ms); absent when never. */
-  lastUsedAt: z.number().int().optional(),
-});
+export const credentialEntrySchema = lazySchema(() =>
+  z.looseObject({
+    ref: z.string().min(1).max(200),
+    providerId: z.string().min(1).max(120),
+    kind: z.string().min(1).max(60),
+    label: z.string().max(200),
+    isSet: z.boolean(),
+    /** Last time a node terminal took the value (ms); absent when never. */
+    lastUsedAt: z.number().int().optional(),
+  }),
+);
 
 export type CredentialEntry = z.infer<typeof credentialEntrySchema>;
 
@@ -32,11 +35,13 @@ export type CredentialEntry = z.infer<typeof credentialEntrySchema>;
  * settings page can show them greyed out until the real-account checks
  * (CLI 协作 §7.4 T4–T7) open them.
  */
-export const credentialKindSchema = z.looseObject({
-  providerId: z.string(),
-  kind: z.string(),
-  enabled: z.boolean(),
-});
+export const credentialKindSchema = lazySchema(() =>
+  z.looseObject({
+    providerId: z.string(),
+    kind: z.string(),
+    enabled: z.boolean(),
+  }),
+);
 
 export type CredentialKind = z.infer<typeof credentialKindSchema>;
 
@@ -45,33 +50,39 @@ export type CredentialKind = z.infer<typeof credentialKindSchema>;
  * credentials at all (`reason` says why: the secret backend reports `file`,
  * or the platform has no credential-capable launcher yet).
  */
-export const credentialListSchema = z.looseObject({
-  backend: z.string(),
-  available: z.boolean(),
-  reason: z.string().optional(),
-  kinds: z.array(credentialKindSchema),
-  entries: z.array(credentialEntrySchema),
-});
+export const credentialListSchema = lazySchema(() =>
+  z.looseObject({
+    backend: z.string(),
+    available: z.boolean(),
+    reason: z.string().optional(),
+    kinds: z.array(credentialKindSchema),
+    entries: z.array(credentialEntrySchema),
+  }),
+);
 
 export type CredentialList = z.infer<typeof credentialListSchema>;
 
 /** `POST /api/credentials`. The `ref` is minted by the core. */
-export const createCredentialRequestSchema = z.object({
-  providerId: z.string().min(1).max(120),
-  kind: z.string().min(1).max(60),
-  label: z.string().min(1).max(200),
-  value: z.string().min(1).max(8_192),
-});
+export const createCredentialRequestSchema = lazySchema(() =>
+  z.object({
+    providerId: z.string().min(1).max(120),
+    kind: z.string().min(1).max(60),
+    label: z.string().min(1).max(200),
+    value: z.string().min(1).max(8_192),
+  }),
+);
 
 export type CreateCredentialRequest = z.infer<
   typeof createCredentialRequestSchema
 >;
 
 /** `PATCH /api/credentials/{ref}`: rename, or replace the value. */
-export const updateCredentialRequestSchema = z.object({
-  label: z.string().min(1).max(200).optional(),
-  value: z.string().min(1).max(8_192).optional(),
-});
+export const updateCredentialRequestSchema = lazySchema(() =>
+  z.object({
+    label: z.string().min(1).max(200).optional(),
+    value: z.string().min(1).max(8_192).optional(),
+  }),
+);
 
 export type UpdateCredentialRequest = z.infer<
   typeof updateCredentialRequestSchema

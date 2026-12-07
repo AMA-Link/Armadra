@@ -9,6 +9,7 @@ import {
 import { errors } from "./errors.js";
 import { jsonObjectSchema } from "./json.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `workflows.*`（契约 §43.2）：协调者沉淀的草案、模板与按参数起的运行，加关卡
@@ -34,58 +35,68 @@ const TEMPLATE = "/api/workflows/templates/{templateId}";
 const RUN = "/api/workflows/runs/{runId}";
 const base = { since: "1.12", contract: "§43.2" } as const;
 
-const draftRef = z.object({ draftId: z.string().min(1) });
-const templateRef = z.object({ templateId: z.string().min(1) });
-const runRef = z.object({ runId: z.string().min(1) });
+const draftRef = lazySchema(() => z.object({ draftId: z.string().min(1) }));
+const templateRef = lazySchema(() =>
+  z.object({ templateId: z.string().min(1) }),
+);
+const runRef = lazySchema(() => z.object({ runId: z.string().min(1) }));
 
 /** 草案行：正文放宽成 JSON 对象，页面再按 `workflowDraftRowSchema` 解析一遍。 */
-const draftRowWire = z.object({
-  id: z.string(),
-  workspaceId: z.string(),
-  boardId: z.string(),
-  proposerNodeId: z.string().nullable(),
-  status: z.enum(WORKFLOW_DRAFT_STATUSES),
-  templateId: z.string().nullable(),
-  draft: jsonObjectSchema,
-  /** 草案的提示（档位不生效的角色 id 等）；旧服务器不带。 */
-  hints: z.object({ tierIgnored: z.array(z.string()) }).optional(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
+const draftRowWire = lazySchema(() =>
+  z.object({
+    id: z.string(),
+    workspaceId: z.string(),
+    boardId: z.string(),
+    proposerNodeId: z.string().nullable(),
+    status: z.enum(WORKFLOW_DRAFT_STATUSES),
+    templateId: z.string().nullable(),
+    draft: jsonObjectSchema,
+    /** 草案的提示（档位不生效的角色 id 等）；旧服务器不带。 */
+    hints: z.object({ tierIgnored: z.array(z.string()) }).optional(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  }),
+);
 
-const templateWire = z.object({
-  id: z.string(),
-  name: z.string(),
-  version: z.number().int(),
-  createdFromDraft: z.string().nullable(),
-  /** 来自哪份项目级工作流文件（`<工作空间 id>/<文件 id>`）；人建的为空，旧服务器不带。 */
-  fileRef: z.string().nullable().optional(),
-  template: jsonObjectSchema,
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
+const templateWire = lazySchema(() =>
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    version: z.number().int(),
+    createdFromDraft: z.string().nullable(),
+    /** 来自哪份项目级工作流文件（`<工作空间 id>/<文件 id>`）；人建的为空，旧服务器不带。 */
+    fileRef: z.string().nullable().optional(),
+    template: jsonObjectSchema,
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  }),
+);
 
 /** 项目级 `.ama/workflows` 里的一份文件（契约 §121）。 */
-const workflowFileEntry = z.object({
-  id: z.string(),
-  path: z.string(),
-  title: z.string().nullable(),
-  valid: z.boolean(),
-  error: z.string().nullable(),
-  templateId: z.string().nullable(),
-});
+const workflowFileEntry = lazySchema(() =>
+  z.object({
+    id: z.string(),
+    path: z.string(),
+    title: z.string().nullable(),
+    valid: z.boolean(),
+    error: z.string().nullable(),
+    templateId: z.string().nullable(),
+  }),
+);
 
 export const workflows = {
   /* --------------------------------- 草案 -------------------------------- */
   /** 一块画板上的草案；服务器壳上必须带 `boardId`，按它查出画布。 */
   drafts: oc
     .input(
-      z.object({
-        boardId: z.string().optional(),
-        status: z.string().optional(),
-      }),
+      lazySchema(() =>
+        z.object({
+          boardId: z.string().optional(),
+          status: z.string().optional(),
+        }),
+      ),
     )
-    .output(z.object({ drafts: z.array(draftRowWire) }))
+    .output(lazySchema(() => z.object({ drafts: z.array(draftRowWire) })))
     .errors(errors.pick("forbidden"))
     .meta(
       meta({
@@ -96,7 +107,7 @@ export const workflows = {
     ),
   draft: oc
     .input(draftRef)
-    .output(z.object({ draft: draftRowWire }))
+    .output(lazySchema(() => z.object({ draft: draftRowWire })))
     .errors(errors.pick("forbidden", "not_found"))
     .meta(
       meta({
@@ -108,12 +119,18 @@ export const workflows = {
   /** 人确认草案：可带改过的名字与正文，确认成模板。 */
   confirmDraft: oc
     .input(
-      draftRef.extend({
-        name: z.string().optional(),
-        draft: jsonObjectSchema.optional(),
-      }),
+      lazySchema(() =>
+        draftRef.extend({
+          name: z.string().optional(),
+          draft: jsonObjectSchema.optional(),
+        }),
+      ),
     )
-    .output(z.object({ draft: draftRowWire, template: templateWire }))
+    .output(
+      lazySchema(() =>
+        z.object({ draft: draftRowWire, template: templateWire }),
+      ),
+    )
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
       meta({
@@ -124,7 +141,7 @@ export const workflows = {
     ),
   discardDraft: oc
     .input(draftRef)
-    .output(z.object({ draft: draftRowWire }))
+    .output(lazySchema(() => z.object({ draft: draftRowWire })))
     .errors(errors.pick("forbidden", "not_found", "conflict"))
     .meta(
       meta({
@@ -136,8 +153,8 @@ export const workflows = {
 
   /* --------------------------------- 模板 -------------------------------- */
   templates: oc
-    .input(z.object({}).optional())
-    .output(z.object({ templates: z.array(templateWire) }))
+    .input(lazySchema(() => z.object({}).optional()))
+    .output(lazySchema(() => z.object({ templates: z.array(templateWire) })))
     .errors(errors.pick("forbidden"))
     .meta(
       meta({
@@ -149,12 +166,14 @@ export const workflows = {
   /** 新建模板；旧路径答 201，procedure 恒为 200，体相同。 */
   createTemplate: oc
     .input(
-      z.object({
-        name: z.string().optional(),
-        template: jsonObjectSchema.optional(),
-      }),
+      lazySchema(() =>
+        z.object({
+          name: z.string().optional(),
+          template: jsonObjectSchema.optional(),
+        }),
+      ),
     )
-    .output(z.object({ template: templateWire }))
+    .output(lazySchema(() => z.object({ template: templateWire })))
     .errors(errors.pick("bad_request", "forbidden"))
     .meta(
       meta({
@@ -169,7 +188,7 @@ export const workflows = {
     ),
   template: oc
     .input(templateRef)
-    .output(z.object({ template: templateWire }))
+    .output(lazySchema(() => z.object({ template: templateWire })))
     .errors(errors.pick("forbidden", "not_found"))
     .meta(
       meta({
@@ -181,18 +200,22 @@ export const workflows = {
   /** 改模板（版本只增）；答里多一列冻结在旧版本上的计划（§15.6）。 */
   updateTemplate: oc
     .input(
-      templateRef.extend({
-        name: z.string().optional(),
-        template: jsonObjectSchema.optional(),
-        /** 模板修订号：等于库里的才改，不等 409 `template_version_stale`。 */
-        baseVersion: z.number().int().min(1),
-      }),
+      lazySchema(() =>
+        templateRef.extend({
+          name: z.string().optional(),
+          template: jsonObjectSchema.optional(),
+          /** 模板修订号：等于库里的才改，不等 409 `template_version_stale`。 */
+          baseVersion: z.number().int().min(1),
+        }),
+      ),
     )
     .output(
-      z.object({
-        template: templateWire,
-        frozenSchedules: z.array(workflowFrozenScheduleSchema),
-      }),
+      lazySchema(() =>
+        z.object({
+          template: templateWire,
+          frozenSchedules: z.array(workflowFrozenScheduleSchema),
+        }),
+      ),
     )
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
@@ -208,10 +231,12 @@ export const workflows = {
    */
   upgradeSchedules: oc
     .input(
-      templateRef.extend({
-        workspaceId: z.string().optional(),
-        scheduleIds: z.array(z.string()).optional(),
-      }),
+      lazySchema(() =>
+        templateRef.extend({
+          workspaceId: z.string().optional(),
+          scheduleIds: z.array(z.string()).optional(),
+        }),
+      ),
     )
     .output(workflowUpgradeResultSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
@@ -225,7 +250,7 @@ export const workflows = {
   /** 删模板；答 204。 */
   deleteTemplate: oc
     .input(templateRef)
-    .output(z.void())
+    .output(lazySchema(() => z.void()))
     .errors(errors.pick("forbidden", "not_found"))
     .meta(
       meta({
@@ -238,8 +263,8 @@ export const workflows = {
   /* ----------------------- 项目级工作流文件（§121） ----------------------- */
   /** 工作空间 `.ama/workflows` 里的文件；目录不存在答空数组。 */
   files: oc
-    .input(z.object({ workspaceId: z.string().min(1) }))
-    .output(z.object({ files: z.array(workflowFileEntry) }))
+    .input(lazySchema(() => z.object({ workspaceId: z.string().min(1) })))
+    .output(lazySchema(() => z.object({ files: z.array(workflowFileEntry) })))
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
     .meta(
       meta({
@@ -251,14 +276,20 @@ export const workflows = {
     ),
   /** 导入一份文件成模板；旧路径新建答 201、其余 200，procedure 恒为 200，`change` 说明结果。 */
   importFile: oc
-    .input(z.object({ workspaceId: z.string().min(1), id: z.string().min(1) }))
+    .input(
+      lazySchema(() =>
+        z.object({ workspaceId: z.string().min(1), id: z.string().min(1) }),
+      ),
+    )
     .output(
-      z.object({
-        template: templateWire,
-        change: z.enum(["created", "updated", "unchanged"]),
-        /** `updated` 时与 `updateTemplate` 同形：冻结在旧版本上的计划；其余为空。 */
-        frozenSchedules: z.array(workflowFrozenScheduleSchema),
-      }),
+      lazySchema(() =>
+        z.object({
+          template: templateWire,
+          change: z.enum(["created", "updated", "unchanged"]),
+          /** `updated` 时与 `updateTemplate` 同形：冻结在旧版本上的计划；其余为空。 */
+          frozenSchedules: z.array(workflowFrozenScheduleSchema),
+        }),
+      ),
     )
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
     .meta(
@@ -272,13 +303,15 @@ export const workflows = {
   /** 把模板导出成文件；已存在且没 `overwrite` 答 409 `workflow_file_exists`。 */
   exportTemplate: oc
     .input(
-      templateRef.extend({
-        workspaceId: z.string().min(1),
-        id: z.string().optional(),
-        overwrite: z.boolean().optional(),
-      }),
+      lazySchema(() =>
+        templateRef.extend({
+          workspaceId: z.string().min(1),
+          id: z.string().optional(),
+          overwrite: z.boolean().optional(),
+        }),
+      ),
     )
-    .output(z.object({ path: z.string(), id: z.string() }))
+    .output(lazySchema(() => z.object({ path: z.string(), id: z.string() })))
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
       meta({
@@ -293,13 +326,15 @@ export const workflows = {
   /** 运行记录；`limit` 缺省 50，旧路径上是字符串，两种拼法都收。 */
   runs: oc
     .input(
-      z.object({
-        templateId: z.string().optional(),
-        boardId: z.string().optional(),
-        limit: z.union([z.number(), z.string()]).optional(),
-      }),
+      lazySchema(() =>
+        z.object({
+          templateId: z.string().optional(),
+          boardId: z.string().optional(),
+          limit: z.union([z.number(), z.string()]).optional(),
+        }),
+      ),
     )
-    .output(z.object({ runs: z.array(workflowRunSchema) }))
+    .output(lazySchema(() => z.object({ runs: z.array(workflowRunSchema) })))
     .errors(errors.pick("forbidden"))
     .meta(
       meta({
@@ -311,13 +346,15 @@ export const workflows = {
   /** 起一次运行：开节点与 Agent，要 operator；旧路径答 201，procedure 恒为 200。 */
   startRun: oc
     .input(
-      z.object({
-        templateId: z.string().optional(),
-        params: jsonObjectSchema.optional(),
-        boardId: z.string().optional(),
-      }),
+      lazySchema(() =>
+        z.object({
+          templateId: z.string().optional(),
+          params: jsonObjectSchema.optional(),
+          boardId: z.string().optional(),
+        }),
+      ),
     )
-    .output(z.object({ run: workflowRunSchema }))
+    .output(lazySchema(() => z.object({ run: workflowRunSchema })))
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
       meta({
@@ -332,7 +369,7 @@ export const workflows = {
     ),
   run: oc
     .input(runRef)
-    .output(z.object({ run: workflowRunSchema }))
+    .output(lazySchema(() => z.object({ run: workflowRunSchema })))
     .errors(errors.pick("forbidden", "not_found"))
     .meta(
       meta({
@@ -343,7 +380,7 @@ export const workflows = {
     ),
   cancelRun: oc
     .input(runRef)
-    .output(z.object({ run: workflowRunSchema }))
+    .output(lazySchema(() => z.object({ run: workflowRunSchema })))
     .errors(errors.pick("forbidden", "not_found", "conflict"))
     .meta(
       meta({
@@ -355,13 +392,15 @@ export const workflows = {
   /** 答一道关卡：放行或拦下（`decision` 是 `approve` / `reject`）；不是替 Agent 代答。 */
   answerGate: oc
     .input(
-      runRef.extend({
-        stepId: z.string().min(1),
-        decision: z.string().optional(),
-        note: z.string().optional(),
-      }),
+      lazySchema(() =>
+        runRef.extend({
+          stepId: z.string().min(1),
+          decision: z.string().optional(),
+          note: z.string().optional(),
+        }),
+      ),
     )
-    .output(z.object({ run: workflowRunSchema }))
+    .output(lazySchema(() => z.object({ run: workflowRunSchema })))
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
       meta({

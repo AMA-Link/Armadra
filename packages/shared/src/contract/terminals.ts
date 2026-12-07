@@ -11,6 +11,7 @@ import {
 } from "../api/terminals.js";
 import { errors } from "./errors.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `terminals.*`（契约 §38）：终端会话的 HTTP 面——开、读、抓屏、粘贴、滚动、
@@ -34,27 +35,31 @@ import { meta, oc } from "./meta.js";
  * 向别人开的会话里写还要 `terminal:drive`，那一条在终端输入路径上判，不在路由上。
  */
 
-const sessionRef = z.object({ sessionId: z.string().min(1) });
+const sessionRef = lazySchema(() => z.object({ sessionId: z.string().min(1) }));
 
 /**
  * 页面拿到的会话行：页面 schema 加上 core 一直在答的两个字段，并把 id 与时刻放宽
  * 成字符串——契约出参不能比旧路径更挑剔（探针与测试种的工作空间 id 不是 UUID），
  * 格式由页面自己的 schema 再校一遍。
  */
-export const terminalSessionWireSchema = terminalSessionSchema.extend({
-  id: z.string(),
-  workspaceId: z.string(),
-  createdAt: z.string(),
-  endedAt: z.string().nullable(),
-  lastOutputAt: z.string().nullable().optional(),
-  kind: z.string().optional(),
-  ownerNodeId: z.string().nullable().optional(),
-});
+export const terminalSessionWireSchema = lazySchema(() =>
+  terminalSessionSchema.extend({
+    id: z.string(),
+    workspaceId: z.string(),
+    createdAt: z.string(),
+    endedAt: z.string().nullable(),
+    lastOutputAt: z.string().nullable().optional(),
+    kind: z.string().optional(),
+    ownerNodeId: z.string().nullable().optional(),
+  }),
+);
 
 /** 后端信息：页面 schema 加上 `platform`（设置页与路径分隔符判断读它）。 */
-export const terminalBackendWireSchema = terminalBackendInfoSchema.extend({
-  platform: z.enum(["unix", "windows"]),
-});
+export const terminalBackendWireSchema = lazySchema(() =>
+  terminalBackendInfoSchema.extend({
+    platform: z.enum(["unix", "windows"]),
+  }),
+);
 
 const TERMINAL = "/api/terminals/{sessionId}";
 const base = { since: "1.6", contract: "§38.1" } as const;
@@ -66,27 +71,29 @@ export const terminals = {
    */
   create: oc
     .input(
-      z.object({
-        workspaceId: z.string(),
-        cwd: z.string(),
-        shell: z.string().optional(),
-        command: z.string().optional(),
-        args: z.array(z.string()).optional(),
-        nodeId: z.string().optional(),
-        agent: z
-          .object({
-            id: z.string(),
-            accountId: z.string().optional(),
-            permissionMode: z.string().optional(),
-            model: z.string().optional(),
-            sessionId: z.string().optional(),
-            credentialRef: z.string().optional(),
-          })
-          .optional(),
-        ssh: z.object({ hostId: z.string() }).optional(),
-        /** core 自己敲启动行（节点体是会话时间线，§84）。 */
-        launch: z.boolean().optional(),
-      }),
+      lazySchema(() =>
+        z.object({
+          workspaceId: z.string(),
+          cwd: z.string(),
+          shell: z.string().optional(),
+          command: z.string().optional(),
+          args: z.array(z.string()).optional(),
+          nodeId: z.string().optional(),
+          agent: z
+            .object({
+              id: z.string(),
+              accountId: z.string().optional(),
+              permissionMode: z.string().optional(),
+              model: z.string().optional(),
+              sessionId: z.string().optional(),
+              credentialRef: z.string().optional(),
+            })
+            .optional(),
+          ssh: z.object({ hostId: z.string() }).optional(),
+          /** core 自己敲启动行（节点体是会话时间线，§84）。 */
+          launch: z.boolean().optional(),
+        }),
+      ),
     )
     .output(terminalSessionWireSchema)
     .errors(
@@ -108,7 +115,7 @@ export const terminals = {
     ),
   /** 哪个后端在用，为什么。 */
   backend: oc
-    .input(z.object({}).optional())
+    .input(lazySchema(() => z.object({}).optional()))
     .output(terminalBackendWireSchema)
     .errors(errors.pick("forbidden"))
     .meta(
@@ -136,10 +143,12 @@ export const terminals = {
    */
   capture: oc
     .input(
-      sessionRef.extend({
-        lines: z.coerce.number().optional(),
-        escapes: z.union([z.boolean(), z.enum(["true", "false"])]).optional(),
-      }),
+      lazySchema(() =>
+        sessionRef.extend({
+          lines: z.coerce.number().optional(),
+          escapes: z.union([z.boolean(), z.enum(["true", "false"])]).optional(),
+        }),
+      ),
     )
     .output(terminalCaptureResponseSchema)
     .errors(errors.pick("forbidden", "not_found"))
@@ -152,7 +161,7 @@ export const terminals = {
     ),
   /** 工作空间里的会话（侧栏）：每个终端节点一行，附带进程是否还在。 */
   sessions: oc
-    .input(z.object({ workspaceId: z.string().min(1) }))
+    .input(lazySchema(() => z.object({ workspaceId: z.string().min(1) })))
     .output(sessionsResponseSchema)
     .errors(errors.pick("forbidden", "not_found"))
     .meta(
@@ -169,10 +178,12 @@ export const terminals = {
   /** 括号粘贴，`enter` 为真补一个回车。算人在驱动，与键盘上来的字节同一条语义。 */
   paste: oc
     .input(
-      sessionRef.extend({
-        text: z.string(),
-        enter: z.boolean().optional(),
-      }),
+      lazySchema(() =>
+        sessionRef.extend({
+          text: z.string(),
+          enter: z.boolean().optional(),
+        }),
+      ),
     )
     .output(terminalSessionWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
@@ -185,8 +196,8 @@ export const terminals = {
     ),
   /** 滚动回看：正数向上（更旧），负数向下；答 204。 */
   scroll: oc
-    .input(sessionRef.extend({ lines: z.number() }))
-    .output(z.void())
+    .input(lazySchema(() => sessionRef.extend({ lines: z.number() })))
+    .output(lazySchema(() => z.void()))
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
     .meta(
       meta({
@@ -204,7 +215,11 @@ export const terminals = {
    * 会话一起销毁。已经结束的会话不是错误，答它现在的样子。
    */
   terminate: oc
-    .input(sessionRef.extend({ mode: z.enum(TERMINATE_MODES).optional() }))
+    .input(
+      lazySchema(() =>
+        sessionRef.extend({ mode: z.enum(TERMINATE_MODES).optional() }),
+      ),
+    )
     .output(terminalSessionWireSchema)
     .errors(errors.pick("forbidden", "not_found", "conflict"))
     .meta(
@@ -247,7 +262,11 @@ export const terminals = {
    * 设备的 `terminal.lease` 帧。
    */
   drive: oc
-    .input(sessionRef.extend({ action: z.enum(TERMINAL_DRIVE_ACTIONS) }))
+    .input(
+      lazySchema(() =>
+        sessionRef.extend({ action: z.enum(TERMINAL_DRIVE_ACTIONS) }),
+      ),
+    )
     .output(driveLeaseSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(

@@ -10,6 +10,7 @@ import {
 import { errors } from "./errors.js";
 import { jsonObjectSchema } from "./json.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `push.*`（契约 §43.4；推送的形状见 §19、§27）：推送配置、设备登记与撤销、测试
@@ -37,7 +38,7 @@ const denied = errors.pick("unauthenticated", "forbidden");
 export const push = {
   /** 这台 core 的推送配置：Web Push 的 VAPID 公钥、原生传输的状态与可达平台。 */
   config: oc
-    .input(z.object({}).optional())
+    .input(lazySchema(() => z.object({}).optional()))
     .output(pushConfigSchema)
     .errors(denied)
     .meta(
@@ -45,7 +46,7 @@ export const push = {
     ),
   /** 自己名下的设备（owner 也只看自己名下的）。 */
   devices: oc
-    .input(z.object({}).optional())
+    .input(lazySchema(() => z.object({}).optional()))
     .output(pushDeviceListSchema)
     .errors(denied)
     .meta(meta({ ...base, legacy: { method: "GET", path: DEVICES } })),
@@ -61,23 +62,25 @@ export const push = {
   /** 改这台设备收哪些种类（§27.1）；只有设备的主人能改。 */
   setKinds: oc
     .input(
-      z.object({
-        deviceId: z.string(),
-        kinds: z.array(z.string()).optional(),
-      }),
+      lazySchema(() =>
+        z.object({
+          deviceId: z.string(),
+          kinds: z.array(z.string()).optional(),
+        }),
+      ),
     )
     .output(pushDeviceResponseSchema)
     .errors({ ...denied, ...errors.pick("bad_request", "not_found") })
     .meta(meta({ ...base, legacy: { method: "PATCH", path: DEVICE } })),
   /** 撤销一台设备；owner 能撤任何一台，别人只能撤自己的，其余与不存在同答。 */
   revoke: oc
-    .input(z.object({ deviceId: z.string() }))
+    .input(lazySchema(() => z.object({ deviceId: z.string() })))
     .output(pushRevokeResponseSchema)
     .errors({ ...denied, ...errors.pick("not_found") })
     .meta(meta({ ...base, legacy: { method: "DELETE", path: DEVICE } })),
   /** 给这台设备发一条测试通知；旧路径答 `202`。 */
   test: oc
-    .input(z.object({}).optional())
+    .input(lazySchema(() => z.object({}).optional()))
     .output(pushTestResponseSchema)
     .errors({ ...denied, ...errors.pick("device_required") })
     .meta(

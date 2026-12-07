@@ -26,6 +26,7 @@ import {
 } from "../api/forge.js";
 import { errors } from "./errors.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `forge.*`（契约 §41.2）：Gitea / Forgejo 与 GitLab 的 issue、PR（GitLab 的
@@ -59,40 +60,50 @@ const REPO = "/api/forge/repos/{host}/{owner}/{name}";
 /** 可选的工作空间（§75）；缺省或 `""` 是整台机器。 */
 const scoped = { workspaceId: z.string().optional() };
 
-const repoRef = z.object({
-  host: z.string(),
-  owner: z.string(),
-  name: z.string(),
-  ...scoped,
-});
+const repoRef = lazySchema(() =>
+  z.object({
+    host: z.string(),
+    owner: z.string(),
+    name: z.string(),
+    ...scoped,
+  }),
+);
 
 /** 一条 issue / PR 的编号：旧路径是路径段（字符串），procedure 是数字。 */
-const numbered = repoRef.extend({ number: z.union([z.number(), z.string()]) });
+const numbered = lazySchema(() =>
+  repoRef.extend({ number: z.union([z.number(), z.string()]) }),
+);
 
-const listing = repoRef.extend({
-  state: z.string().optional(),
-  cursor: z.string().optional(),
-  limit: z.union([z.number(), z.string()]).optional(),
-  /** §112.1：限定词串、排序与页码；给了其中任一项才答计数与页码。 */
-  q: z.string().optional(),
-  sort: z.string().optional(),
-  direction: z.string().optional(),
-  page: z.union([z.number(), z.string()]).optional(),
-});
+const listing = lazySchema(() =>
+  repoRef.extend({
+    state: z.string().optional(),
+    cursor: z.string().optional(),
+    limit: z.union([z.number(), z.string()]).optional(),
+    /** §112.1：限定词串、排序与页码；给了其中任一项才答计数与页码。 */
+    q: z.string().optional(),
+    sort: z.string().optional(),
+    direction: z.string().optional(),
+    page: z.union([z.number(), z.string()]).optional(),
+  }),
+);
 
-const config = z.object({
-  ...scoped,
-  forge: z.string().optional(),
-  apiBase: z.string().optional(),
-  /** 缺省保留已存的令牌；`""` 删掉它。 */
-  token: z.string().optional(),
-  expectedRevision: z.number().int().optional(),
-});
+const config = lazySchema(() =>
+  z.object({
+    ...scoped,
+    forge: z.string().optional(),
+    apiBase: z.string().optional(),
+    /** 缺省保留已存的令牌；`""` 删掉它。 */
+    token: z.string().optional(),
+    expectedRevision: z.number().int().optional(),
+  }),
+);
 
-const mergeBody = numbered.extend({
-  method: z.string().optional(),
-  headSha: z.string().optional(),
-});
+const mergeBody = lazySchema(() =>
+  numbered.extend({
+    method: z.string().optional(),
+    headSha: z.string().optional(),
+  }),
+);
 
 const read = errors.pick(
   "bad_request",
@@ -119,14 +130,14 @@ const write = errors.pick(
 );
 const settings = errors.pick("bad_request", "not_found", "conflict");
 
-const removal = z.object({ removed: z.boolean() });
-const cancellation = z.object({ cancelled: z.boolean() });
+const removal = lazySchema(() => z.object({ removed: z.boolean() }));
+const cancellation = lazySchema(() => z.object({ cancelled: z.boolean() }));
 
 export const forge = {
   /* -------------------------------- 配置 -------------------------------- */
   /** 配置行，令牌只说有没有存。 */
   configs: oc
-    .input(z.object(scoped))
+    .input(lazySchema(() => z.object(scoped)))
     .output(forgeConfigListSchema)
     .meta(
       meta({
@@ -137,7 +148,7 @@ export const forge = {
     ),
   /** 存一条主机级配置；`expectedRevision` 为 0 或缺省时新建。 */
   putHostConfig: oc
-    .input(config.extend({ host: z.string() }))
+    .input(lazySchema(() => config.extend({ host: z.string() })))
     .output(forgeConfigSchema)
     .errors(settings)
     .meta(
@@ -149,11 +160,13 @@ export const forge = {
     ),
   removeHostConfig: oc
     .input(
-      z.object({
-        host: z.string(),
-        expectedRevision: z.union([z.number(), z.string()]).optional(),
-        ...scoped,
-      }),
+      lazySchema(() =>
+        z.object({
+          host: z.string(),
+          expectedRevision: z.union([z.number(), z.string()]).optional(),
+          ...scoped,
+        }),
+      ),
     )
     .output(removal)
     .errors(settings)
@@ -166,7 +179,7 @@ export const forge = {
     ),
   /** 存一条仓库级配置（覆盖主机级）。 */
   putRepoConfig: oc
-    .input(config.extend(repoRef.shape))
+    .input(lazySchema(() => config.extend(repoRef.shape)))
     .output(forgeConfigSchema)
     .errors(settings)
     .meta(
@@ -181,7 +194,9 @@ export const forge = {
     ),
   removeRepoConfig: oc
     .input(
-      repoRef.extend({ expectedRevision: z.union([z.number(), z.string()]) }),
+      lazySchema(() =>
+        repoRef.extend({ expectedRevision: z.union([z.number(), z.string()]) }),
+      ),
     )
     .output(removal)
     .errors(settings)
@@ -199,7 +214,11 @@ export const forge = {
   /* ------------------------------- 识别 --------------------------------- */
   /** 一个 git 远端地址 → 识别结果。地址在体里：它可能带凭据。 */
   resolve: oc
-    .input(z.object({ remoteUrl: z.string().optional(), ...scoped }))
+    .input(
+      lazySchema(() =>
+        z.object({ remoteUrl: z.string().optional(), ...scoped }),
+      ),
+    )
     .output(forgeDetectionSchema)
     .errors(errors.pick("bad_request"))
     .meta(
@@ -224,7 +243,7 @@ export const forge = {
   /* ----------------------- 工作空间 → 仓库（§111） ----------------------- */
   /** 读工作空间的 git remote、挑主 remote、识别每个 remote；读不到说原因。 */
   workspaceRepository: oc
-    .input(z.object({ workspaceId: z.string() }))
+    .input(lazySchema(() => z.object({ workspaceId: z.string() })))
     .output(workspaceRepositorySchema)
     .errors(errors.pick("bad_request", "not_found"))
     .meta(
@@ -238,7 +257,11 @@ export const forge = {
     ),
   /** 切工作空间的主 remote；`null` 回到默认顺序。答案同 `workspaceRepository`。 */
   selectWorkspaceRemote: oc
-    .input(z.object({ workspaceId: z.string(), remote: z.string().nullable() }))
+    .input(
+      lazySchema(() =>
+        z.object({ workspaceId: z.string(), remote: z.string().nullable() }),
+      ),
+    )
     .output(workspaceRepositorySchema)
     .errors(errors.pick("bad_request", "not_found"))
     .meta(
@@ -255,7 +278,7 @@ export const forge = {
   /* ------------------- 已识别的主机与本机登录（§111.6） ------------------- */
   /** 已识别的主机：remote 里见过的、配置表里的、GitHub 凭据的，各带平台与令牌来源。 */
   hosts: oc
-    .input(z.object(scoped))
+    .input(lazySchema(() => z.object(scoped)))
     .output(forgeHostsSchema)
     .meta(
       meta({
@@ -267,7 +290,7 @@ export const forge = {
     ),
   /** 开或关「复用本机登录」；关掉时缓存的令牌立即丢掉。机器设置，按设置写档。 */
   setReuseLocalLogins: oc
-    .input(z.object({ enabled: z.boolean() }))
+    .input(lazySchema(() => z.object({ enabled: z.boolean() })))
     .output(forgeReuseLocalLoginsSchema)
     .errors(errors.pick("bad_request"))
     .meta(
@@ -282,7 +305,7 @@ export const forge = {
   /* ------------------------------ 列仓库 -------------------------------- */
   /** 能列仓库的账号：配了凭据的 GitHub 与带令牌的主机级配置（§29.7）。 */
   accounts: oc
-    .input(z.object(scoped))
+    .input(lazySchema(() => z.object(scoped)))
     .output(forgeAccountListSchema)
     .meta(
       meta({
@@ -295,12 +318,14 @@ export const forge = {
   /** 一个账号能看到的仓库，带克隆地址，最近更新的在前；翻页同 issues。 */
   repositories: oc
     .input(
-      z.object({
-        host: z.string(),
-        cursor: z.string().optional(),
-        limit: z.union([z.number(), z.string()]).optional(),
-        ...scoped,
-      }),
+      lazySchema(() =>
+        z.object({
+          host: z.string(),
+          cursor: z.string().optional(),
+          limit: z.union([z.number(), z.string()]).optional(),
+          ...scoped,
+        }),
+      ),
     )
     .output(forgeRepositoryPageSchema)
     .errors(read)
@@ -338,7 +363,7 @@ export const forge = {
       }),
     ),
   setIssueState: oc
-    .input(numbered.extend({ state: z.string().optional() }))
+    .input(lazySchema(() => numbered.extend({ state: z.string().optional() })))
     .output(forgeIssueSchema)
     .errors(write)
     .meta(
@@ -363,13 +388,15 @@ export const forge = {
     ),
   createPull: oc
     .input(
-      repoRef.extend({
-        title: z.string().optional(),
-        body: z.string().optional(),
-        head: z.string().optional(),
-        base: z.string().optional(),
-        draft: z.boolean().optional(),
-      }),
+      lazySchema(() =>
+        repoRef.extend({
+          title: z.string().optional(),
+          body: z.string().optional(),
+          head: z.string().optional(),
+          base: z.string().optional(),
+          draft: z.boolean().optional(),
+        }),
+      ),
     )
     .output(forgePullSchema)
     .errors(write)
@@ -530,7 +557,9 @@ export const forge = {
     ),
   /** 合并后删源分支：分支动过、受保护、来自 fork 或还没合并时答 `deleted: false`。 */
   deleteBranch: oc
-    .input(numbered.extend({ headSha: z.string().optional() }))
+    .input(
+      lazySchema(() => numbered.extend({ headSha: z.string().optional() })),
+    )
     .output(forgeBranchDeletionSchema)
     .errors(write)
     .meta(

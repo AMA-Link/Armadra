@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { errors } from "./errors.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `credentials.*`（契约 §43.6；节点凭据的形状见 §20.2）：节点终端用的凭据条目。
@@ -16,30 +17,34 @@ import { meta, oc } from "./meta.js";
 const base = { since: "1.14", contract: "§43.6" } as const;
 const REF = "/api/credentials/{ref}";
 
-const entry = z.object({
-  ref: z.string(),
-  providerId: z.string(),
-  kind: z.string(),
-  label: z.string(),
-  isSet: z.boolean(),
-  /** 节点终端最近一次取值的时刻（毫秒）；从没取过就没有这一项。 */
-  lastUsedAt: z.number().int().optional(),
-});
+const entry = lazySchema(() =>
+  z.object({
+    ref: z.string(),
+    providerId: z.string(),
+    kind: z.string(),
+    label: z.string(),
+    isSet: z.boolean(),
+    /** 节点终端最近一次取值的时刻（毫秒）；从没取过就没有这一项。 */
+    lastUsedAt: z.number().int().optional(),
+  }),
+);
 
-const list = z.object({
-  backend: z.string(),
-  available: z.boolean(),
-  /** 这台主机不存凭据时的原因码（`available: false` 才有）。 */
-  reason: z.string().optional(),
-  kinds: z.array(
-    z.object({
-      providerId: z.string(),
-      kind: z.string(),
-      enabled: z.boolean(),
-    }),
-  ),
-  entries: z.array(entry),
-});
+const list = lazySchema(() =>
+  z.object({
+    backend: z.string(),
+    available: z.boolean(),
+    /** 这台主机不存凭据时的原因码（`available: false` 才有）。 */
+    reason: z.string().optional(),
+    kinds: z.array(
+      z.object({
+        providerId: z.string(),
+        kind: z.string(),
+        enabled: z.boolean(),
+      }),
+    ),
+    entries: z.array(entry),
+  }),
+);
 
 const denied = errors.pick("unauthenticated", "forbidden");
 const storeErrors = errors.pick(
@@ -51,7 +56,7 @@ const storeErrors = errors.pick(
 export const credentials = {
   /** 这台主机能不能存、有哪些条目与种类（`enabled: false` 的种类灰着列出）。 */
   list: oc
-    .input(z.object({}).optional())
+    .input(lazySchema(() => z.object({}).optional()))
     .output(list)
     .errors(denied)
     .meta(
@@ -64,12 +69,14 @@ export const credentials = {
   /** 新建一条；`ref` 由 core 生成。旧路径答 `201`。 */
   create: oc
     .input(
-      z.object({
-        providerId: z.string(),
-        kind: z.string(),
-        label: z.string(),
-        value: z.string(),
-      }),
+      lazySchema(() =>
+        z.object({
+          providerId: z.string(),
+          kind: z.string(),
+          label: z.string(),
+          value: z.string(),
+        }),
+      ),
     )
     .output(entry)
     .errors({
@@ -91,11 +98,13 @@ export const credentials = {
   /** 改名或换值（两样至少给一样）。 */
   update: oc
     .input(
-      z.object({
-        ref: z.string(),
-        label: z.string().optional(),
-        value: z.string().optional(),
-      }),
+      lazySchema(() =>
+        z.object({
+          ref: z.string(),
+          label: z.string().optional(),
+          value: z.string().optional(),
+        }),
+      ),
     )
     .output(entry)
     .errors({
@@ -112,8 +121,8 @@ export const credentials = {
     ),
   /** 删一条（值一并从密钥后端删掉）；旧路径答 `204`。 */
   remove: oc
-    .input(z.object({ ref: z.string() }))
-    .output(z.void())
+    .input(lazySchema(() => z.object({ ref: z.string() })))
+    .output(lazySchema(() => z.void()))
     .errors({ ...denied, ...errors.pick("credential_not_found") })
     .meta(
       meta({

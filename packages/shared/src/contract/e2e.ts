@@ -3,6 +3,7 @@ import { z } from "zod";
 import { DEVICE_STATUSES } from "./devices.js";
 import { errors } from "./errors.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `e2e.*`（契约 §78）：经中继的端到端通道 `armadra-e2e/1` 在 core 这一侧的几条。
@@ -17,24 +18,28 @@ import { meta, oc } from "./meta.js";
  *   待确认，页面经它等对端主人核对（core 经自己那条通道问对端的 `e2e.wait`）。
  */
 
-const DEVICE_STATUS = z.enum(DEVICE_STATUSES);
+const DEVICE_STATUS = lazySchema(() => z.enum(DEVICE_STATUSES));
 
-export const e2eIdentitySchema = z.object({
-  sourceId: z.string(),
-  /** Ed25519 公钥，base64url（32 字节）。 */
-  identityPub: z.string(),
-  /** `base32(SHA-256(pub))` 的前 52 字符；界面分组显示前 16 位。 */
-  fingerprint: z.string(),
-});
+export const e2eIdentitySchema = lazySchema(() =>
+  z.object({
+    sourceId: z.string(),
+    /** Ed25519 公钥，base64url（32 字节）。 */
+    identityPub: z.string(),
+    /** `base32(SHA-256(pub))` 的前 52 字符；界面分组显示前 16 位。 */
+    fingerprint: z.string(),
+  }),
+);
 
 export type E2eIdentity = z.infer<typeof e2eIdentitySchema>;
 
-export const e2eSignatureSchema = z.object({
-  /** 本机设备钥的公钥，base64url（32 字节）。 */
-  publicKey: z.string(),
-  /** 对 `"armadra-e2e/1 device" ‖ transcript` 的 Ed25519 签名，base64url。 */
-  signature: z.string(),
-});
+export const e2eSignatureSchema = lazySchema(() =>
+  z.object({
+    /** 本机设备钥的公钥，base64url（32 字节）。 */
+    publicKey: z.string(),
+    /** 对 `"armadra-e2e/1 device" ‖ transcript` 的 Ed25519 签名，base64url。 */
+    signature: z.string(),
+  }),
+);
 
 export type E2eSignature = z.infer<typeof e2eSignatureSchema>;
 
@@ -48,7 +53,7 @@ const base = { since: "1.45" } as const;
 export const e2e = {
   /** 匿名：这台 core 的身份公钥与指纹。 */
   identity: oc
-    .input(z.object({}).optional())
+    .input(lazySchema(() => z.object({}).optional()))
     .output(e2eIdentitySchema)
     .errors(errors.pick("unsupported"))
     .meta(
@@ -61,8 +66,8 @@ export const e2e = {
     ),
   /** 匿名、只在通道上：等主人核对，答当前状态。 */
   wait: oc
-    .input(z.object({ pendingId: z.string() }))
-    .output(z.object({ status: DEVICE_STATUS }))
+    .input(lazySchema(() => z.object({ pendingId: z.string() })))
+    .output(lazySchema(() => z.object({ status: DEVICE_STATUS })))
     .errors(errors.pick("bad_request", "not_found"))
     .meta(
       meta({
@@ -74,8 +79,12 @@ export const e2e = {
     ),
   /** owner：本机代连的那台电脑上，这台设备的待确认等到了什么（§78.4）。 */
   waitSource: oc
-    .input(z.object({ sourceId: z.string(), pendingId: z.string() }))
-    .output(z.object({ status: DEVICE_STATUS }))
+    .input(
+      lazySchema(() =>
+        z.object({ sourceId: z.string(), pendingId: z.string() }),
+      ),
+    )
+    .output(lazySchema(() => z.object({ status: DEVICE_STATUS })))
     .errors(errors.pick("unauthenticated", "forbidden", "bad_request"))
     .meta(
       meta({
@@ -87,7 +96,7 @@ export const e2e = {
     ),
   /** 只在回环、owner：用本机设备钥签一次握手转录（32 字节）。 */
   sign: oc
-    .input(z.object({ transcript: z.string() }))
+    .input(lazySchema(() => z.object({ transcript: z.string() })))
     .output(e2eSignatureSchema)
     .errors({
       ...errors.pick("unauthenticated", "forbidden", "bad_request"),

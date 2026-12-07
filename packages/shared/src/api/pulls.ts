@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * PR snapshot (contract §delivery): one stored, platform-neutral reading of a
@@ -13,7 +14,7 @@ export const PULL_REVIEWS = [
   "notRequired",
   "unknown",
 ] as const;
-export const pullReviewSchema = z.enum(PULL_REVIEWS);
+export const pullReviewSchema = lazySchema(() => z.enum(PULL_REVIEWS));
 export type PullReview = (typeof PULL_REVIEWS)[number];
 
 export const PULL_ROLLUPS = [
@@ -24,16 +25,18 @@ export const PULL_ROLLUPS = [
   "none",
 ] as const;
 
-export const pullChecksSchema = z.discriminatedUnion("read", [
-  z.object({
-    read: z.literal(true),
-    headSha: z.string(),
-    rollup: z.enum(PULL_ROLLUPS),
-    /** At most three failing check names. */
-    failing: z.array(z.string()).max(3),
-  }),
-  z.object({ read: z.literal(false) }),
-]);
+export const pullChecksSchema = lazySchema(() =>
+  z.discriminatedUnion("read", [
+    z.object({
+      read: z.literal(true),
+      headSha: z.string(),
+      rollup: z.enum(PULL_ROLLUPS),
+      /** At most three failing check names. */
+      failing: z.array(z.string()).max(3),
+    }),
+    z.object({ read: z.literal(false) }),
+  ]),
+);
 export type PullChecks =
   | {
       readonly read: true;
@@ -43,40 +46,44 @@ export type PullChecks =
     }
   | { readonly read: false };
 
-export const pullParentSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("none") }),
-  z.object({
-    kind: z.literal("open"),
-    number: z.number().int(),
-    url: z.string(),
-  }),
-  z.object({ kind: z.literal("unknown") }),
-]);
+export const pullParentSchema = lazySchema(() =>
+  z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("none") }),
+    z.object({
+      kind: z.literal("open"),
+      number: z.number().int(),
+      url: z.string(),
+    }),
+    z.object({ kind: z.literal("unknown") }),
+  ]),
+);
 export type PullParent =
   | { readonly kind: "none" }
   | { readonly kind: "open"; readonly number: number; readonly url: string }
   | { readonly kind: "unknown" };
 
-export const pullSnapshotSchema = z.object({
-  /** `<host>/<owner>/<name>`, same spelling as a thread key. */
-  repo: z.string(),
-  number: z.number().int(),
-  url: z.string(),
-  title: z.string(),
-  state: z.enum(["open", "merged", "closed"]),
-  draft: z.boolean(),
-  baseRef: z.string(),
-  headRef: z.string(),
-  headSha: z.string(),
-  fromFork: z.boolean(),
-  review: pullReviewSchema,
-  checks: pullChecksSchema,
-  mergeable: z.enum(["mergeable", "conflicting", "unknown"]),
-  parent: pullParentSchema,
-  fetchedAtMs: z.number(),
-  /** Computed on read, never stored. */
-  stale: z.boolean(),
-});
+export const pullSnapshotSchema = lazySchema(() =>
+  z.object({
+    /** `<host>/<owner>/<name>`, same spelling as a thread key. */
+    repo: z.string(),
+    number: z.number().int(),
+    url: z.string(),
+    title: z.string(),
+    state: z.enum(["open", "merged", "closed"]),
+    draft: z.boolean(),
+    baseRef: z.string(),
+    headRef: z.string(),
+    headSha: z.string(),
+    fromFork: z.boolean(),
+    review: pullReviewSchema,
+    checks: pullChecksSchema,
+    mergeable: z.enum(["mergeable", "conflicting", "unknown"]),
+    parent: pullParentSchema,
+    fetchedAtMs: z.number(),
+    /** Computed on read, never stored. */
+    stale: z.boolean(),
+  }),
+);
 export interface PullSnapshot {
   readonly repo: string;
   readonly number: number;

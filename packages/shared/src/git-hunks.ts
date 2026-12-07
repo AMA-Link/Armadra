@@ -1,55 +1,73 @@
 import { z } from "zod";
+import { lazySchema } from "./lazy-schema.js";
 
-const digest = z.string().regex(/^[a-f0-9]{64}$/i);
-const lineNumber = z.number().int().nonnegative().max(0xffff_ffff);
-export const gitHunkScopeSchema = z.enum(["worktree", "staged"]);
-export const gitHunkActionSchema = z.enum(["stage", "unstage", "revert"]);
-export const gitHunkSchema = z.object({
-  id: digest,
-  header: z.string(),
-  content: z.string(),
-  oldStart: lineNumber,
-  oldLines: lineNumber,
-  newStart: lineNumber,
-  newLines: lineNumber,
-});
-export const gitHunkDiffSchema = z.object({
-  file: z.string().min(1),
-  scope: gitHunkScopeSchema,
-  diffDigest: digest,
-  supported: z.boolean(),
-  unsupportedReason: z.string().nullable(),
-  hunks: z.array(gitHunkSchema),
-});
-export const gitHunkMutationSchema = z
-  .object({
-    /**
-     * The checkout the file lives in, workspace-relative; `.` is the root.
-     * A nested repository's hunk used to be applied against the root's index,
-     * which is a different repository and a patch that does not describe it.
-     */
-    path: z.string().min(1).default("."),
+const digest = lazySchema(() => z.string().regex(/^[a-f0-9]{64}$/i));
+const lineNumber = lazySchema(() =>
+  z.number().int().nonnegative().max(0xffff_ffff),
+);
+export const gitHunkScopeSchema = lazySchema(() =>
+  z.enum(["worktree", "staged"]),
+);
+export const gitHunkActionSchema = lazySchema(() =>
+  z.enum(["stage", "unstage", "revert"]),
+);
+export const gitHunkSchema = lazySchema(() =>
+  z.object({
+    id: digest,
+    header: z.string(),
+    content: z.string(),
+    oldStart: lineNumber,
+    oldLines: lineNumber,
+    newStart: lineNumber,
+    newLines: lineNumber,
+  }),
+);
+export const gitHunkDiffSchema = lazySchema(() =>
+  z.object({
     file: z.string().min(1),
     scope: gitHunkScopeSchema,
     diffDigest: digest,
-    hunkId: digest,
+    supported: z.boolean(),
+    unsupportedReason: z.string().nullable(),
+    hunks: z.array(gitHunkSchema),
+  }),
+);
+export const gitHunkMutationSchema = lazySchema(() =>
+  z
+    .object({
+      /**
+       * The checkout the file lives in, workspace-relative; `.` is the root.
+       * A nested repository's hunk used to be applied against the root's index,
+       * which is a different repository and a patch that does not describe it.
+       */
+      path: z.string().min(1).default("."),
+      file: z.string().min(1),
+      scope: gitHunkScopeSchema,
+      diffDigest: digest,
+      hunkId: digest,
+      action: gitHunkActionSchema,
+    })
+    .strict()
+    .refine(
+      (request) =>
+        request.scope === "staged"
+          ? request.action === "unstage"
+          : request.action !== "unstage",
+      {
+        path: ["action"],
+        message: "Hunk action does not match its diff scope",
+      },
+    ),
+);
+export const gitHunkResultSchema = lazySchema(() =>
+  z.object({
+    applied: z.literal(true),
+    file: z.string().min(1),
+    scope: gitHunkScopeSchema,
     action: gitHunkActionSchema,
-  })
-  .strict()
-  .refine(
-    (request) =>
-      request.scope === "staged"
-        ? request.action === "unstage"
-        : request.action !== "unstage",
-    { path: ["action"], message: "Hunk action does not match its diff scope" },
-  );
-export const gitHunkResultSchema = z.object({
-  applied: z.literal(true),
-  file: z.string().min(1),
-  scope: gitHunkScopeSchema,
-  action: gitHunkActionSchema,
-  hunkId: digest,
-});
+    hunkId: digest,
+  }),
+);
 export type GitHunkScope = z.infer<typeof gitHunkScopeSchema>;
 export type GitHunkAction = z.infer<typeof gitHunkActionSchema>;
 export type GitHunk = z.infer<typeof gitHunkSchema>;

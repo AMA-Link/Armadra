@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { lazySchema } from "../lazy-schema.js";
 
 export const NODE_TYPES = [
   "terminal",
@@ -114,13 +115,15 @@ export const PERMISSION_MODES = [
   "plan",
 ] as const;
 
-export const nodeTypeSchema = z.enum(NODE_TYPES);
-export const edgeKindSchema = z.enum(EDGE_KINDS);
-export const edgeRoleSchema = z.enum(EDGE_ROLES);
-export const nodeColorSchema = z.enum(NODE_COLORS);
-export const agentStateSchema = z.enum(AGENT_STATES);
-export const agentStateSourceSchema = z.enum(AGENT_STATE_SOURCES);
-export const permissionModeSchema = z.enum(PERMISSION_MODES);
+export const nodeTypeSchema = lazySchema(() => z.enum(NODE_TYPES));
+export const edgeKindSchema = lazySchema(() => z.enum(EDGE_KINDS));
+export const edgeRoleSchema = lazySchema(() => z.enum(EDGE_ROLES));
+export const nodeColorSchema = lazySchema(() => z.enum(NODE_COLORS));
+export const agentStateSchema = lazySchema(() => z.enum(AGENT_STATES));
+export const agentStateSourceSchema = lazySchema(() =>
+  z.enum(AGENT_STATE_SOURCES),
+);
+export const permissionModeSchema = lazySchema(() => z.enum(PERMISSION_MODES));
 
 export type CanvasNodeType = (typeof NODE_TYPES)[number];
 export type CanvasEdgeKind = (typeof EDGE_KINDS)[number];

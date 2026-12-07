@@ -7,6 +7,7 @@ import {
   type AgentCapability,
   type BuiltinAgentId,
 } from "./agents.js";
+import { lazySchema } from "./lazy-schema.js";
 
 /**
  * Effective capabilities — docs/design/agent-automation-design.md §1.
@@ -60,19 +61,23 @@ export interface ResolvedCapability {
  * is missing, hung, or printed something we do not understand — and that is
  * *not* the same statement.
  */
-export const agentProbeSchema = z.object({
-  agentId: z.string().min(1).max(128),
-  /** Program the probe actually ran, so a changed launch command re-probes. */
-  launchCmd: z.string().max(1024).default(""),
-  /** Parsed `major.minor.patch`, or null when the output had no version in it. */
-  version: z.string().max(64).nullable().default(null),
-  status: z.enum(["ok", "failed"]).default("failed"),
-  /** ISO-8601. A probe older than `PROBE_TTL_MS` is re-run. */
-  probedAt: z.string().max(64).default(""),
-});
+export const agentProbeSchema = lazySchema(() =>
+  z.object({
+    agentId: z.string().min(1).max(128),
+    /** Program the probe actually ran, so a changed launch command re-probes. */
+    launchCmd: z.string().max(1024).default(""),
+    /** Parsed `major.minor.patch`, or null when the output had no version in it. */
+    version: z.string().max(64).nullable().default(null),
+    status: z.enum(["ok", "failed"]).default("failed"),
+    /** ISO-8601. A probe older than `PROBE_TTL_MS` is re-run. */
+    probedAt: z.string().max(64).default(""),
+  }),
+);
 export type AgentProbe = z.infer<typeof agentProbeSchema>;
 
-export const agentProbesSchema = z.record(z.string(), agentProbeSchema);
+export const agentProbesSchema = lazySchema(() =>
+  z.record(z.string(), agentProbeSchema),
+);
 
 /** Probes are re-run after a day; a CLI upgrade in between is picked up then. */
 export const PROBE_TTL_MS = 24 * 60 * 60 * 1000;

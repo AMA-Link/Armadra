@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * 驱动租约的线上形状，浏览器与终端共用一份（设计 `agent-delivery.md` §6.2）。
@@ -14,19 +15,21 @@ export const DRIVE_LEASE_STATES = [
   "agent",
 ] as const;
 
-export const driveLeaseSchema = z.object({
-  state: z.enum(DRIVE_LEASE_STATES),
-  generation: z.number().int().nonnegative(),
-  expiresAt: z.string().default(""),
-  holder: z
-    .object({
-      kind: z.enum(["human", "agent", "controller"]),
-      /** 人是 deviceId，Agent 是节点 id。 */
-      id: z.string(),
-      displayName: z.string().default(""),
-    })
-    .optional(),
-});
+export const driveLeaseSchema = lazySchema(() =>
+  z.object({
+    state: z.enum(DRIVE_LEASE_STATES),
+    generation: z.number().int().nonnegative(),
+    expiresAt: z.string().default(""),
+    holder: z
+      .object({
+        kind: z.enum(["human", "agent", "controller"]),
+        /** 人是 deviceId，Agent 是节点 id。 */
+        id: z.string(),
+        displayName: z.string().default(""),
+      })
+      .optional(),
+  }),
+);
 
 export type DriveLeaseState = (typeof DRIVE_LEASE_STATES)[number];
 export type DriveLease = z.infer<typeof driveLeaseSchema>;

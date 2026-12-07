@@ -4,6 +4,7 @@ import { errors } from "./errors.js";
 import { jsonValueSchema } from "./json.js";
 import { meta, oc } from "./meta.js";
 import { terminalSessionWireSchema } from "./terminals.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `acp.*`（契约 §43.1）：ACP 驱动的会话——起会话、发提示、打断、切模式与模型、
@@ -31,7 +32,7 @@ function loose<S extends z.ZodRawShape>(shape: S) {
 
 const SESSION = "/api/acp/sessions/{sessionId}";
 const base = { since: "1.12", contract: "§43.1" } as const;
-const sessionRef = z.object({ sessionId: z.string().min(1) });
+const sessionRef = lazySchema(() => z.object({ sessionId: z.string().min(1) }));
 
 export const acp = {
   /**
@@ -40,16 +41,18 @@ export const acp = {
    */
   createSession: oc
     .input(
-      z.object({
-        workspaceId: z.string().optional(),
-        nodeId: z.string().optional(),
-        cwd: z.string().optional(),
-        agentId: z.string().optional(),
-        permissionMode: z.string().optional(),
-        model: z.string().optional(),
-        resume: z.string().optional(),
-        prompt: z.string().optional(),
-      }),
+      lazySchema(() =>
+        z.object({
+          workspaceId: z.string().optional(),
+          nodeId: z.string().optional(),
+          cwd: z.string().optional(),
+          agentId: z.string().optional(),
+          permissionMode: z.string().optional(),
+          model: z.string().optional(),
+          resume: z.string().optional(),
+          prompt: z.string().optional(),
+        }),
+      ),
     )
     .output(terminalSessionWireSchema)
     .errors(
@@ -75,13 +78,15 @@ export const acp = {
    */
   prompt: oc
     .input(
-      sessionRef.extend({
-        text: z.string().optional(),
-        clientTurnId: z.string().optional(),
-        attachments: z.array(z.object({ uploadId: z.string() })).optional(),
-      }),
+      lazySchema(() =>
+        sessionRef.extend({
+          text: z.string().optional(),
+          clientTurnId: z.string().optional(),
+          attachments: z.array(z.object({ uploadId: z.string() })).optional(),
+        }),
+      ),
     )
-    .output(loose({ turnId: z.string() }))
+    .output(lazySchema(() => loose({ turnId: z.string() })))
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
       meta({
@@ -93,7 +98,7 @@ export const acp = {
   /** 打断这一轮：一个 ESC，与节点头「打断这一轮」同一个原语；答 204。 */
   cancel: oc
     .input(sessionRef)
-    .output(z.void())
+    .output(lazySchema(() => z.void()))
     .errors(errors.pick("forbidden", "not_found", "conflict"))
     .meta(
       meta({
@@ -108,8 +113,10 @@ export const acp = {
     ),
   /** 切会话模式；答 204。 */
   setMode: oc
-    .input(sessionRef.extend({ modeId: z.string().optional() }))
-    .output(z.void())
+    .input(
+      lazySchema(() => sessionRef.extend({ modeId: z.string().optional() })),
+    )
+    .output(lazySchema(() => z.void()))
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
       meta({
@@ -124,8 +131,10 @@ export const acp = {
     ),
   /** 落模型（`session/set_config_option`，§26.2）；目录里没有时 409；答 204。 */
   setModel: oc
-    .input(sessionRef.extend({ modelId: z.string().optional() }))
-    .output(z.void())
+    .input(
+      lazySchema(() => sessionRef.extend({ modelId: z.string().optional() })),
+    )
+    .output(lazySchema(() => z.void()))
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
       meta({
@@ -144,13 +153,15 @@ export const acp = {
    */
   setConfigOption: oc
     .input(
-      sessionRef.extend({
-        configId: z.string().optional(),
-        /** 字符串（select）或布尔（boolean）；类型由域判，拒绝的码与旧路径一样。 */
-        value: jsonValueSchema.optional(),
-      }),
+      lazySchema(() =>
+        sessionRef.extend({
+          configId: z.string().optional(),
+          /** 字符串（select）或布尔（boolean）；类型由域判，拒绝的码与旧路径一样。 */
+          value: jsonValueSchema.optional(),
+        }),
+      ),
     )
-    .output(z.void())
+    .output(lazySchema(() => z.void()))
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
       meta({
@@ -170,9 +181,13 @@ export const acp = {
    */
   switchDriver: oc
     .input(
-      z.object({ nodeId: z.string().min(1), driver: z.string().optional() }),
+      lazySchema(() =>
+        z.object({ nodeId: z.string().min(1), driver: z.string().optional() }),
+      ),
     )
-    .output(loose({ sessionId: z.string(), resumed: z.boolean() }))
+    .output(
+      lazySchema(() => loose({ sessionId: z.string(), resumed: z.boolean() })),
+    )
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
       meta({

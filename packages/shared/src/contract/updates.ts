@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { errors } from "./errors.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `updates.*`（契约 §64）：这台 core 看到的发布历史与最新版本。
@@ -18,45 +19,53 @@ import { meta, oc } from "./meta.js";
 export const UPDATES_RELEASES_PATH = "/api/updates/releases";
 
 /** 发布里的一个文件。`sha256` 来自 GitHub 资产的 `digest`；没有就是 `null`。 */
-export const releaseAssetSchema = z.object({
-  name: z.string(),
-  url: z.string(),
-  size: z.number().int(),
-  sha256: z.string().nullable(),
-});
+export const releaseAssetSchema = lazySchema(() =>
+  z.object({
+    name: z.string(),
+    url: z.string(),
+    size: z.number().int(),
+    sha256: z.string().nullable(),
+  }),
+);
 
 /** 一个发布。`version` 是去掉前导 `v` 的 semver；`notes` 是 Markdown 原文。 */
-export const releaseSchema = z.object({
-  version: z.string(),
-  tag: z.string(),
-  publishedAt: z.string(),
-  prerelease: z.boolean(),
-  notes: z.string(),
-  url: z.string(),
-  assets: z.array(releaseAssetSchema),
-});
+export const releaseSchema = lazySchema(() =>
+  z.object({
+    version: z.string(),
+    tag: z.string(),
+    publishedAt: z.string(),
+    prerelease: z.boolean(),
+    notes: z.string(),
+    url: z.string(),
+    assets: z.array(releaseAssetSchema),
+  }),
+);
 
-export const updateCheckErrorSchema = z.object({
-  code: z.enum(["unreachable", "rateLimited"]),
-  message: z.string(),
-  /** 再过多久 core 才会真的再问一次（毫秒）；`0` = 下一次请求就会问。 */
-  retryAfterMs: z.number().int().nonnegative(),
-});
+export const updateCheckErrorSchema = lazySchema(() =>
+  z.object({
+    code: z.enum(["unreachable", "rateLimited"]),
+    message: z.string(),
+    /** 再过多久 core 才会真的再问一次（毫秒）；`0` = 下一次请求就会问。 */
+    retryAfterMs: z.number().int().nonnegative(),
+  }),
+);
 
-export const updateChannelSchema = z.enum(["stable", "beta"]);
+export const updateChannelSchema = lazySchema(() => z.enum(["stable", "beta"]));
 
-export const updateReleasesSchema = z.object({
-  /** 这台 core 自己的版本。 */
-  current: z.string(),
-  channel: updateChannelSchema,
-  /** 上一次成功问到 GitHub（含 304）的时刻；从没问到过是 `null`。 */
-  checkedAt: z.number().int().nullable(),
-  /** 按通道过滤后最高且高于 `current` 的版本；没有是 `null`。 */
-  latest: z.string().nullable(),
-  /** 按通道过滤，semver 降序，最多 30 条。 */
-  releases: z.array(releaseSchema),
-  error: updateCheckErrorSchema.nullable(),
-});
+export const updateReleasesSchema = lazySchema(() =>
+  z.object({
+    /** 这台 core 自己的版本。 */
+    current: z.string(),
+    channel: updateChannelSchema,
+    /** 上一次成功问到 GitHub（含 304）的时刻；从没问到过是 `null`。 */
+    checkedAt: z.number().int().nullable(),
+    /** 按通道过滤后最高且高于 `current` 的版本；没有是 `null`。 */
+    latest: z.string().nullable(),
+    /** 按通道过滤，semver 降序，最多 30 条。 */
+    releases: z.array(releaseSchema),
+    error: updateCheckErrorSchema.nullable(),
+  }),
+);
 
 export type ReleaseAsset = z.infer<typeof releaseAssetSchema>;
 export type Release = z.infer<typeof releaseSchema>;
@@ -71,11 +80,13 @@ export const updates = {
    */
   releases: oc
     .input(
-      z
-        .object({
-          refresh: z.union([z.boolean(), z.string()]).optional(),
-        })
-        .optional(),
+      lazySchema(() =>
+        z
+          .object({
+            refresh: z.union([z.boolean(), z.string()]).optional(),
+          })
+          .optional(),
+      ),
     )
     .output(updateReleasesSchema)
     .errors(errors.pick("unauthenticated", "forbidden"))

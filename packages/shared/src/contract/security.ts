@@ -12,6 +12,7 @@ import {
 import { errors } from "./errors.js";
 import { jsonObjectSchema, jsonValueSchema } from "./json.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `security.*`（契约 §42.2）：加固那一面（§18.1–§18.6）的会话内动作——本人的
@@ -54,43 +55,53 @@ const section = (
     },
   });
 
-const none = z.object({}).optional();
-const codeInput = z.object({ code: z.string() });
-const recoveryCodes = z.object({ recoveryCodes: z.array(z.string()) });
+const none = lazySchema(() => z.object({}).optional());
+const codeInput = lazySchema(() => z.object({ code: z.string() }));
+const recoveryCodes = lazySchema(() =>
+  z.object({ recoveryCodes: z.array(z.string()) }),
+);
 
 /** WebAuthn 的 `PublicKeyCredential{Creation,Request}OptionsJSON`，原样交给页面。 */
-export const passkeyOptionsWireSchema = z.object({
-  challengeId: z.string(),
-  options: jsonObjectSchema,
-});
+export const passkeyOptionsWireSchema = lazySchema(() =>
+  z.object({
+    challengeId: z.string(),
+    options: jsonObjectSchema,
+  }),
+);
 
-export const auditEntryWireSchema = z.object({
-  id: z.number(),
-  atMs: z.number(),
-  principalId: z.string(),
-  deviceId: z.string(),
-  action: z.string(),
-  target: z.string(),
-  workspaceId: z.string(),
-  /** 写入时的结构化补充；没有时 `null`。 */
-  detail: jsonValueSchema,
-});
+export const auditEntryWireSchema = lazySchema(() =>
+  z.object({
+    id: z.number(),
+    atMs: z.number(),
+    principalId: z.string(),
+    deviceId: z.string(),
+    action: z.string(),
+    target: z.string(),
+    workspaceId: z.string(),
+    /** 写入时的结构化补充；没有时 `null`。 */
+    detail: jsonValueSchema,
+  }),
+);
 
-export const auditPageWireSchema = z.object({
-  entries: z.array(auditEntryWireSchema),
-  nextBeforeId: z.number(),
-});
+export const auditPageWireSchema = lazySchema(() =>
+  z.object({
+    entries: z.array(auditEntryWireSchema),
+    nextBeforeId: z.number(),
+  }),
+);
 
 /** 审计筛选：与旧路径的查询串同名，`action` 可重复。 */
-export const auditQueryInputSchema = z.object({
-  principalId: z.string().optional(),
-  workspaceId: z.string().optional(),
-  action: z.array(z.string()).optional(),
-  sinceMs: z.number().optional(),
-  untilMs: z.number().optional(),
-  beforeId: z.number().optional(),
-  limit: z.number().optional(),
-});
+export const auditQueryInputSchema = lazySchema(() =>
+  z.object({
+    principalId: z.string().optional(),
+    workspaceId: z.string().optional(),
+    action: z.array(z.string()).optional(),
+    sinceMs: z.number().optional(),
+    untilMs: z.number().optional(),
+    beforeId: z.number().optional(),
+    limit: z.number().optional(),
+  }),
+);
 
 export const security = {
   passkeys: {
@@ -101,7 +112,9 @@ export const security = {
       .errors(denied)
       .meta(section("identity:read", "GET", "/api/identity/passkey")),
     registerOptions: oc
-      .input(z.object({ label: z.string().optional() }).optional())
+      .input(
+        lazySchema(() => z.object({ label: z.string().optional() }).optional()),
+      )
       .output(passkeyOptionsWireSchema)
       .errors({ ...denied, ...rpRefused, ...errors.pick("bad_request") })
       .meta(
@@ -113,11 +126,13 @@ export const security = {
       ),
     registerVerify: oc
       .input(
-        z.object({
-          challengeId: z.string(),
-          response: jsonObjectSchema,
-          label: z.string().optional(),
-        }),
+        lazySchema(() =>
+          z.object({
+            challengeId: z.string(),
+            response: jsonObjectSchema,
+            label: z.string().optional(),
+          }),
+        ),
       )
       .output(passkeySchema)
       .errors({
@@ -140,8 +155,16 @@ export const security = {
       ),
     /** 改名：只有本人（别人的与不存在的同样 404）。 */
     rename: oc
-      .input(z.object({ credentialId: z.string(), label: z.string() }))
-      .output(z.object({ credentialId: z.string(), label: z.string() }))
+      .input(
+        lazySchema(() =>
+          z.object({ credentialId: z.string(), label: z.string() }),
+        ),
+      )
+      .output(
+        lazySchema(() =>
+          z.object({ credentialId: z.string(), label: z.string() }),
+        ),
+      )
       .errors({ ...denied, ...errors.pick("bad_request", "not_found") })
       .meta(
         section(
@@ -152,8 +175,12 @@ export const security = {
       ),
     /** 删除：本人的，或有 `identity:manage` 时任何人的。 */
     remove: oc
-      .input(z.object({ credentialId: z.string() }))
-      .output(z.object({ credentialId: z.string(), removed: z.literal(true) }))
+      .input(lazySchema(() => z.object({ credentialId: z.string() })))
+      .output(
+        lazySchema(() =>
+          z.object({ credentialId: z.string(), removed: z.literal(true) }),
+        ),
+      )
       .errors({ ...denied, ...errors.pick("bad_request", "not_found") })
       .meta(
         section(
@@ -199,7 +226,7 @@ export const security = {
     /** 本人停用：要一个当前有效的码，码不对计入锁定。 */
     disable: oc
       .input(codeInput)
-      .output(z.object({ disabled: z.literal(true) }))
+      .output(lazySchema(() => z.object({ disabled: z.literal(true) })))
       .errors({
         ...denied,
         ...throttled,
@@ -221,39 +248,51 @@ export const security = {
       ),
     /** owner 替丢了手机的人清掉 TOTP 与恢复码（`identity:manage`）。 */
     reset: oc
-      .input(z.object({ principalId: z.string() }))
-      .output(z.object({ principalId: z.string(), reset: z.boolean() }))
+      .input(lazySchema(() => z.object({ principalId: z.string() })))
+      .output(
+        lazySchema(() =>
+          z.object({ principalId: z.string(), reset: z.boolean() }),
+        ),
+      )
       .errors({ ...denied, ...errors.pick("bad_request") })
       .meta(section("identity:manage", "POST", "/api/identity/mfa/reset")),
   },
   sessions: {
     /** 我的活会话；`all` 只给有 `identity:manage` 的人。 */
     list: oc
-      .input(z.object({ all: z.boolean().optional() }).optional())
+      .input(
+        lazySchema(() => z.object({ all: z.boolean().optional() }).optional()),
+      )
       .output(
-        z.object({
-          sessions: z.array(
-            z.object({
-              sessionId: z.string(),
-              principalId: z.string(),
-              deviceId: z.string(),
-              deviceName: z.string(),
-              createdAtMs: z.number(),
-              lastSeenAtMs: z.number(),
-              expiresAtMs: z.number(),
-              remoteIp: z.string(),
-              userAgent: z.string(),
-              current: z.boolean(),
-            }),
-          ),
-        }),
+        lazySchema(() =>
+          z.object({
+            sessions: z.array(
+              z.object({
+                sessionId: z.string(),
+                principalId: z.string(),
+                deviceId: z.string(),
+                deviceName: z.string(),
+                createdAtMs: z.number(),
+                lastSeenAtMs: z.number(),
+                expiresAtMs: z.number(),
+                remoteIp: z.string(),
+                userAgent: z.string(),
+                current: z.boolean(),
+              }),
+            ),
+          }),
+        ),
       )
       .errors(denied)
       .meta(section("identity:read", "GET", "/api/identity/sessions")),
     /** 撤一个会话：自己的随便撤，别人的要 `identity:manage`（否则 404）。 */
     revoke: oc
-      .input(z.object({ sessionId: z.string() }))
-      .output(z.object({ sessionId: z.string(), revoked: z.literal(true) }))
+      .input(lazySchema(() => z.object({ sessionId: z.string() })))
+      .output(
+        lazySchema(() =>
+          z.object({ sessionId: z.string(), revoked: z.literal(true) }),
+        ),
+      )
       .errors({ ...denied, ...errors.pick("bad_request", "not_found") })
       .meta(
         section(
@@ -265,7 +304,7 @@ export const security = {
     /** 「其它设备全部登出」：答撤了几个。 */
     revokeOthers: oc
       .input(none)
-      .output(z.object({ revoked: z.number() }))
+      .output(lazySchema(() => z.object({ revoked: z.number() })))
       .errors(denied)
       .meta(
         section(
@@ -282,8 +321,12 @@ export const security = {
       .errors(denied)
       .meta(section("identity:manage", "GET", "/api/identity/lockouts")),
     clear: oc
-      .input(z.object({ principalId: z.string() }))
-      .output(z.object({ principalId: z.string(), unlocked: z.boolean() }))
+      .input(lazySchema(() => z.object({ principalId: z.string() })))
+      .output(
+        lazySchema(() =>
+          z.object({ principalId: z.string(), unlocked: z.boolean() }),
+        ),
+      )
       .errors({ ...denied, ...errors.pick("bad_request") })
       .meta(
         section(
@@ -305,8 +348,16 @@ export const security = {
       .meta(section("identity:read", "GET", "/api/identity/oauth/providers")),
     /** 设 client secret（只进不出：答「有没有」）。 */
     setSecret: oc
-      .input(z.object({ providerId: z.string(), clientSecret: z.string() }))
-      .output(z.object({ id: z.string(), hasClientSecret: z.boolean() }))
+      .input(
+        lazySchema(() =>
+          z.object({ providerId: z.string(), clientSecret: z.string() }),
+        ),
+      )
+      .output(
+        lazySchema(() =>
+          z.object({ id: z.string(), hasClientSecret: z.boolean() }),
+        ),
+      )
       .errors({ ...denied, ...errors.pick("bad_request", "not_found") })
       .meta(
         section(
@@ -316,8 +367,12 @@ export const security = {
         ),
       ),
     clearSecret: oc
-      .input(z.object({ providerId: z.string() }))
-      .output(z.object({ id: z.string(), hasClientSecret: z.boolean() }))
+      .input(lazySchema(() => z.object({ providerId: z.string() })))
+      .output(
+        lazySchema(() =>
+          z.object({ id: z.string(), hasClientSecret: z.boolean() }),
+        ),
+      )
       .errors({ ...denied, ...errors.pick("not_found") })
       .meta(
         section(
@@ -333,8 +388,12 @@ export const security = {
       .errors(denied)
       .meta(section("identity:read", "GET", "/api/identity/oauth/bindings")),
     unbind: oc
-      .input(z.object({ credentialId: z.string() }))
-      .output(z.object({ credentialId: z.string(), revoked: z.literal(true) }))
+      .input(lazySchema(() => z.object({ credentialId: z.string() })))
+      .output(
+        lazySchema(() =>
+          z.object({ credentialId: z.string(), revoked: z.literal(true) }),
+        ),
+      )
       .errors({ ...denied, ...errors.pick("not_found") })
       .meta(
         section(
@@ -350,7 +409,7 @@ export const security = {
      * 否则要 `identity:manage`。`nextBeforeId` 为 0 表示没有更早的了。
      */
     list: oc
-      .input(auditQueryInputSchema.optional())
+      .input(lazySchema(() => auditQueryInputSchema.optional()))
       .output(auditPageWireSchema)
       .errors({ ...denied, ...errors.pick("bad_request") })
       .meta(section("identity:read", "GET", "/api/identity/audit")),
