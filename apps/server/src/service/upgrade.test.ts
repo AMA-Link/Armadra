@@ -1,9 +1,34 @@
-import { chmodSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const rename = vi.hoisted(() => ({
+  hook: undefined as undefined | ((from: string, to: string) => void),
+}));
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    renameSync: (from: string, to: string) => {
+      rename.hook?.(String(from), String(to));
+      actual.renameSync(from, to);
+    },
+  };
+});
 import {
   PREVIOUS_SUFFIX,
+  candidateChunks,
   UpgradeRefused,
   checkVersion,
   probe,
@@ -119,5 +144,122 @@ describe("替换与回滚", () => {
     const directory = temporary();
     const candidate = script(directory, "candidate", "#!/bin/sh\n");
     expect(() => replace(candidate, directory)).toThrow(/普通文件/);
+  });
+});
+
+describe("main.js 与 chunks/ 作为一个单元", () => {
+  function layout(
+    directory: string,
+    main: string,
+    chunks?: Record<string, string>,
+  ): string {
+    mkdirSync(directory, { recursive: true });
+    const path = script(directory, "main.js", main);
+    if (chunks !== undefined) {
+      mkdirSync(join(directory, "chunks"));
+      for (const [name, body] of Object.entries(chunks)) {
+        writeFileSync(join(directory, "chunks", name), body);
+      }
+    }
+    return path;
+  }
+  const read = (path: string): string => readFileSync(path, "utf8");
+
+  it("新旧都带分块：一起换，换下来的一起留着，回滚一起放回", () => {
+    const root = temporary();
+    const target = layout(join(root, "live"), "旧", { "sentry.cjs": "旧s" });
+    const candidate = layout(join(root, "next"), "新", {
+      "sentry.cjs": "新s",
+      "acme-client.cjs": "新a",
+    });
+    replace(candidate, target);
+    const live = join(root, "live");
+    expect(read(target)).toBe("新");
+    expect(readdirSync(join(live, "chunks")).sort()).toEqual([
+      "acme-client.cjs",
+      "sentry.cjs",
+    ]);
+    expect(read(join(live, "chunks.previous", "sentry.cjs"))).toBe("旧s");
+    // 旁写的临时物都收走了。
+    expect(readdirSync(live).filter((n) => n.includes(".next-"))).toEqual([]);
+
+    rollback(target);
+    expect(read(target)).toBe("旧");
+    expect(read(join(live, "chunks", "sentry.cjs"))).toBe("旧s");
+    expect(existsSync(join(live, "chunks", "acme-client.cjs"))).toBe(false);
+    expect(read(join(live, "chunks.failed", "acme-client.cjs"))).toBe("新a");
+    expect(existsSync(join(live, "chunks.previous"))).toBe(false);
+  });
+
+  it("老安装没有 chunks/、候选有：升级后有，回滚后又没有", () => {
+    const root = temporary();
+    const target = layout(join(root, "live"), "旧");
+    const candidate = layout(join(root, "next"), "新", { "mail.cjs": "m" });
+    replace(candidate, target);
+    const live = join(root, "live");
+    expect(read(join(live, "chunks", "mail.cjs"))).toBe("m");
+    expect(existsSync(join(live, "chunks.previous"))).toBe(false);
+    rollback(target);
+    expect(read(target)).toBe("旧");
+    expect(existsSync(join(live, "chunks"))).toBe(false);
+  });
+
+  it("候选是单文件老构建：目标的 chunks/ 改名留着，回滚放回", () => {
+    const root = temporary();
+    const target = layout(join(root, "live"), "新", { "mail.cjs": "m" });
+    const candidate = layout(join(root, "next"), "老单文件");
+    replace(candidate, target);
+    const live = join(root, "live");
+    expect(read(target)).toBe("老单文件");
+    expect(existsSync(join(live, "chunks"))).toBe(false);
+    expect(read(join(live, "chunks.previous", "mail.cjs"))).toBe("m");
+    rollback(target);
+    expect(read(target)).toBe("新");
+    expect(read(join(live, "chunks", "mail.cjs"))).toBe("m");
+  });
+
+  it("候选引用了分块却没带 chunks/：动磁盘之前就拒绝", () => {
+    const root = temporary();
+    const target = layout(join(root, "live"), "旧", { "a.cjs": "a" });
+    const candidate = layout(
+      join(root, "next"),
+      'import("./chunks/sentry.cjs")',
+    );
+    expect(() => candidateChunks(candidate)).toThrow(/chunks/);
+    expect(() => replace(candidate, target)).toThrow(UpgradeRefused);
+    expect(read(target)).toBe("旧");
+    expect(read(join(root, "live", "chunks", "a.cjs"))).toBe("a");
+    expect(existsSync(target + PREVIOUS_SUFFIX)).toBe(false);
+  });
+
+  it.skipIf(!posix)("chunks/ 里有符号链接就拒绝", () => {
+    const root = temporary();
+    const target = layout(join(root, "live"), "旧");
+    const candidate = layout(join(root, "next"), "新", { "a.cjs": "a" });
+    symlinkSync(
+      "/etc/hosts",
+      join(root, "next", "chunks", "evil.cjs"),
+    );
+    expect(() => replace(candidate, target)).toThrow(/普通文件/);
+    expect(read(target)).toBe("旧");
+  });
+
+  it("换到一半失败：main.js 与 chunks/ 都原样放回", () => {
+    const root = temporary();
+    const target = layout(join(root, "live"), "旧", { "s.cjs": "旧s" });
+    const candidate = layout(join(root, "next"), "新", { "s.cjs": "新s" });
+    const live = join(root, "live");
+    // 让最后一步（staged main.js -> target）失败：此时 main.js 与 chunks/ 都已换位。
+    rename.hook = (from, to) => {
+      if (to === target && from.includes(".next-")) throw new Error("boom");
+    };
+    try {
+      expect(() => replace(candidate, target)).toThrow(/boom/);
+    } finally {
+      rename.hook = undefined;
+    }
+    expect(read(target)).toBe("旧");
+    expect(read(join(live, "chunks", "s.cjs"))).toBe("旧s");
+    expect(readdirSync(live).sort()).toEqual(["chunks", "main.js"]);
   });
 });
