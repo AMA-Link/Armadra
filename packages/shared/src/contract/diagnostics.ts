@@ -3,6 +3,7 @@ import { z } from "zod";
 import { errors } from "./errors.js";
 import { jsonObjectSchema } from "./json.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `diagnostics.*`（契约 §43.8；页面错误上报的形状见 §30，Runtime 健康数字见
@@ -28,40 +29,42 @@ const PATH = "/api/diagnostics/client-error";
 export const RUNTIME_DIAGNOSTICS_PATH = "/api/diagnostics/runtime";
 
 /** `diagnostics.runtime` 的答案（契约 §54）：只有数字与时间戳。 */
-export const runtimeDiagnosticsSchema = z.object({
-  eventLoop: z.object({
-    windowMs: z.number(),
-    p50Ms: z.number(),
-    p99Ms: z.number(),
-    maxMs: z.number(),
-  }),
-  sampling: z.object({
-    intervalMs: z.number(),
-    inFlight: z.boolean(),
-    rounds: z.number().int(),
-    lastRoundMs: z.number().nullable(),
-    maxRoundMs: z.number().nullable(),
-    overlapsSkipped: z.number().int(),
-    timeouts: z.object({
-      ps: z.number().int(),
-      tmux: z.number().int(),
-      probe: z.number().int(),
+export const runtimeDiagnosticsSchema = lazySchema(() =>
+  z.object({
+    eventLoop: z.object({
+      windowMs: z.number(),
+      p50Ms: z.number(),
+      p99Ms: z.number(),
+      maxMs: z.number(),
     }),
-    lastRoundAt: z.string().nullable(),
+    sampling: z.object({
+      intervalMs: z.number(),
+      inFlight: z.boolean(),
+      rounds: z.number().int(),
+      lastRoundMs: z.number().nullable(),
+      maxRoundMs: z.number().nullable(),
+      overlapsSkipped: z.number().int(),
+      timeouts: z.object({
+        ps: z.number().int(),
+        tmux: z.number().int(),
+        probe: z.number().int(),
+      }),
+      lastRoundAt: z.string().nullable(),
+    }),
   }),
-});
+);
 
 export const diagnostics = {
   /** 页面要不要收：`diagnostics.reportPageErrors` 开着、壳的崩溃上报在发。 */
   clientErrorStatus: oc
-    .input(z.object({}).optional())
-    .output(z.object({ enabled: z.boolean() }))
+    .input(lazySchema(() => z.object({}).optional()))
+    .output(lazySchema(() => z.object({ enabled: z.boolean() })))
     .errors(errors.pick("unauthenticated"))
     .meta(meta({ ...base, legacy: { method: "GET", path: PATH } })),
   /** 报一条页面错误；收下答 `accepted: true`（旧路径 `202`）。 */
   reportClientError: oc
     .input(jsonObjectSchema)
-    .output(z.object({ accepted: z.boolean() }))
+    .output(lazySchema(() => z.object({ accepted: z.boolean() })))
     .errors(errors.pick("bad_request", "unauthenticated", "rate_limited"))
     .meta(
       meta({
@@ -74,7 +77,7 @@ export const diagnostics = {
    * 命令行、路径、进程名。资源域没装时 `not_found`。
    */
   runtime: oc
-    .input(z.object({}).optional())
+    .input(lazySchema(() => z.object({}).optional()))
     .output(runtimeDiagnosticsSchema)
     .errors(errors.pick("unauthenticated", "not_found"))
     .meta(

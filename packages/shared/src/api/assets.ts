@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { contextLinkSchema } from "./agents.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `POST /api/workspaces/{id}/assets` — old canvas contract §6.2.
@@ -30,23 +31,27 @@ export const ASSET_MIME_TYPES = [
   "image/bmp",
 ] as const;
 
-export const uploadAssetRequestSchema = z.object({
-  dataUrl: z.string().max(MAX_ASSET_BYTES * 2),
-});
+export const uploadAssetRequestSchema = lazySchema(() =>
+  z.object({
+    dataUrl: z.string().max(MAX_ASSET_BYTES * 2),
+  }),
+);
 
-export const uploadAssetResponseSchema = z.object({
-  /** `<sha256[..16]>.<ext>`; also the last segment of `url` and `path`. */
-  id: z.string(),
-  /** Workspace-relative path (`.armadra/assets/<id>`) — what an agent is handed. */
-  path: z.string(),
-  /**
-   * Runtime-**relative** URL path. The client prefixes its own runtime origin:
-   * the runtime does not know which port it was actually bound to.
-   */
-  url: z.string(),
-  mimeType: z.string(),
-  bytes: z.number().int().nonnegative(),
-});
+export const uploadAssetResponseSchema = lazySchema(() =>
+  z.object({
+    /** `<sha256[..16]>.<ext>`; also the last segment of `url` and `path`. */
+    id: z.string(),
+    /** Workspace-relative path (`.armadra/assets/<id>`) — what an agent is handed. */
+    path: z.string(),
+    /**
+     * Runtime-**relative** URL path. The client prefixes its own runtime origin:
+     * the runtime does not know which port it was actually bound to.
+     */
+    url: z.string(),
+    mimeType: z.string(),
+    bytes: z.number().int().nonnegative(),
+  }),
+);
 
 /**
  * `POST /api/workspaces/{id}/assets/import` — old canvas contract §8, Phase 3.
@@ -57,19 +62,25 @@ export const uploadAssetResponseSchema = z.object({
  * An absolute path may sit outside the workspace (a Finder drag usually comes
  * from `~/Downloads`); a relative one is resolved against the workspace root.
  */
-export const importAssetRequestSchema = z.object({
-  path: z.string().min(1).max(4_096),
-});
+export const importAssetRequestSchema = lazySchema(() =>
+  z.object({
+    path: z.string().min(1).max(4_096),
+  }),
+);
 
-export const contextLinksRequestSchema = z.object({
-  links: z.array(contextLinkSchema).max(64).default([]),
-});
+export const contextLinksRequestSchema = lazySchema(() =>
+  z.object({
+    links: z.array(contextLinkSchema).max(64).default([]),
+  }),
+);
 
-export const contextLinksResponseSchema = z.object({
-  nodeId: z.string(),
-  links: z.array(contextLinkSchema).default([]),
-  updatedAt: z.string().datetime({ offset: true }),
-});
+export const contextLinksResponseSchema = lazySchema(() =>
+  z.object({
+    nodeId: z.string(),
+    links: z.array(contextLinkSchema).default([]),
+    updatedAt: z.string().datetime({ offset: true }),
+  }),
+);
 
 export type ContextLinksRequest = z.infer<typeof contextLinksRequestSchema>;
 export type UploadAssetRequest = z.infer<typeof uploadAssetRequestSchema>;

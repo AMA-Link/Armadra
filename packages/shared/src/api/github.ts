@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { jsonValueSchema } from "../contract/json.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * GitHub 面的记录与枚举（契约 §5、§41）。
@@ -170,7 +171,7 @@ interface Kit<I> {
 }
 
 /** 页面读回的零件：`int64` 回 `bigint`，缺什么补什么。 */
-const decodeKit: Kit<bigint> = {
+const decodeKit = (): Kit<bigint> => ({
   int: z
     .union([z.string(), z.number(), z.bigint()])
     .transform((value) => BigInt(value))
@@ -197,10 +198,10 @@ const decodeKit: Kit<bigint> = {
   list: <T>(schema: z.ZodType<T>) =>
     z.array(schema).catch([]).default([]) as unknown as z.ZodType<T[]>,
   obj: (shape) => z.object(shape),
-};
+});
 
 /** 线上的零件：不变换，枚举是名字，`int64` 是十进制字符串（容忍数字）。 */
-const wireKit: Kit<string | number> = {
+const wireKit = (): Kit<string | number> => ({
   int: z.union([z.string(), z.number()]),
   text: z.string(),
   flag: z.boolean(),
@@ -213,7 +214,7 @@ const wireKit: Kit<string | number> = {
     z.object(shape).catchall(jsonValueSchema) as unknown as z.ZodObject<
       typeof shape
     >,
-};
+});
 
 /* -------------------------------------------------------------------------- */
 /*                                  记录                                       */
@@ -539,102 +540,200 @@ function records<I>(k: Kit<I>) {
   };
 }
 
-const decoded = records(decodeKit);
-const wire = records(wireKit);
+let decodedCache: ReturnType<typeof records<bigint>> | undefined;
+const decoded = () => (decodedCache ??= records(decodeKit()));
+let wireCache: ReturnType<typeof records<string | number>> | undefined;
+const wire = () => (wireCache ??= records(wireKit()));
 
 /* 页面读回的形状 */
-export const githubRepositoryRefSchema = decoded.githubRepositoryRefSchema;
-export const githubUserSchema = decoded.githubUserSchema;
-export const githubLabelSchema = decoded.githubLabelSchema;
-export const githubMilestoneSchema = decoded.githubMilestoneSchema;
-export const githubRateLimitSchema = decoded.githubRateLimitSchema;
-export const githubCredentialStatusSchema =
-  decoded.githubCredentialStatusSchema;
-export const githubRepositorySchema = decoded.githubRepositorySchema;
-export const resolveGithubRepositoryResponseSchema =
-  decoded.resolveGithubRepositoryResponseSchema;
-export const githubIssueSchema = decoded.githubIssueSchema;
-export const githubCommentSchema = decoded.githubCommentSchema;
-export const githubIssueFilterSchema = decoded.githubIssueFilterSchema;
-export const githubStatusGroupSchema = decoded.githubStatusGroupSchema;
-export const githubStateCouplingSchema = decoded.githubStateCouplingSchema;
-export const githubStatusMappingSchema = decoded.githubStatusMappingSchema;
-export const githubWriteOutcomeSchema = decoded.githubWriteOutcomeSchema;
-export const githubCheckRunSchema = decoded.githubCheckRunSchema;
-export const githubCheckSummarySchema = decoded.githubCheckSummarySchema;
-export const githubReviewSchema = decoded.githubReviewSchema;
-export const githubReviewCommentSchema = decoded.githubReviewCommentSchema;
-export const githubPullFileSchema = decoded.githubPullFileSchema;
-export const githubPullRequestSchema = decoded.githubPullRequestSchema;
-export const githubPullFilterSchema = decoded.githubPullFilterSchema;
-export const githubExternalReferenceSchema =
-  decoded.githubExternalReferenceSchema;
-export const listGithubIssuesResponseSchema =
-  decoded.listGithubIssuesResponseSchema;
-export const getGithubIssueResponseSchema =
-  decoded.getGithubIssueResponseSchema;
-export const moveGithubIssueResponseSchema =
-  decoded.moveGithubIssueResponseSchema;
-export const listGithubPullsResponseSchema =
-  decoded.listGithubPullsResponseSchema;
-export const getGithubPullResponseSchema = decoded.getGithubPullResponseSchema;
-export const mergeGithubPullResponseSchema =
-  decoded.mergeGithubPullResponseSchema;
-export const rerunGithubChecksResponseSchema =
-  decoded.rerunGithubChecksResponseSchema;
-export const deleteGithubBranchResponseSchema =
-  decoded.deleteGithubBranchResponseSchema;
-export const listGithubReferencesResponseSchema =
-  decoded.listGithubReferencesResponseSchema;
-export const unlinkGithubReferenceResponseSchema =
-  decoded.unlinkGithubReferenceResponseSchema;
+export const githubRepositoryRefSchema = lazySchema(
+  () => decoded().githubRepositoryRefSchema,
+);
+export const githubUserSchema = lazySchema(() => decoded().githubUserSchema);
+export const githubLabelSchema = lazySchema(() => decoded().githubLabelSchema);
+export const githubMilestoneSchema = lazySchema(
+  () => decoded().githubMilestoneSchema,
+);
+export const githubRateLimitSchema = lazySchema(
+  () => decoded().githubRateLimitSchema,
+);
+export const githubCredentialStatusSchema = lazySchema(
+  () => decoded().githubCredentialStatusSchema,
+);
+export const githubRepositorySchema = lazySchema(
+  () => decoded().githubRepositorySchema,
+);
+export const resolveGithubRepositoryResponseSchema = lazySchema(
+  () => decoded().resolveGithubRepositoryResponseSchema,
+);
+export const githubIssueSchema = lazySchema(() => decoded().githubIssueSchema);
+export const githubCommentSchema = lazySchema(
+  () => decoded().githubCommentSchema,
+);
+export const githubIssueFilterSchema = lazySchema(
+  () => decoded().githubIssueFilterSchema,
+);
+export const githubStatusGroupSchema = lazySchema(
+  () => decoded().githubStatusGroupSchema,
+);
+export const githubStateCouplingSchema = lazySchema(
+  () => decoded().githubStateCouplingSchema,
+);
+export const githubStatusMappingSchema = lazySchema(
+  () => decoded().githubStatusMappingSchema,
+);
+export const githubWriteOutcomeSchema = lazySchema(
+  () => decoded().githubWriteOutcomeSchema,
+);
+export const githubCheckRunSchema = lazySchema(
+  () => decoded().githubCheckRunSchema,
+);
+export const githubCheckSummarySchema = lazySchema(
+  () => decoded().githubCheckSummarySchema,
+);
+export const githubReviewSchema = lazySchema(
+  () => decoded().githubReviewSchema,
+);
+export const githubReviewCommentSchema = lazySchema(
+  () => decoded().githubReviewCommentSchema,
+);
+export const githubPullFileSchema = lazySchema(
+  () => decoded().githubPullFileSchema,
+);
+export const githubPullRequestSchema = lazySchema(
+  () => decoded().githubPullRequestSchema,
+);
+export const githubPullFilterSchema = lazySchema(
+  () => decoded().githubPullFilterSchema,
+);
+export const githubExternalReferenceSchema = lazySchema(
+  () => decoded().githubExternalReferenceSchema,
+);
+export const listGithubIssuesResponseSchema = lazySchema(
+  () => decoded().listGithubIssuesResponseSchema,
+);
+export const getGithubIssueResponseSchema = lazySchema(
+  () => decoded().getGithubIssueResponseSchema,
+);
+export const moveGithubIssueResponseSchema = lazySchema(
+  () => decoded().moveGithubIssueResponseSchema,
+);
+export const listGithubPullsResponseSchema = lazySchema(
+  () => decoded().listGithubPullsResponseSchema,
+);
+export const getGithubPullResponseSchema = lazySchema(
+  () => decoded().getGithubPullResponseSchema,
+);
+export const mergeGithubPullResponseSchema = lazySchema(
+  () => decoded().mergeGithubPullResponseSchema,
+);
+export const rerunGithubChecksResponseSchema = lazySchema(
+  () => decoded().rerunGithubChecksResponseSchema,
+);
+export const deleteGithubBranchResponseSchema = lazySchema(
+  () => decoded().deleteGithubBranchResponseSchema,
+);
+export const listGithubReferencesResponseSchema = lazySchema(
+  () => decoded().listGithubReferencesResponseSchema,
+);
+export const unlinkGithubReferenceResponseSchema = lazySchema(
+  () => decoded().unlinkGithubReferenceResponseSchema,
+);
 
 /* 线上的形状（契约出参） */
-export const githubRepositoryRefWireSchema = wire.githubRepositoryRefSchema;
-export const githubUserWireSchema = wire.githubUserSchema;
-export const githubLabelWireSchema = wire.githubLabelSchema;
-export const githubMilestoneWireSchema = wire.githubMilestoneSchema;
-export const githubRateLimitWireSchema = wire.githubRateLimitSchema;
-export const githubCredentialStatusWireSchema =
-  wire.githubCredentialStatusSchema;
-export const githubRepositoryWireSchema = wire.githubRepositorySchema;
-export const resolveGithubRepositoryResponseWireSchema =
-  wire.resolveGithubRepositoryResponseSchema;
-export const githubIssueWireSchema = wire.githubIssueSchema;
-export const githubCommentWireSchema = wire.githubCommentSchema;
-export const githubIssueFilterWireSchema = wire.githubIssueFilterSchema;
-export const githubStatusGroupWireSchema = wire.githubStatusGroupSchema;
-export const githubStateCouplingWireSchema = wire.githubStateCouplingSchema;
-export const githubStatusMappingWireSchema = wire.githubStatusMappingSchema;
-export const githubWriteOutcomeWireSchema = wire.githubWriteOutcomeSchema;
-export const githubCheckRunWireSchema = wire.githubCheckRunSchema;
-export const githubCheckSummaryWireSchema = wire.githubCheckSummarySchema;
-export const githubReviewWireSchema = wire.githubReviewSchema;
-export const githubReviewCommentWireSchema = wire.githubReviewCommentSchema;
-export const githubPullFileWireSchema = wire.githubPullFileSchema;
-export const githubPullRequestWireSchema = wire.githubPullRequestSchema;
-export const githubPullFilterWireSchema = wire.githubPullFilterSchema;
-export const githubExternalReferenceWireSchema =
-  wire.githubExternalReferenceSchema;
-export const listGithubIssuesResponseWireSchema =
-  wire.listGithubIssuesResponseSchema;
-export const getGithubIssueResponseWireSchema =
-  wire.getGithubIssueResponseSchema;
-export const moveGithubIssueResponseWireSchema =
-  wire.moveGithubIssueResponseSchema;
-export const listGithubPullsResponseWireSchema =
-  wire.listGithubPullsResponseSchema;
-export const getGithubPullResponseWireSchema = wire.getGithubPullResponseSchema;
-export const mergeGithubPullResponseWireSchema =
-  wire.mergeGithubPullResponseSchema;
-export const rerunGithubChecksResponseWireSchema =
-  wire.rerunGithubChecksResponseSchema;
-export const deleteGithubBranchResponseWireSchema =
-  wire.deleteGithubBranchResponseSchema;
-export const listGithubReferencesResponseWireSchema =
-  wire.listGithubReferencesResponseSchema;
-export const unlinkGithubReferenceResponseWireSchema =
-  wire.unlinkGithubReferenceResponseSchema;
+export const githubRepositoryRefWireSchema = lazySchema(
+  () => wire().githubRepositoryRefSchema,
+);
+export const githubUserWireSchema = lazySchema(() => wire().githubUserSchema);
+export const githubLabelWireSchema = lazySchema(() => wire().githubLabelSchema);
+export const githubMilestoneWireSchema = lazySchema(
+  () => wire().githubMilestoneSchema,
+);
+export const githubRateLimitWireSchema = lazySchema(
+  () => wire().githubRateLimitSchema,
+);
+export const githubCredentialStatusWireSchema = lazySchema(
+  () => wire().githubCredentialStatusSchema,
+);
+export const githubRepositoryWireSchema = lazySchema(
+  () => wire().githubRepositorySchema,
+);
+export const resolveGithubRepositoryResponseWireSchema = lazySchema(
+  () => wire().resolveGithubRepositoryResponseSchema,
+);
+export const githubIssueWireSchema = lazySchema(() => wire().githubIssueSchema);
+export const githubCommentWireSchema = lazySchema(
+  () => wire().githubCommentSchema,
+);
+export const githubIssueFilterWireSchema = lazySchema(
+  () => wire().githubIssueFilterSchema,
+);
+export const githubStatusGroupWireSchema = lazySchema(
+  () => wire().githubStatusGroupSchema,
+);
+export const githubStateCouplingWireSchema = lazySchema(
+  () => wire().githubStateCouplingSchema,
+);
+export const githubStatusMappingWireSchema = lazySchema(
+  () => wire().githubStatusMappingSchema,
+);
+export const githubWriteOutcomeWireSchema = lazySchema(
+  () => wire().githubWriteOutcomeSchema,
+);
+export const githubCheckRunWireSchema = lazySchema(
+  () => wire().githubCheckRunSchema,
+);
+export const githubCheckSummaryWireSchema = lazySchema(
+  () => wire().githubCheckSummarySchema,
+);
+export const githubReviewWireSchema = lazySchema(
+  () => wire().githubReviewSchema,
+);
+export const githubReviewCommentWireSchema = lazySchema(
+  () => wire().githubReviewCommentSchema,
+);
+export const githubPullFileWireSchema = lazySchema(
+  () => wire().githubPullFileSchema,
+);
+export const githubPullRequestWireSchema = lazySchema(
+  () => wire().githubPullRequestSchema,
+);
+export const githubPullFilterWireSchema = lazySchema(
+  () => wire().githubPullFilterSchema,
+);
+export const githubExternalReferenceWireSchema = lazySchema(
+  () => wire().githubExternalReferenceSchema,
+);
+export const listGithubIssuesResponseWireSchema = lazySchema(
+  () => wire().listGithubIssuesResponseSchema,
+);
+export const getGithubIssueResponseWireSchema = lazySchema(
+  () => wire().getGithubIssueResponseSchema,
+);
+export const moveGithubIssueResponseWireSchema = lazySchema(
+  () => wire().moveGithubIssueResponseSchema,
+);
+export const listGithubPullsResponseWireSchema = lazySchema(
+  () => wire().listGithubPullsResponseSchema,
+);
+export const getGithubPullResponseWireSchema = lazySchema(
+  () => wire().getGithubPullResponseSchema,
+);
+export const mergeGithubPullResponseWireSchema = lazySchema(
+  () => wire().mergeGithubPullResponseSchema,
+);
+export const rerunGithubChecksResponseWireSchema = lazySchema(
+  () => wire().rerunGithubChecksResponseSchema,
+);
+export const deleteGithubBranchResponseWireSchema = lazySchema(
+  () => wire().deleteGithubBranchResponseSchema,
+);
+export const listGithubReferencesResponseWireSchema = lazySchema(
+  () => wire().listGithubReferencesResponseSchema,
+);
+export const unlinkGithubReferenceResponseWireSchema = lazySchema(
+  () => wire().unlinkGithubReferenceResponseSchema,
+);
 
 export type GithubRepositoryRef = z.infer<typeof githubRepositoryRefSchema>;
 export type GithubUser = z.infer<typeof githubUserSchema>;

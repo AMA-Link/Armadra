@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { AGENT_IDS } from "../agents.js";
 import { PERMISSION_MODES } from "../domain/primitives.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * Workflows and runners (contract §15, docs/design/coordinator-agent.md §5).
@@ -17,7 +18,9 @@ import { PERMISSION_MODES } from "../domain/primitives.js";
 
 /** The three step kinds of a workflow draft. */
 export const WORKFLOW_STEP_KINDS = ["prompt", "collect", "gate"] as const;
-export const workflowStepKindSchema = z.enum(WORKFLOW_STEP_KINDS);
+export const workflowStepKindSchema = lazySchema(() =>
+  z.enum(WORKFLOW_STEP_KINDS),
+);
 
 export type WorkflowStepKind = (typeof WORKFLOW_STEP_KINDS)[number];
 
@@ -48,7 +51,7 @@ export const WORKFLOW_LIMITS = {
 
 /** 角色的模型档位（§2.1）。 */
 export const WORKFLOW_TIERS = ["light", "standard", "strong", "max"] as const;
-export const workflowTierSchema = z.enum(WORKFLOW_TIERS);
+export const workflowTierSchema = lazySchema(() => z.enum(WORKFLOW_TIERS));
 export type WorkflowTier = (typeof WORKFLOW_TIERS)[number];
 
 /** `role.id`, `step.id`: short identifiers a prompt can name. */
@@ -59,187 +62,225 @@ const CUSTOM_AGENT_PATTERN = /^custom:[A-Za-z0-9._:-]{1,64}$/;
 
 export const WORKFLOW_PARAM_TYPES = ["string", "path", "text"] as const;
 
-const workflowId = z.string().regex(WORKFLOW_ID_PATTERN);
+const workflowId = lazySchema(() => z.string().regex(WORKFLOW_ID_PATTERN));
 
 /** A registry id or a `custom:` id. */
-export const workflowAgentIdSchema = z
-  .string()
-  .refine(
-    (value) =>
-      (AGENT_IDS as readonly string[]).includes(value) ||
-      CUSTOM_AGENT_PATTERN.test(value),
-    { message: "unknown agentId" },
-  );
+export const workflowAgentIdSchema = lazySchema(() =>
+  z
+    .string()
+    .refine(
+      (value) =>
+        (AGENT_IDS as readonly string[]).includes(value) ||
+        CUSTOM_AGENT_PATTERN.test(value),
+      { message: "unknown agentId" },
+    ),
+);
 
-export const workflowParamSchema = z.object({
-  name: z.string().regex(WORKFLOW_PARAM_PATTERN),
-  type: z.enum(WORKFLOW_PARAM_TYPES).default("string"),
-  label: z.string().max(160).nullish(),
-  default: z.string().max(WORKFLOW_LIMITS.paramValue).nullish(),
-});
+export const workflowParamSchema = lazySchema(() =>
+  z.object({
+    name: z.string().regex(WORKFLOW_PARAM_PATTERN),
+    type: z.enum(WORKFLOW_PARAM_TYPES).default("string"),
+    label: z.string().max(160).nullish(),
+    default: z.string().max(WORKFLOW_LIMITS.paramValue).nullish(),
+  }),
+);
 
-export const workflowRoleSchema = z.object({
-  id: workflowId,
-  agentId: workflowAgentIdSchema,
-  title: z.string().min(1).max(160).nullish(),
-  permissionMode: z.enum(PERMISSION_MODES).nullish(),
-  model: z.string().min(1).max(WORKFLOW_LIMITS.model).nullish(),
-  worktree: z.string().min(1).max(200).nullish(),
-  tier: workflowTierSchema.nullish(),
-});
+export const workflowRoleSchema = lazySchema(() =>
+  z.object({
+    id: workflowId,
+    agentId: workflowAgentIdSchema,
+    title: z.string().min(1).max(160).nullish(),
+    permissionMode: z.enum(PERMISSION_MODES).nullish(),
+    model: z.string().min(1).max(WORKFLOW_LIMITS.model).nullish(),
+    worktree: z.string().min(1).max(200).nullish(),
+    tier: workflowTierSchema.nullish(),
+  }),
+);
 
-export const workflowLinkSchema = z.object({
-  from: workflowId,
-  to: workflowId,
-  role: z.enum(["peer", "supervises"]).default("peer"),
-});
+export const workflowLinkSchema = lazySchema(() =>
+  z.object({
+    from: workflowId,
+    to: workflowId,
+    role: z.enum(["peer", "supervises"]).default("peer"),
+  }),
+);
 
-const after = z.array(workflowId).max(WORKFLOW_LIMITS.steps).default([]);
-const promptText = z.string().min(1).max(WORKFLOW_LIMITS.prompt);
+const after = lazySchema(() =>
+  z.array(workflowId).max(WORKFLOW_LIMITS.steps).default([]),
+);
+const promptText = lazySchema(() =>
+  z.string().min(1).max(WORKFLOW_LIMITS.prompt),
+);
 
 /** `collect` 的验证说明：命令由汇总角色自己执行，core 不跑（§2.6）。 */
-export const workflowVerifySchema = z
-  .object({
-    commands: z
-      .array(z.string().min(1).max(WORKFLOW_LIMITS.verifyCommand))
-      .max(WORKFLOW_LIMITS.verifyCommands)
-      .nullish(),
-    checklist: z
-      .array(z.string().min(1).max(WORKFLOW_LIMITS.verifyItem))
-      .max(WORKFLOW_LIMITS.verifyChecklist)
-      .nullish(),
-  })
-  .refine(
-    (verify) =>
-      (verify.commands?.length ?? 0) + (verify.checklist?.length ?? 0) > 0,
-    { message: "verify needs commands or checklist" },
-  );
+export const workflowVerifySchema = lazySchema(() =>
+  z
+    .object({
+      commands: z
+        .array(z.string().min(1).max(WORKFLOW_LIMITS.verifyCommand))
+        .max(WORKFLOW_LIMITS.verifyCommands)
+        .nullish(),
+      checklist: z
+        .array(z.string().min(1).max(WORKFLOW_LIMITS.verifyItem))
+        .max(WORKFLOW_LIMITS.verifyChecklist)
+        .nullish(),
+    })
+    .refine(
+      (verify) =>
+        (verify.commands?.length ?? 0) + (verify.checklist?.length ?? 0) > 0,
+      { message: "verify needs commands or checklist" },
+    ),
+);
 
 /** 共享约定：`owns` 的键是角色 id（键是否在草案里由草案级检查）。 */
-export const workflowContractSchema = z.object({
-  text: z.string().max(WORKFLOW_LIMITS.contractText).nullish(),
-  owns: z
-    .record(
-      z.string(),
-      z
-        .array(z.string().max(WORKFLOW_LIMITS.ownsGlob))
-        .max(WORKFLOW_LIMITS.ownsGlobs),
-    )
-    .nullish(),
-});
+export const workflowContractSchema = lazySchema(() =>
+  z.object({
+    text: z.string().max(WORKFLOW_LIMITS.contractText).nullish(),
+    owns: z
+      .record(
+        z.string(),
+        z
+          .array(z.string().max(WORKFLOW_LIMITS.ownsGlob))
+          .max(WORKFLOW_LIMITS.ownsGlobs),
+      )
+      .nullish(),
+  }),
+);
 
-export const workflowPromptStepSchema = z.object({
-  id: workflowId,
-  kind: z.literal("prompt"),
-  role: workflowId,
-  prompt: promptText,
-  after,
-});
+export const workflowPromptStepSchema = lazySchema(() =>
+  z.object({
+    id: workflowId,
+    kind: z.literal("prompt"),
+    role: workflowId,
+    prompt: promptText,
+    after,
+  }),
+);
 
-export const workflowCollectStepSchema = z.object({
-  id: workflowId,
-  kind: z.literal("collect"),
-  role: workflowId,
-  from: z.array(workflowId).min(1).max(WORKFLOW_LIMITS.steps),
-  prompt: promptText,
-  after,
-  verify: workflowVerifySchema.nullish(),
-  maxRetries: z.number().int().min(0).max(WORKFLOW_LIMITS.maxRetries).nullish(),
-});
+export const workflowCollectStepSchema = lazySchema(() =>
+  z.object({
+    id: workflowId,
+    kind: z.literal("collect"),
+    role: workflowId,
+    from: z.array(workflowId).min(1).max(WORKFLOW_LIMITS.steps),
+    prompt: promptText,
+    after,
+    verify: workflowVerifySchema.nullish(),
+    maxRetries: z
+      .number()
+      .int()
+      .min(0)
+      .max(WORKFLOW_LIMITS.maxRetries)
+      .nullish(),
+  }),
+);
 
-export const workflowGateStepSchema = z.object({
-  id: workflowId,
-  kind: z.literal("gate"),
-  label: z.string().min(1).max(160),
-  after,
-});
+export const workflowGateStepSchema = lazySchema(() =>
+  z.object({
+    id: workflowId,
+    kind: z.literal("gate"),
+    label: z.string().min(1).max(160),
+    after,
+  }),
+);
 
-export const workflowStepSchema = z.discriminatedUnion("kind", [
-  workflowPromptStepSchema,
-  workflowCollectStepSchema,
-  workflowGateStepSchema,
-]);
+export const workflowStepSchema = lazySchema(() =>
+  z.discriminatedUnion("kind", [
+    workflowPromptStepSchema,
+    workflowCollectStepSchema,
+    workflowGateStepSchema,
+  ]),
+);
 
-export const workflowSourceSchema = z.object({
-  boardId: z.string().nullish(),
-  nodeIds: z.array(z.string()).max(64).nullish(),
-  proposedBy: z.string().max(64).nullish(),
-  sessionId: z.string().max(200).nullish(),
-});
+export const workflowSourceSchema = lazySchema(() =>
+  z.object({
+    boardId: z.string().nullish(),
+    nodeIds: z.array(z.string()).max(64).nullish(),
+    proposedBy: z.string().max(64).nullish(),
+    sessionId: z.string().max(200).nullish(),
+  }),
+);
 
 /**
  * The draft JSON (contract §15.1). A template's body is the same shape.
  * `version` is the format number (v2 writes 2, any integer >= 1 is read); the
  * template revision lives in the template row (`baseVersion`).
  */
-export const workflowDraftSchema = z
-  .object({
-    version: z.number().int().min(1),
-    title: z.string().min(1).max(WORKFLOW_LIMITS.title),
-    params: z
-      .array(workflowParamSchema)
-      .max(WORKFLOW_LIMITS.params)
-      .default([]),
-    roles: z.array(workflowRoleSchema).min(1).max(WORKFLOW_LIMITS.roles),
-    links: z.array(workflowLinkSchema).max(WORKFLOW_LIMITS.links).default([]),
-    steps: z.array(workflowStepSchema).min(1).max(WORKFLOW_LIMITS.steps),
-    source: workflowSourceSchema.nullish(),
-    description: z.string().max(WORKFLOW_LIMITS.description).nullish(),
-    contract: workflowContractSchema.nullish(),
-  })
-  .superRefine((draft, context) => {
-    const issue = (message: string, path: (string | number)[]) =>
-      context.addIssue({ code: "custom", message, path });
-    const unique = (ids: string[], where: string) => {
-      const seen = new Set<string>();
-      ids.forEach((id, index) => {
-        if (seen.has(id)) issue(`duplicate ${where} id ${id}`, [where, index]);
-        seen.add(id);
+export const workflowDraftSchema = lazySchema(() =>
+  z
+    .object({
+      version: z.number().int().min(1),
+      title: z.string().min(1).max(WORKFLOW_LIMITS.title),
+      params: z
+        .array(workflowParamSchema)
+        .max(WORKFLOW_LIMITS.params)
+        .default([]),
+      roles: z.array(workflowRoleSchema).min(1).max(WORKFLOW_LIMITS.roles),
+      links: z.array(workflowLinkSchema).max(WORKFLOW_LIMITS.links).default([]),
+      steps: z.array(workflowStepSchema).min(1).max(WORKFLOW_LIMITS.steps),
+      source: workflowSourceSchema.nullish(),
+      description: z.string().max(WORKFLOW_LIMITS.description).nullish(),
+      contract: workflowContractSchema.nullish(),
+    })
+    .superRefine((draft, context) => {
+      const issue = (message: string, path: (string | number)[]) =>
+        context.addIssue({ code: "custom", message, path });
+      const unique = (ids: string[], where: string) => {
+        const seen = new Set<string>();
+        ids.forEach((id, index) => {
+          if (seen.has(id))
+            issue(`duplicate ${where} id ${id}`, [where, index]);
+          seen.add(id);
+        });
+        return seen;
+      };
+      unique(
+        draft.params.map((param) => param.name),
+        "params",
+      );
+      const roles = unique(
+        draft.roles.map((role) => role.id),
+        "roles",
+      );
+      const steps = unique(
+        draft.steps.map((step) => step.id),
+        "steps",
+      );
+      for (const roleId of Object.keys(draft.contract?.owns ?? {})) {
+        if (!roles.has(roleId))
+          issue(`unknown role ${roleId} in owns`, ["contract", "owns", roleId]);
+      }
+      draft.links.forEach((link, index) => {
+        if (
+          !roles.has(link.from) ||
+          !roles.has(link.to) ||
+          link.from === link.to
+        )
+          issue("link must join two different roles", ["links", index]);
       });
-      return seen;
-    };
-    unique(
-      draft.params.map((param) => param.name),
-      "params",
-    );
-    const roles = unique(
-      draft.roles.map((role) => role.id),
-      "roles",
-    );
-    const steps = unique(
-      draft.steps.map((step) => step.id),
-      "steps",
-    );
-    for (const roleId of Object.keys(draft.contract?.owns ?? {})) {
-      if (!roles.has(roleId))
-        issue(`unknown role ${roleId} in owns`, ["contract", "owns", roleId]);
-    }
-    draft.links.forEach((link, index) => {
-      if (!roles.has(link.from) || !roles.has(link.to) || link.from === link.to)
-        issue("link must join two different roles", ["links", index]);
-    });
-    draft.steps.forEach((step, index) => {
-      if (step.kind !== "gate" && !roles.has(step.role))
-        issue(`unknown role ${step.role}`, ["steps", index, "role"]);
-      for (const id of step.after) {
-        if (!steps.has(id) || id === step.id)
-          issue(`unknown step ${id} in after`, ["steps", index, "after"]);
-      }
-      if (step.kind === "collect") {
-        if (step.maxRetries != null && !step.verify)
-          issue("maxRetries needs verify", ["steps", index, "maxRetries"]);
-        for (const id of step.from) {
-          if (!step.after.includes(id))
-            issue(`collect source ${id} must be in after`, [
-              "steps",
-              index,
-              "from",
-            ]);
+      draft.steps.forEach((step, index) => {
+        if (step.kind !== "gate" && !roles.has(step.role))
+          issue(`unknown role ${step.role}`, ["steps", index, "role"]);
+        for (const id of step.after) {
+          if (!steps.has(id) || id === step.id)
+            issue(`unknown step ${id} in after`, ["steps", index, "after"]);
         }
-      }
-    });
-    if (hasCycle(draft.steps)) issue("after has a cycle", ["steps"]);
-  });
+        if (step.kind === "collect") {
+          if (step.maxRetries != null && !step.verify)
+            issue("maxRetries needs verify", ["steps", index, "maxRetries"]);
+          for (const id of step.from) {
+            if (!step.after.includes(id))
+              issue(`collect source ${id} must be in after`, [
+                "steps",
+                index,
+                "from",
+              ]);
+          }
+        }
+      });
+      if (hasCycle(draft.steps)) issue("after has a cycle", ["steps"]);
+    }),
+);
 
 function hasCycle(
   steps: readonly { readonly id: string; readonly after: readonly string[] }[],
@@ -272,29 +313,33 @@ export const WORKFLOW_DRAFT_STATUSES = [
   "discarded",
 ] as const;
 
-export const workflowDraftRowSchema = z.object({
-  id: z.string(),
-  workspaceId: z.string(),
-  boardId: z.string(),
-  proposerNodeId: z.string().nullable(),
-  status: z.enum(WORKFLOW_DRAFT_STATUSES),
-  templateId: z.string().nullable(),
-  draft: workflowDraftSchema,
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
+export const workflowDraftRowSchema = lazySchema(() =>
+  z.object({
+    id: z.string(),
+    workspaceId: z.string(),
+    boardId: z.string(),
+    proposerNodeId: z.string().nullable(),
+    status: z.enum(WORKFLOW_DRAFT_STATUSES),
+    templateId: z.string().nullable(),
+    draft: workflowDraftSchema,
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  }),
+);
 
-export const workflowTemplateSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  version: z.number().int().min(1),
-  createdFromDraft: z.string().nullable(),
-  /** 来自哪份项目级工作流文件；旧服务器不带。 */
-  fileRef: z.string().nullable().optional(),
-  template: workflowDraftSchema,
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
+export const workflowTemplateSchema = lazySchema(() =>
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    version: z.number().int().min(1),
+    createdFromDraft: z.string().nullable(),
+    /** 来自哪份项目级工作流文件；旧服务器不带。 */
+    fileRef: z.string().nullable().optional(),
+    template: workflowDraftSchema,
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  }),
+);
 
 /* ------------------------------- §15.3 ------------------------------------ */
 
@@ -318,58 +363,66 @@ export const WORKFLOW_STEP_STATUSES = [
 
 export const WORKFLOW_GATE_DECISIONS = ["approve", "reject"] as const;
 
-export const workflowStepOutputSchema = z.object({
-  key: z.string(),
-  body: z.string(),
-  at: z.string(),
-  /** The node the `post` was addressed to. */
-  target: z.string(),
-});
+export const workflowStepOutputSchema = lazySchema(() =>
+  z.object({
+    key: z.string(),
+    body: z.string(),
+    at: z.string(),
+    /** The node the `post` was addressed to. */
+    target: z.string(),
+  }),
+);
 
-export const workflowStepVerdictSchema = z.object({
-  pass: z.boolean(),
-  issues: z.array(
-    z.object({
-      role: z.string().nullable(),
-      text: z.string().max(WORKFLOW_LIMITS.verdictIssue),
-    }),
-  ),
-});
+export const workflowStepVerdictSchema = lazySchema(() =>
+  z.object({
+    pass: z.boolean(),
+    issues: z.array(
+      z.object({
+        role: z.string().nullable(),
+        text: z.string().max(WORKFLOW_LIMITS.verdictIssue),
+      }),
+    ),
+  }),
+);
 
-export const workflowRunStepSchema = z.object({
-  stepId: z.string(),
-  kind: workflowStepKindSchema,
-  role: z.string().nullable(),
-  status: z.enum(WORKFLOW_STEP_STATUSES),
-  nodeId: z.string().nullable(),
-  startedAt: z.string().nullable(),
-  endedAt: z.string().nullable(),
-  reason: z.string().nullable(),
-  outputs: z.array(workflowStepOutputSchema),
-  decision: z.enum(WORKFLOW_GATE_DECISIONS).nullable(),
-  note: z.string().nullable(),
-  /** 验证退回的轮次（0 起）；旧服务器不带。 */
-  round: z.number().int().min(0).optional(),
-  /** 最近一次验证结论；旧服务器不带。 */
-  verdict: workflowStepVerdictSchema.nullable().optional(),
-});
+export const workflowRunStepSchema = lazySchema(() =>
+  z.object({
+    stepId: z.string(),
+    kind: workflowStepKindSchema,
+    role: z.string().nullable(),
+    status: z.enum(WORKFLOW_STEP_STATUSES),
+    nodeId: z.string().nullable(),
+    startedAt: z.string().nullable(),
+    endedAt: z.string().nullable(),
+    reason: z.string().nullable(),
+    outputs: z.array(workflowStepOutputSchema),
+    decision: z.enum(WORKFLOW_GATE_DECISIONS).nullable(),
+    note: z.string().nullable(),
+    /** 验证退回的轮次（0 起）；旧服务器不带。 */
+    round: z.number().int().min(0).optional(),
+    /** 最近一次验证结论；旧服务器不带。 */
+    verdict: workflowStepVerdictSchema.nullable().optional(),
+  }),
+);
 
-export const workflowRunSchema = z.object({
-  id: z.string(),
-  templateId: z.string(),
-  templateVersion: z.number().int(),
-  title: z.string(),
-  workspaceId: z.string(),
-  boardId: z.string(),
-  frameId: z.string().nullable(),
-  params: z.record(z.string(), z.string()),
-  status: z.enum(WORKFLOW_RUN_STATUSES),
-  reason: z.string().nullable(),
-  roles: z.record(z.string(), z.string()),
-  startedAt: z.string(),
-  endedAt: z.string().nullable(),
-  steps: z.array(workflowRunStepSchema),
-});
+export const workflowRunSchema = lazySchema(() =>
+  z.object({
+    id: z.string(),
+    templateId: z.string(),
+    templateVersion: z.number().int(),
+    title: z.string(),
+    workspaceId: z.string(),
+    boardId: z.string(),
+    frameId: z.string().nullable(),
+    params: z.record(z.string(), z.string()),
+    status: z.enum(WORKFLOW_RUN_STATUSES),
+    reason: z.string().nullable(),
+    roles: z.record(z.string(), z.string()),
+    startedAt: z.string(),
+    endedAt: z.string().nullable(),
+    steps: z.array(workflowRunStepSchema),
+  }),
+);
 
 export type WorkflowRunJson = z.infer<typeof workflowRunSchema>;
 export type WorkflowRunStepJson = z.infer<typeof workflowRunStepSchema>;
@@ -411,100 +464,120 @@ export const WORK_ITEM_STAGES = [
 ] as const;
 export type WorkItemStage = (typeof WORK_ITEM_STAGES)[number];
 
-export const workItemReportSchema = z.object({
-  state: z.enum(WORK_ITEM_REPORT_STATES),
-  summary: z.string(),
-  at: z.string(),
-});
+export const workItemReportSchema = lazySchema(() =>
+  z.object({
+    state: z.enum(WORK_ITEM_REPORT_STATES),
+    summary: z.string(),
+    at: z.string(),
+  }),
+);
 
-export const workItemAttentionSchema = z.object({
-  question: z.string(),
-  raisedAt: z.string(),
-});
+export const workItemAttentionSchema = lazySchema(() =>
+  z.object({
+    question: z.string(),
+    raisedAt: z.string(),
+  }),
+);
 
 /** 协调者经 `canvas notify` 对人说的最新一句话（§101.2）：页面显示在成员行下面。 */
-export const workItemReplySchema = z.object({
-  purpose: z.enum(["answer", "result", "attention"]),
-  text: z.string(),
-  at: z.string(),
-  read: z.boolean(),
-});
+export const workItemReplySchema = lazySchema(() =>
+  z.object({
+    purpose: z.enum(["answer", "result", "attention"]),
+    text: z.string(),
+    at: z.string(),
+    read: z.boolean(),
+  }),
+);
 
-export const workflowTaskRunSchema = z.object({
-  taskId: z.string(),
-  coordinatorNodeId: z.string(),
-  runnerId: z.string(),
-  nodeId: z.string(),
-  status: z.enum(WORKFLOW_TASK_RUN_STATUSES),
-  startedAt: z.string(),
-  endedAt: z.string().nullable(),
-  result: z.unknown().nullable(),
-});
+export const workflowTaskRunSchema = lazySchema(() =>
+  z.object({
+    taskId: z.string(),
+    coordinatorNodeId: z.string(),
+    runnerId: z.string(),
+    nodeId: z.string(),
+    status: z.enum(WORKFLOW_TASK_RUN_STATUSES),
+    startedAt: z.string(),
+    endedAt: z.string().nullable(),
+    result: z.unknown().nullable(),
+  }),
+);
 
 /* ------------------------------- §15.4 ------------------------------------ */
 
-export const workflowDraftEventSchema = z.object({
-  type: z.literal("workflow.draft"),
-  draftId: z.string(),
-  boardId: z.string(),
-  status: z.enum(WORKFLOW_DRAFT_STATUSES),
-});
+export const workflowDraftEventSchema = lazySchema(() =>
+  z.object({
+    type: z.literal("workflow.draft"),
+    draftId: z.string(),
+    boardId: z.string(),
+    status: z.enum(WORKFLOW_DRAFT_STATUSES),
+  }),
+);
 
-export const workflowRunEventSchema = z.object({
-  type: z.literal("workflow.run"),
-  runId: z.string(),
-  boardId: z.string(),
-  status: z.enum(WORKFLOW_RUN_STATUSES),
-  stepId: z.string().optional(),
-  stepStatus: z.enum(WORKFLOW_STEP_STATUSES).optional(),
-  round: z.number().int().min(0).optional(),
-});
+export const workflowRunEventSchema = lazySchema(() =>
+  z.object({
+    type: z.literal("workflow.run"),
+    runId: z.string(),
+    boardId: z.string(),
+    status: z.enum(WORKFLOW_RUN_STATUSES),
+    stepId: z.string().optional(),
+    stepStatus: z.enum(WORKFLOW_STEP_STATUSES).optional(),
+    round: z.number().int().min(0).optional(),
+  }),
+);
 
-export const workflowGateEventSchema = z.object({
-  type: z.literal("workflow.gate"),
-  runId: z.string(),
-  boardId: z.string(),
-  stepId: z.string(),
-  label: z.string(),
-  state: z.enum(["waiting", "approved", "rejected", "cancelled"]),
-  /** 运行的 Frame（推送深链打开它）。 */
-  nodeId: z.string().optional(),
-  /** 升级成关卡的原因（`verifyFailed` / `verdictMissing`）。 */
-  reason: z.string().optional(),
-});
+export const workflowGateEventSchema = lazySchema(() =>
+  z.object({
+    type: z.literal("workflow.gate"),
+    runId: z.string(),
+    boardId: z.string(),
+    stepId: z.string(),
+    label: z.string(),
+    state: z.enum(["waiting", "approved", "rejected", "cancelled"]),
+    /** 运行的 Frame（推送深链打开它）。 */
+    nodeId: z.string().optional(),
+    /** 升级成关卡的原因（`verifyFailed` / `verdictMissing`）。 */
+    reason: z.string().optional(),
+  }),
+);
 
 /** 协调者分派出去的任务换了状态（§15.4、§15.7）；不带正文。 */
-export const workflowTaskEventSchema = z.object({
-  type: z.literal("workflow.task"),
-  taskId: z.string(),
-  boardId: z.string(),
-  coordinatorNodeId: z.string(),
-  nodeId: z.string(),
-  status: z.enum(["running", "done", "failed", "stopped"]),
-});
+export const workflowTaskEventSchema = lazySchema(() =>
+  z.object({
+    type: z.literal("workflow.task"),
+    taskId: z.string(),
+    boardId: z.string(),
+    coordinatorNodeId: z.string(),
+    nodeId: z.string(),
+    status: z.enum(["running", "done", "failed", "stopped"]),
+  }),
+);
 
 /** 协调者经 `canvas notify` 对人说了一句话（§101）；不带 `--text`。 */
-export const workflowReplyEventSchema = z.object({
-  type: z.literal("workflow.reply"),
-  replyId: z.string(),
-  taskId: z.string(),
-  boardId: z.string(),
-  coordinatorNodeId: z.string(),
-  nodeId: z.string(),
-  purpose: z.enum(["answer", "result", "attention"]),
-});
+export const workflowReplyEventSchema = lazySchema(() =>
+  z.object({
+    type: z.literal("workflow.reply"),
+    replyId: z.string(),
+    taskId: z.string(),
+    boardId: z.string(),
+    coordinatorNodeId: z.string(),
+    nodeId: z.string(),
+    purpose: z.enum(["answer", "result", "attention"]),
+  }),
+);
 
 /**
  * 协调者的来源里出了新候选、候选有了判定、复核或接单（§104.4）；不带标题与正文。
  * 页面据此重读来源与候选。
  */
-export const workflowIntakeEventSchema = z.object({
-  type: z.literal("workflow.intake"),
-  boardId: z.string(),
-  coordinatorNodeId: z.string(),
-  candidateId: z.string(),
-  sourceId: z.string(),
-});
+export const workflowIntakeEventSchema = lazySchema(() =>
+  z.object({
+    type: z.literal("workflow.intake"),
+    boardId: z.string(),
+    coordinatorNodeId: z.string(),
+    candidateId: z.string(),
+    sourceId: z.string(),
+  }),
+);
 
 /* ------------------------------- §15.6 ------------------------------------ */
 
@@ -517,23 +590,27 @@ export const WORKFLOW_RUN_TARGET_KIND = "AUTOMATION_TARGET_KIND_WORKFLOW_RUN";
  * 之后模板改过，计划到点按 `TARGET_UNSUPPORTED` 跳过，要人重新存，或经
  * `POST /api/workflows/templates/{id}/upgrade-schedules` 升到新版本。
  */
-export const workflowRunTargetSchema = z.object({
-  templateId: z.string().min(1).max(128),
-  templateVersion: z.number().int().min(0),
-  boardId: z.string().min(1).max(128),
-});
+export const workflowRunTargetSchema = lazySchema(() =>
+  z.object({
+    templateId: z.string().min(1).max(128),
+    templateVersion: z.number().int().min(0),
+    boardId: z.string().min(1).max(128),
+  }),
+);
 
 export type WorkflowRunTarget = z.infer<typeof workflowRunTargetSchema>;
 
 /** 这种计划的载荷：`{"params":{名字:值}}` 的 UTF-8（参数按模板校验）。 */
-export const workflowRunPayloadSchema = z.object({
-  params: z
-    .record(
-      z.string().regex(WORKFLOW_PARAM_PATTERN),
-      z.string().max(WORKFLOW_LIMITS.paramValue),
-    )
-    .default({}),
-});
+export const workflowRunPayloadSchema = lazySchema(() =>
+  z.object({
+    params: z
+      .record(
+        z.string().regex(WORKFLOW_PARAM_PATTERN),
+        z.string().max(WORKFLOW_LIMITS.paramValue),
+      )
+      .default({}),
+  }),
+);
 
 export type WorkflowRunPayload = z.infer<typeof workflowRunPayloadSchema>;
 
@@ -568,38 +645,42 @@ export const WORKFLOW_FROZEN_REASONS = [
   "param_mismatch",
 ] as const;
 
-export const workflowFrozenScheduleSchema = z.object({
-  scheduleId: z.string(),
-  workspaceId: z.string(),
-  templateVersion: z.number().int(),
-  reason: z.enum(WORKFLOW_FROZEN_REASONS),
-  missingParams: z.array(z.string()),
-  unknownParams: z.array(z.string()),
-});
+export const workflowFrozenScheduleSchema = lazySchema(() =>
+  z.object({
+    scheduleId: z.string(),
+    workspaceId: z.string(),
+    templateVersion: z.number().int(),
+    reason: z.enum(WORKFLOW_FROZEN_REASONS),
+    missingParams: z.array(z.string()),
+    unknownParams: z.array(z.string()),
+  }),
+);
 
 export type WorkflowFrozenSchedule = z.infer<
   typeof workflowFrozenScheduleSchema
 >;
 
 /** `POST /api/workflows/templates/{id}/upgrade-schedules` 的答复。 */
-export const workflowUpgradeResultSchema = z.object({
-  upgraded: z.array(
-    z.object({ scheduleId: z.string(), revision: z.number().int() }),
-  ),
-  frozen: z.array(
-    z.object({
-      scheduleId: z.string(),
-      reason: z.enum([
-        ...WORKFLOW_FROZEN_REASONS,
-        "not_found",
-        "forbidden",
-        "conflict",
-        "failed",
-      ]),
-      missingParams: z.array(z.string()),
-      unknownParams: z.array(z.string()),
-    }),
-  ),
-});
+export const workflowUpgradeResultSchema = lazySchema(() =>
+  z.object({
+    upgraded: z.array(
+      z.object({ scheduleId: z.string(), revision: z.number().int() }),
+    ),
+    frozen: z.array(
+      z.object({
+        scheduleId: z.string(),
+        reason: z.enum([
+          ...WORKFLOW_FROZEN_REASONS,
+          "not_found",
+          "forbidden",
+          "conflict",
+          "failed",
+        ]),
+        missingParams: z.array(z.string()),
+        unknownParams: z.array(z.string()),
+      }),
+    ),
+  }),
+);
 
 export type WorkflowUpgradeResult = z.infer<typeof workflowUpgradeResultSchema>;

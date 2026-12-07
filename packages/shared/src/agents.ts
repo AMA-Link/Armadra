@@ -11,6 +11,7 @@ import {
   type LaunchWord,
   type ShellDialect,
 } from "./shell.js";
+import { lazySchema } from "./lazy-schema.js";
 
 /**
  * Agent registry — see docs/contracts/v3-agent-terminal-plan.md §5.1.
@@ -513,39 +514,43 @@ export function defaultAgentRole(agentId: string): AgentRole | undefined {
 export const ENV_KEY_PATTERN = /^[A-Z_][A-Z0-9_]*$/;
 export const MAX_ENV_VALUE = 4_096;
 
-export const customAgentEnvSchema = z.record(
-  z
-    .string()
-    .regex(ENV_KEY_PATTERN)
-    .refine((key) => !key.startsWith("ARMADRA_"), {
-      message: "ARMADRA_* is reserved for the hook client",
-    }),
-  z.string().max(MAX_ENV_VALUE),
+export const customAgentEnvSchema = lazySchema(() =>
+  z.record(
+    z
+      .string()
+      .regex(ENV_KEY_PATTERN)
+      .refine((key) => !key.startsWith("ARMADRA_"), {
+        message: "ARMADRA_* is reserved for the hook client",
+      }),
+    z.string().max(MAX_ENV_VALUE),
+  ),
 );
 
 /** A user-defined CLI that borrows a built-in agent's hook adapter. */
-export const customAgentSchema = z.object({
-  id: z.string().regex(/^custom:[A-Za-z0-9._:-]{1,64}$/),
-  label: z.string().min(1).max(80),
-  color: z.string().min(1).max(32).default("#a78bfa"),
-  launchCmd: z.string().min(1).max(1_024),
-  args: z.array(z.string().max(1_024)).max(64).default([]),
-  /**
-   * Extra environment for the PTY, merged by the runtime when the terminal is
-   * created — never written onto the launch line, where it would end up in the
-   * user's shell history. Values may reference the runtime's own environment
-   * with `${env:VAR}` / `${env:VAR:fallback}`.
-   */
-  env: customAgentEnvSchema.optional(),
-  /** Which built-in agent's hook/prompt behaviour this custom entry reuses. */
-  baseAgent: z.enum(AGENT_IDS).default("claude"),
-  disabledCapabilities: z
-    .array(z.enum(AGENT_CAPABILITIES))
-    .max(AGENT_CAPABILITIES.length)
-    .optional(),
-  promptMode: z.enum(PROMPT_MODES).optional(),
-  permissionMode: permissionModeSchema.optional(),
-});
+export const customAgentSchema = lazySchema(() =>
+  z.object({
+    id: z.string().regex(/^custom:[A-Za-z0-9._:-]{1,64}$/),
+    label: z.string().min(1).max(80),
+    color: z.string().min(1).max(32).default("#a78bfa"),
+    launchCmd: z.string().min(1).max(1_024),
+    args: z.array(z.string().max(1_024)).max(64).default([]),
+    /**
+     * Extra environment for the PTY, merged by the runtime when the terminal is
+     * created — never written onto the launch line, where it would end up in the
+     * user's shell history. Values may reference the runtime's own environment
+     * with `${env:VAR}` / `${env:VAR:fallback}`.
+     */
+    env: customAgentEnvSchema.optional(),
+    /** Which built-in agent's hook/prompt behaviour this custom entry reuses. */
+    baseAgent: z.enum(AGENT_IDS).default("claude"),
+    disabledCapabilities: z
+      .array(z.enum(AGENT_CAPABILITIES))
+      .max(AGENT_CAPABILITIES.length)
+      .optional(),
+    promptMode: z.enum(PROMPT_MODES).optional(),
+    permissionMode: permissionModeSchema.optional(),
+  }),
+);
 
 export type CustomAgent = z.infer<typeof customAgentSchema>;
 

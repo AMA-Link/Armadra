@@ -3,6 +3,7 @@ import {
   type SourceCoreOutdatedDetails as ProtocolDetails,
   sourceCoreOutdatedDetailsSchema,
 } from "@armadra/platform-protocol/errors";
+import { lazySchema } from "./lazy-schema.js";
 
 /**
  * 远程服务版本门的独立错误码（armadra-cloud#152，协议包 0.11.0 起）：`sources.assertion` 因主机
@@ -20,9 +21,11 @@ export type SourceCoreOutdatedDetails = Readonly<ProtocolDetails>;
  * 按协议包的 schema 解析，只放宽一处：`coreVersion` 缺省或不是字符串当空串，而不是整条作废
  * （调用方仍能拿到 `minVersion`）；`minVersion` 按包里的规则，必须是非空字符串。
  */
-const lenientDetailsSchema = sourceCoreOutdatedDetailsSchema.extend({
-  coreVersion: sourceCoreOutdatedDetailsSchema.shape.coreVersion.catch(""),
-});
+const lenientDetailsSchema = lazySchema(() =>
+  sourceCoreOutdatedDetailsSchema.extend({
+    coreVersion: sourceCoreOutdatedDetailsSchema.shape.coreVersion.catch(""),
+  }),
+);
 
 /**
  * `source_core_outdated` 的 `details`；形状不对（缺 `minVersion`）答 `null`，调用方按自己知道的

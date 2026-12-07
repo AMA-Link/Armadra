@@ -11,6 +11,7 @@ import {
 } from "../pairing-pake.js";
 import { errors } from "./errors.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `gateway.*`（契约 §43.7；Gateway 的形状见 §17、§24）：对外的 HTTPS 服务的状态、
@@ -31,27 +32,29 @@ import { meta, oc } from "./meta.js";
 const base = { since: "1.14" } as const;
 const section = "§43.7" as const;
 
-const patch = z.strictObject({
-  enabled: z.boolean().optional(),
-  listen: z.string().optional(),
-  port: z.number().optional(),
-  publicOrigin: z.string().optional(),
-  tls: z
-    .strictObject({
-      source: z.string().optional(),
-      certFile: z.string().optional(),
-      keyFile: z.string().optional(),
-      acmeEmail: z.string().optional(),
-    })
-    .optional(),
-});
+const patch = lazySchema(() =>
+  z.strictObject({
+    enabled: z.boolean().optional(),
+    listen: z.string().optional(),
+    port: z.number().optional(),
+    publicOrigin: z.string().optional(),
+    tls: z
+      .strictObject({
+        source: z.string().optional(),
+        certFile: z.string().optional(),
+        keyFile: z.string().optional(),
+        acmeEmail: z.string().optional(),
+      })
+      .optional(),
+  }),
+);
 
 const denied = errors.pick("unauthenticated", "forbidden");
 
 export const gateway = {
   /** 状态：开没开、监听在哪、证书来源与指纹、ACME 的续期状态、上次失败。 */
   status: oc
-    .input(z.object({}).optional())
+    .input(lazySchema(() => z.object({}).optional()))
     .output(gatewayStatusSchema)
     .errors(denied)
     .meta(
@@ -84,7 +87,7 @@ export const gateway = {
     ),
   /** 匿名：配对短码换出与 `#pair=` 同一张票。只经旧路径，RPC 上不登记。 */
   exchangePairingCode: oc
-    .input(z.object({ code: z.string() }))
+    .input(lazySchema(() => z.object({ code: z.string() })))
     .output(gatewayPairingPayloadSchema)
     .errors(
       errors.pick(

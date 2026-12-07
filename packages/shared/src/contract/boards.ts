@@ -4,6 +4,7 @@ import { z } from "zod";
 import { errors } from "./errors.js";
 import { jsonObjectSchema, jsonValueSchema } from "./json.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `boards.*`（契约 §36）：画布列表、文档的读与存、在线设备与编辑租约、实时
@@ -24,91 +25,109 @@ import { meta, oc } from "./meta.js";
  * `canvas:write`。
  */
 
-const boardRef = z.object({
-  workspaceId: z.string().min(1),
-  boardId: z.string().min(1),
-});
+const boardRef = lazySchema(() =>
+  z.object({
+    workspaceId: z.string().min(1),
+    boardId: z.string().min(1),
+  }),
+);
 
-export const boardWireSchema = z.object({
-  id: z.string(),
-  workspaceId: z.string(),
-  name: z.string(),
-  sortOrder: z.number().int(),
-  viewport: z.object({ x: z.number(), y: z.number(), zoom: z.number() }),
-  /** 不透明的白板快照（JSON 字符串）；空串是还没有白板内容。 */
-  whiteboard: z.string(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
+export const boardWireSchema = lazySchema(() =>
+  z.object({
+    id: z.string(),
+    workspaceId: z.string(),
+    name: z.string(),
+    sortOrder: z.number().int(),
+    viewport: z.object({ x: z.number(), y: z.number(), zoom: z.number() }),
+    /** 不透明的白板快照（JSON 字符串）；空串是还没有白板内容。 */
+    whiteboard: z.string(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  }),
+);
 
-export const boardNodeWireSchema = z.object({
-  id: z.string(),
-  boardId: z.string(),
-  type: z.string(),
-  title: z.string(),
-  color: z.string(),
-  position: z.object({ x: z.number(), y: z.number() }),
-  size: z.object({ width: z.number(), height: z.number() }).optional(),
-  collapsed: z.boolean().optional(),
-  expandedHeight: z.number().optional(),
-  parentId: z.string().optional(),
-  labels: z.array(z.string()),
-  note: z.string(),
-  /** 节点自己的数据，按 `type` 各有各的形状（页面解析）；core 不看里面。 */
-  data: jsonValueSchema,
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
+export const boardNodeWireSchema = lazySchema(() =>
+  z.object({
+    id: z.string(),
+    boardId: z.string(),
+    type: z.string(),
+    title: z.string(),
+    color: z.string(),
+    position: z.object({ x: z.number(), y: z.number() }),
+    size: z.object({ width: z.number(), height: z.number() }).optional(),
+    collapsed: z.boolean().optional(),
+    expandedHeight: z.number().optional(),
+    parentId: z.string().optional(),
+    labels: z.array(z.string()),
+    note: z.string(),
+    /** 节点自己的数据，按 `type` 各有各的形状（页面解析）；core 不看里面。 */
+    data: jsonValueSchema,
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  }),
+);
 
-export const boardEdgeWireSchema = z.object({
-  id: z.string(),
-  boardId: z.string(),
-  source: z.string(),
-  target: z.string(),
-  kind: z.string(),
-  role: z.string().optional(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
+export const boardEdgeWireSchema = lazySchema(() =>
+  z.object({
+    id: z.string(),
+    boardId: z.string(),
+    source: z.string(),
+    target: z.string(),
+    kind: z.string(),
+    role: z.string().optional(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  }),
+);
 
-export const boardDocumentWireSchema = z.object({
-  board: boardWireSchema,
-  nodes: z.array(boardNodeWireSchema),
-  edges: z.array(boardEdgeWireSchema),
-});
+export const boardDocumentWireSchema = lazySchema(() =>
+  z.object({
+    board: boardWireSchema,
+    nodes: z.array(boardNodeWireSchema),
+    edges: z.array(boardEdgeWireSchema),
+  }),
+);
 
-const presenceClientWireSchema = z.object({
-  clientId: z.string(),
-  deviceName: z.string(),
-  deviceKey: z.string(),
-  lastSeenAt: z.string(),
-});
+const presenceClientWireSchema = lazySchema(() =>
+  z.object({
+    clientId: z.string(),
+    deviceName: z.string(),
+    deviceKey: z.string(),
+    lastSeenAt: z.string(),
+  }),
+);
 
-const leaseWireSchema = z.object({
-  clientId: z.string(),
-  deviceName: z.string(),
-  deviceKey: z.string(),
-  acquiredAt: z.string(),
-});
+const leaseWireSchema = lazySchema(() =>
+  z.object({
+    clientId: z.string(),
+    deviceName: z.string(),
+    deviceKey: z.string(),
+    acquiredAt: z.string(),
+  }),
+);
 
 /**
  * 在线表的快照（契约 §9.4）：心跳、离开、拿租约的回答，订阅的每一项，也是
  * `canvas.presence` 事件的字段。`writable` 与 `deviceKey` 因人而异：只在发给
  * 请求者本人的回答里（心跳、拿租约、订阅的每一项），事件里没有。
  */
-export const boardPresenceWireSchema = z.object({
-  boardId: z.string(),
-  clients: z.array(presenceClientWireSchema),
-  lease: leaseWireSchema.nullable(),
-  writable: z.boolean().optional(),
-  deviceKey: z.string().optional(),
-});
+export const boardPresenceWireSchema = lazySchema(() =>
+  z.object({
+    boardId: z.string(),
+    clients: z.array(presenceClientWireSchema),
+    lease: leaseWireSchema.nullable(),
+    writable: z.boolean().optional(),
+    deviceKey: z.string().optional(),
+  }),
+);
 
-export const boardRealtimeStateWireSchema = z.object({
-  realtime: z.boolean(),
-  materializedSeq: z.number().int(),
-  enabled: z.boolean().optional(),
-});
+export const boardRealtimeStateWireSchema = lazySchema(() =>
+  z.object({
+    realtime: z.boolean(),
+    materializedSeq: z.number().int(),
+    enabled: z.boolean().optional(),
+  }),
+);
 
 export type BoardPresenceItem = z.input<typeof boardPresenceWireSchema>;
 export type BoardRealtimeStateWire = z.input<
@@ -116,34 +135,42 @@ export type BoardRealtimeStateWire = z.input<
 >;
 
 /** 评论的锚点（契约 §16.3）：节点、白板 item 或画布坐标。 */
-const commentAnchorWireSchema = z.union([
-  z.object({ kind: z.enum(["node", "item"]), id: z.string() }),
-  z.object({ kind: z.literal("point"), x: z.number(), y: z.number() }),
-]);
+const commentAnchorWireSchema = lazySchema(() =>
+  z.union([
+    z.object({ kind: z.enum(["node", "item"]), id: z.string() }),
+    z.object({ kind: z.literal("point"), x: z.number(), y: z.number() }),
+  ]),
+);
 
 /** 一条评论（契约 §16.3）：存取层的字段加上 core 认出来的提及。 */
-export const boardCommentWireSchema = z.object({
-  id: z.string(),
-  boardId: z.string(),
-  anchor: commentAnchorWireSchema,
-  /** 正文。提及写成 `@[显示名](principal:<id>)`。 */
-  body: z.string(),
-  authorPrincipalId: z.string(),
-  parentId: z.string().nullable(),
-  createdAtMs: z.number(),
-  updatedAtMs: z.number(),
-  resolvedAtMs: z.number().nullable(),
-  mentions: z.array(z.string()),
-});
+export const boardCommentWireSchema = lazySchema(() =>
+  z.object({
+    id: z.string(),
+    boardId: z.string(),
+    anchor: commentAnchorWireSchema,
+    /** 正文。提及写成 `@[显示名](principal:<id>)`。 */
+    body: z.string(),
+    authorPrincipalId: z.string(),
+    parentId: z.string().nullable(),
+    createdAtMs: z.number(),
+    updatedAtMs: z.number(),
+    resolvedAtMs: z.number().nullable(),
+    mentions: z.array(z.string()),
+  }),
+);
 
-export const commentListWireSchema = z.object({
-  comments: z.array(boardCommentWireSchema),
-  people: z.array(z.object({ principalId: z.string(), name: z.string() })),
-});
+export const commentListWireSchema = lazySchema(() =>
+  z.object({
+    comments: z.array(boardCommentWireSchema),
+    people: z.array(z.object({ principalId: z.string(), name: z.string() })),
+  }),
+);
 
 const COMMENTS = "/api/workspaces/{workspaceId}/boards/{boardId}/comments";
 const COMMENT = `${COMMENTS}/{commentId}`;
-const commentRef = boardRef.extend({ commentId: z.string().min(1) });
+const commentRef = lazySchema(() =>
+  boardRef.extend({ commentId: z.string().min(1) }),
+);
 const comments = {
   since: "1.18",
   contract: "§36.5",
@@ -158,8 +185,8 @@ const clientFields = {
 
 export const boards = {
   list: oc
-    .input(z.object({ workspaceId: z.string().min(1) }))
-    .output(z.array(boardWireSchema))
+    .input(lazySchema(() => z.object({ workspaceId: z.string().min(1) })))
+    .output(lazySchema(() => z.array(boardWireSchema)))
     .errors(errors.pick("unauthenticated", "forbidden", "not_found"))
     .meta(
       meta({
@@ -171,7 +198,11 @@ export const boards = {
       }),
     ),
   create: oc
-    .input(z.object({ workspaceId: z.string().min(1), name: z.string() }))
+    .input(
+      lazySchema(() =>
+        z.object({ workspaceId: z.string().min(1), name: z.string() }),
+      ),
+    )
     .output(boardWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
     .meta(
@@ -188,10 +219,12 @@ export const boards = {
     ),
   update: oc
     .input(
-      boardRef.extend({
-        name: z.string().optional(),
-        sortOrder: z.number().nullish(),
-      }),
+      lazySchema(() =>
+        boardRef.extend({
+          name: z.string().optional(),
+          sortOrder: z.number().nullish(),
+        }),
+      ),
     )
     .output(boardWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
@@ -209,7 +242,7 @@ export const boards = {
     ),
   delete: oc
     .input(boardRef)
-    .output(z.void())
+    .output(lazySchema(() => z.void()))
     .errors(errors.pick("forbidden", "not_found"))
     .meta(
       meta({
@@ -248,16 +281,18 @@ export const boards = {
    */
   save: oc
     .input(
-      z.looseObject({
-        workspaceId: z.string().min(1),
-        boardId: z.string().min(1),
-        expectedUpdatedAt: z.string(),
-        nodes: z.array(jsonObjectSchema),
-        edges: z.array(jsonObjectSchema),
-        viewport: jsonObjectSchema,
-        whiteboard: z.string().nullish(),
-        clientId: z.string().nullish(),
-      }),
+      lazySchema(() =>
+        z.looseObject({
+          workspaceId: z.string().min(1),
+          boardId: z.string().min(1),
+          expectedUpdatedAt: z.string(),
+          nodes: z.array(jsonObjectSchema),
+          edges: z.array(jsonObjectSchema),
+          viewport: jsonObjectSchema,
+          whiteboard: z.string().nullish(),
+          clientId: z.string().nullish(),
+        }),
+      ),
     )
     .output(boardDocumentWireSchema)
     .errors(
@@ -305,7 +340,11 @@ export const boards = {
    * 谁拿着租约。
    */
   heartbeat: oc
-    .input(boardRef.extend({ ...clientFields, active: z.boolean().optional() }))
+    .input(
+      lazySchema(() =>
+        boardRef.extend({ ...clientFields, active: z.boolean().optional() }),
+      ),
+    )
     .output(boardPresenceWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
     .meta(
@@ -322,7 +361,7 @@ export const boards = {
     ),
   /** 显式离开；没登记过的客户端离开也是成功（那正是「已经过期了」的样子）。 */
   leave: oc
-    .input(boardRef.extend({ clientId: z.string() }))
+    .input(lazySchema(() => boardRef.extend({ clientId: z.string() })))
     .output(boardPresenceWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
     .meta(
@@ -340,7 +379,9 @@ export const boards = {
   /** 拿租约；`takeover` 是用户确认过的接管（契约 §9.2）。 */
   acquireLease: oc
     .input(
-      boardRef.extend({ ...clientFields, takeover: z.boolean().optional() }),
+      lazySchema(() =>
+        boardRef.extend({ ...clientFields, takeover: z.boolean().optional() }),
+      ),
     )
     .output(boardPresenceWireSchema)
     .errors(
@@ -364,11 +405,13 @@ export const boards = {
    */
   comments: oc
     .input(
-      boardRef.extend({
-        anchorKind: z.string().optional(),
-        anchorId: z.string().optional(),
-        resolved: z.union([z.boolean(), z.string()]).optional(),
-      }),
+      lazySchema(() =>
+        boardRef.extend({
+          anchorKind: z.string().optional(),
+          anchorId: z.string().optional(),
+          resolved: z.union([z.boolean(), z.string()]).optional(),
+        }),
+      ),
     )
     .output(commentListWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
@@ -385,11 +428,13 @@ export const boards = {
    */
   createComment: oc
     .input(
-      boardRef.extend({
-        anchor: jsonValueSchema.optional(),
-        body: z.string().optional(),
-        parentId: z.string().nullable().optional(),
-      }),
+      lazySchema(() =>
+        boardRef.extend({
+          anchor: jsonValueSchema.optional(),
+          body: z.string().optional(),
+          parentId: z.string().nullable().optional(),
+        }),
+      ),
     )
     .output(boardCommentWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
@@ -402,7 +447,7 @@ export const boards = {
     ),
   /** 改正文：只有作者（owner 也不行，owner 能做的是删）。 */
   updateComment: oc
-    .input(commentRef.extend({ body: z.string().optional() }))
+    .input(lazySchema(() => commentRef.extend({ body: z.string().optional() })))
     .output(boardCommentWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
     .meta(
@@ -415,7 +460,7 @@ export const boards = {
   /** 删除：作者或 owner。 */
   deleteComment: oc
     .input(commentRef)
-    .output(z.void())
+    .output(lazySchema(() => z.void()))
     .errors(errors.pick("forbidden", "not_found"))
     .meta(
       meta({
@@ -426,7 +471,9 @@ export const boards = {
     ),
   /** 解决（缺省）或重新打开（`resolved: false`）一条顶层评论。 */
   resolveComment: oc
-    .input(commentRef.extend({ resolved: z.boolean().optional() }))
+    .input(
+      lazySchema(() => commentRef.extend({ resolved: z.boolean().optional() })),
+    )
     .output(boardCommentWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
     .meta(
@@ -442,7 +489,7 @@ export const boards = {
    * 那份，之后每次这块板的在线表或租约变了发一份（含授权变化的复判）。
    */
   presence: oc
-    .input(boardRef.extend(clientFields))
+    .input(lazySchema(() => boardRef.extend(clientFields)))
     .output(eventIterator(boardPresenceWireSchema))
     .errors(
       errors.pick(

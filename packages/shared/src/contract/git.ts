@@ -25,6 +25,7 @@ import {
 import { errors } from "./errors.js";
 import { meta, oc } from "./meta.js";
 import { workspaceWireSchema } from "./workspaces.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `git.*`（契约 §40.1）：一个检出的工作区与索引——状态、差异、HEAD 提交、初始化、
@@ -52,16 +53,22 @@ import { workspaceWireSchema } from "./workspaces.js";
  * 判断（`git_execution_required`）。
  */
 
-const workspaceRef = z.object({ workspaceId: z.string().min(1) });
+const workspaceRef = lazySchema(() =>
+  z.object({ workspaceId: z.string().min(1) }),
+);
 
 /** 一个检出：工作空间内的相对目录，缺省是根（`.`）。 */
-const checkout = workspaceRef.extend({ path: z.string().optional() });
+const checkout = lazySchema(() =>
+  workspaceRef.extend({ path: z.string().optional() }),
+);
 
 /** 一组路径：JSON 体里是数组；旧路径的查询串里是逗号拼成的一个字符串。 */
-const pathList = z.union([z.array(z.string()), z.string()]);
+const pathList = lazySchema(() => z.union([z.array(z.string()), z.string()]));
 
 /** 写的入参：哪个检出、哪些路径（路径的合法性由域判断）。 */
-const pathsWrite = checkout.extend({ paths: z.array(z.string()) });
+const pathsWrite = lazySchema(() =>
+  checkout.extend({ paths: z.array(z.string()) }),
+);
 
 const WORKSPACE = "/api/workspaces/{workspaceId}/git";
 const base = { since: "1.8", contract: "§40.1" } as const;
@@ -88,7 +95,7 @@ export const git = {
    * 与领先 / 落后是检出的事实，不收窄。
    */
   status: oc
-    .input(checkout.extend({ paths: pathList.optional() }))
+    .input(lazySchema(() => checkout.extend({ paths: pathList.optional() })))
     .output(gitStatusSchema)
     .errors(read)
     .meta(
@@ -104,11 +111,13 @@ export const git = {
    */
   diff: oc
     .input(
-      checkout.extend({
-        scope: z.string().optional(),
-        paths: pathList.optional(),
-        ignoreWhitespace: z.union([z.boolean(), z.string()]).optional(),
-      }),
+      lazySchema(() =>
+        checkout.extend({
+          scope: z.string().optional(),
+          paths: pathList.optional(),
+          ignoreWhitespace: z.union([z.boolean(), z.string()]).optional(),
+        }),
+      ),
     )
     .output(gitDiffSchema)
     .errors(read)
@@ -183,7 +192,9 @@ export const git = {
    * 丢并取消暂存）。
    */
   revert: oc
-    .input(pathsWrite.extend({ source: z.string().optional() }))
+    .input(
+      lazySchema(() => pathsWrite.extend({ source: z.string().optional() })),
+    )
     .output(gitRevertResponseSchema)
     .errors(write)
     .meta(
@@ -199,16 +210,18 @@ export const git = {
    */
   commit: oc
     .input(
-      checkout.extend({
-        message: z.string(),
-        paths: z.array(z.string()).nullish(),
-        amend: z
-          .object({
-            expectedHead: z.string(),
-            allowPublished: z.boolean().optional(),
-          })
-          .nullish(),
-      }),
+      lazySchema(() =>
+        checkout.extend({
+          message: z.string(),
+          paths: z.array(z.string()).nullish(),
+          amend: z
+            .object({
+              expectedHead: z.string(),
+              allowPublished: z.boolean().optional(),
+            })
+            .nullish(),
+        }),
+      ),
     )
     .output(gitCommitResponseSchema)
     .errors(write)
@@ -224,7 +237,11 @@ export const git = {
    * 摘要（写回时要带）。
    */
   hunks: oc
-    .input(checkout.extend({ file: z.string(), scope: z.string().optional() }))
+    .input(
+      lazySchema(() =>
+        checkout.extend({ file: z.string(), scope: z.string().optional() }),
+      ),
+    )
     .output(gitHunkDiffSchema)
     .errors(read)
     .meta(
@@ -240,13 +257,15 @@ export const git = {
    */
   applyHunk: oc
     .input(
-      checkout.extend({
-        file: z.string(),
-        scope: z.string().optional(),
-        diffDigest: z.string(),
-        hunkId: z.string(),
-        action: z.string(),
-      }),
+      lazySchema(() =>
+        checkout.extend({
+          file: z.string(),
+          scope: z.string().optional(),
+          diffDigest: z.string(),
+          hunkId: z.string(),
+          action: z.string(),
+        }),
+      ),
     )
     .output(gitHunkResultSchema)
     .errors(write)
@@ -289,13 +308,15 @@ export const git = {
      */
     generate: oc
       .input(
-        workspaceRef.extend({
-          provider: z.string(),
-          expectedHead: z.string().nullish(),
-          indexDigest: z.string(),
-          language: z.string().optional(),
-          conventional: z.boolean().optional(),
-        }),
+        lazySchema(() =>
+          workspaceRef.extend({
+            provider: z.string(),
+            expectedHead: z.string().nullish(),
+            indexDigest: z.string(),
+            language: z.string().optional(),
+            conventional: z.boolean().optional(),
+          }),
+        ),
       )
       .output(gitMessageDraftSchema)
       .errors(write)
@@ -318,11 +339,13 @@ export const git = {
      */
     start: oc
       .input(
-        z.object({
-          url: z.string(),
-          parent: z.string(),
-          name: z.string().nullish(),
-        }),
+        lazySchema(() =>
+          z.object({
+            url: z.string(),
+            parent: z.string(),
+            name: z.string().nullish(),
+          }),
+        ),
       )
       .output(gitCloneStartedSchema)
       .errors(
@@ -342,14 +365,16 @@ export const git = {
       ),
     /** `lines` 是 `git clone --progress` 的最后至多 20 行。 */
     status: oc
-      .input(z.object({ jobId: z.string() }))
+      .input(lazySchema(() => z.object({ jobId: z.string() })))
       .output(
-        z.object({
-          state: gitCloneStateSchema,
-          lines: z.array(z.string()),
-          error: z.string().optional(),
-          workspace: workspaceWireSchema.optional(),
-        }),
+        lazySchema(() =>
+          z.object({
+            state: gitCloneStateSchema,
+            lines: z.array(z.string()),
+            error: z.string().optional(),
+            workspace: workspaceWireSchema.optional(),
+          }),
+        ),
       )
       .errors(errors.pick("bad_request", "forbidden", "not_found"))
       .meta(
@@ -361,8 +386,8 @@ export const git = {
       ),
     /** 取消；旧路径答 `204`。 */
     cancel: oc
-      .input(z.object({ jobId: z.string() }))
-      .output(z.void())
+      .input(lazySchema(() => z.object({ jobId: z.string() })))
+      .output(lazySchema(() => z.void()))
       .errors(errors.pick("forbidden", "not_found"))
       .meta(
         meta({
@@ -377,7 +402,7 @@ export const git = {
       ),
     /** 克隆的缺省父目录（§65.1）。 */
     defaults: oc
-      .input(z.object({}).optional())
+      .input(lazySchema(() => z.object({}).optional()))
       .output(gitCloneDefaultsSchema)
       .errors(errors.pick("forbidden"))
       .meta(

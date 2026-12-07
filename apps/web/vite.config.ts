@@ -108,11 +108,12 @@ const vendorGroups = [
   {
     name: "language",
     // 排在 `codemirror` 之后：`isCodeMirrorCore` 已经把 lsp-client 排除掉，
-    // 所以这一组只收它自己和它渲染 hover 文档用的 `marked`。放在前面会让
-    // 编辑器内核被吸进这一块，反过来变成「打开编辑器就加载 LSP 客户端」。
+    // 这一组只收 `@codemirror/lsp-client`。不把 `marked` 放进这一组：Mermaid 也依赖
+    // `marked`，合进同一块会导致 `import("mermaid")` 顺带预取整个 `language` +
+    // `codemirror`（~489 kB）；让 `marked` 留在独立小块即可解耦两者。
     // 语言服务设计 §2.4 的体积门槛量的就是这个 chunk。
     priority: 25,
-    test: /[\\/]node_modules[\\/](@codemirror[\\/]lsp-client|marked)[\\/]/,
+    test: /[\\/]node_modules[\\/]@codemirror[\\/]lsp-client[\\/]/,
   },
   {
     name: "xterm",
@@ -371,11 +372,217 @@ function serviceWorker(): Plugin {
   };
 }
 
+/**
+ * 生产构建裁剪 Mermaid 未使用的重型依赖与冷门图种（Tier 1）：
+ *
+ * - 1a. 去掉 `elk` 布局加载器（~1.50 MB raw）：请求 `layout: elk` 的图通过
+ *   Mermaid 内置 `getRegisteredLayoutAlgorithm()` 自动回退到 `dagre`。
+ * - 1b. 关闭 `await import("katex")`（~259 kB raw）：走 Mermaid 内置回退分支。
+ * - 1c. 去掉 `cose-bilkent` 布局与 `architecture` 图种（~665 kB raw，含
+ *   `cytoscape`）：保留 `mindmap` 注册，自动回退到 `dagre`。
+ * - 1d. 裁剪 `detect.ts` 未登记的冷门图种与 `swimlane` 布局（~570 kB raw），
+ *   保留全部 19 个已登记图种关键字（含 `flowchart-elk` 回退）。
+ *
+ * 全程按稳定符号与内容模式匹配（不硬编码 esbuild chunk hash），并在
+ * `buildEnd` 断言每一项改写都真实命中，避免未来升级 Mermaid 时静默回胀。
+ */
+const DROPPED_MERMAID_DIAGRAMS: ReadonlySet<string> = new Set([
+  "architecture",
+  "agentflow",
+  "kanban",
+  "info",
+  "swimlane",
+  "packet",
+  "eventmodeling",
+  "treeView",
+  "radar",
+  "ishikawa",
+  "treemap",
+  "railroad",
+  "railroadEbnf",
+  "railroadAbnf",
+  "railroadPeg",
+  "venn",
+  "wardley",
+  "cynefin",
+  "usecase",
+]);
+
+function resolveMermaidDiagramId(code: string, symbol: string): string | null {
+  if (!/^[A-Za-z_$][\w$]*$/.test(symbol)) return null;
+  const decl = new RegExp(`\\bvar\\s+${symbol}\\s*=\\s*([^;]+);`).exec(code);
+  if (!decl?.[1]) return null;
+  const rhs = decl[1].trim();
+  let objectBody: string | null = null;
+  if (rhs.startsWith("{")) {
+    objectBody = rhs;
+  } else if (/^[A-Za-z_$][\w$]*$/.test(rhs)) {
+    const obj = new RegExp(`\\bvar\\s+${rhs}\\s*=\\s*\\{([\\s\\S]*?)\\};`).exec(
+      code,
+    );
+    objectBody = obj?.[1] ?? null;
+  }
+  if (!objectBody) return null;
+
+  let idExpr: string | null = null;
+  const explicitId = /\bid\s*:\s*([^,\n}]+)/.exec(objectBody);
+  if (explicitId?.[1]) {
+    idExpr = explicitId[1].trim();
+  } else if (/\bid\b(?=\s*[,}])/.test(objectBody)) {
+    idExpr = "id";
+  }
+  if (!idExpr) return null;
+
+  const literal = /^["']([^"']+)["']$/.exec(idExpr);
+  if (literal?.[1]) return literal[1];
+  if (!/^[A-Za-z_$][\w$]*$/.test(idExpr)) return null;
+
+  const idDecl = new RegExp(
+    `\\bvar\\s+${idExpr}\\s*=\\s*["']([^"']+)["']`,
+  ).exec(code);
+  return idDecl?.[1] ?? null;
+}
+
+function trimMermaid(): Plugin {
+  const matched = {
+    elkLayout: false,
+    coseBilkentLayout: false,
+    swimlaneLayout: false,
+    katexGuard: false,
+  };
+  const droppedDiagrams = new Set<string>();
+
+  return {
+    name: "armadra-trim-mermaid",
+    apply: "build",
+    buildStart() {
+      matched.elkLayout = false;
+      matched.coseBilkentLayout = false;
+      matched.swimlaneLayout = false;
+      matched.katexGuard = false;
+      droppedDiagrams.clear();
+    },
+    transform(code, id) {
+      const normId = id.split("?")[0]?.replace(/\\/g, "/") ?? "";
+      if (!normId.includes("/node_modules/mermaid/dist/")) return null;
+
+      let next = code;
+      let changed = false;
+
+      if (
+        next.includes("registerDefaultLayoutLoaders") &&
+        next.includes("registerLayoutLoaders([")
+      ) {
+        const fnRe =
+          /(var\s+registerDefaultLayoutLoaders\s*=[\s\S]*?registerLayoutLoaders\(\[)([\s\S]*?)(\]\);[\s\S]*?\},\s*"registerDefaultLayoutLoaders"\);)/;
+        next = next.replace(
+          fnRe,
+          (_whole, prefix: string, items: string, suffix: string) => {
+            let updated = items;
+            updated = updated.replace(
+              /\{\s*name:\s*"swimlane",\s*loader:[^}]*\}\s*,?/,
+              () => {
+                matched.swimlaneLayout = true;
+                return "";
+              },
+            );
+            updated = updated.replace(
+              /\{\s*name:\s*"cose-bilkent",\s*loader:[^}]*\}\s*,?/,
+              () => {
+                matched.coseBilkentLayout = true;
+                return "";
+              },
+            );
+            updated = updated.replace(
+              /,?\s*\.\.\.elkLayoutLoaders\(\)\s*,?/,
+              () => {
+                matched.elkLayout = true;
+                return "";
+              },
+            );
+            if (updated !== items) changed = true;
+            return `${prefix}${updated}${suffix}`;
+          },
+        );
+      }
+
+      if (
+        next.includes('import("katex")') ||
+        next.includes("import('katex')")
+      ) {
+        const katexRe =
+          /if\s*\(\s*true\s*\)\s*(\{\s*const\s+\{\s*default:\s*katex\s*\}\s*=\s*await\s+import\(["']katex["']\))/;
+        if (katexRe.test(next)) {
+          next = next.replace(katexRe, "if (false) $1");
+          matched.katexGuard = true;
+          changed = true;
+        }
+      }
+
+      if (
+        next.includes("var addDiagrams =") &&
+        next.includes("registerLazyLoadedDiagrams(")
+      ) {
+        const addDiagramsRe =
+          /(var\s+addDiagrams\s*=[\s\S]*?\},\s*"addDiagrams"\);)/;
+        next = next.replace(addDiagramsRe, (block) => {
+          const rewritten = block.replace(
+            /registerLazyLoadedDiagrams\(([\s\S]*?)\);/g,
+            (_call, rawArgs: string) => {
+              const kept: string[] = [];
+              for (const part of rawArgs.split(",")) {
+                const sym = part.trim();
+                if (!sym) continue;
+                const diagramId = resolveMermaidDiagramId(code, sym);
+                if (diagramId && DROPPED_MERMAID_DIAGRAMS.has(diagramId)) {
+                  droppedDiagrams.add(diagramId);
+                  continue;
+                }
+                kept.push(sym);
+              }
+              if (kept.length === 0) return "";
+              return `registerLazyLoadedDiagrams(${kept.join(", ")});`;
+            },
+          );
+          if (rewritten !== block) changed = true;
+          return rewritten;
+        });
+      }
+
+      return changed ? { code: next, map: null } : null;
+    },
+    buildEnd(error) {
+      if (error) return;
+      const missing: string[] = [];
+      if (!matched.elkLayout) missing.push("elkLayoutLoaders");
+      if (!matched.coseBilkentLayout) missing.push("cose-bilkent layout");
+      if (!matched.swimlaneLayout) missing.push("swimlane layout");
+      if (!matched.katexGuard) missing.push("katex guard");
+      for (const diagramId of DROPPED_MERMAID_DIAGRAMS) {
+        if (!droppedDiagrams.has(diagramId)) {
+          missing.push(`diagram:${diagramId}`);
+        }
+      }
+      if (missing.length > 0) {
+        throw new Error(
+          `trimMermaid() rewrite assertions failed (Mermaid dist structure may have changed): ${missing.join(", ")}`,
+        );
+      }
+    },
+  };
+}
+
 // 代理与 `VITE_RUNTIME_URL` 的覆盖只属于开发服务器：生产构建（打包桌面壳）
 // 必须让页面在运行时按来源自己解析 Runtime 地址，否则本机碰巧在跑的一个
 // 开发 Runtime 会把「空地址」烤进产物，壳里一启动就报错。
 export default defineConfig(({ command }) => ({
-  plugins: [react(), tailwindcss(), serviceWorker(), splitI18nLocales()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    serviceWorker(),
+    splitI18nLocales(),
+    trimMermaid(),
+  ],
   optimizeDeps: {
     // 开发服务器只从应用入口扫描预构建依赖，不把仅用于 dev 的 `showcase.html` 拖进首启扫描。
     entries: ["index.html"],

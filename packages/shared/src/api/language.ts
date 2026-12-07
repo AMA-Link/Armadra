@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * Editor language services — the Runtime ↔ Web half of
@@ -20,16 +21,18 @@ import { z } from "zod";
  */
 
 /** Where one server is in its life (design §1.3). */
-export const languageServerStateSchema = z.enum([
-  "available",
-  "unsupported",
-  "starting",
-  "running",
-  "idleStopped",
-  "crashed",
-  "stopped",
-  "disconnected",
-]);
+export const languageServerStateSchema = lazySchema(() =>
+  z.enum([
+    "available",
+    "unsupported",
+    "starting",
+    "running",
+    "idleStopped",
+    "crashed",
+    "stopped",
+    "disconnected",
+  ]),
+);
 
 /**
  * Why a server is not usable. Stable keys the interface localises; a runtime
@@ -49,37 +52,41 @@ export const LANGUAGE_UNSUPPORTED_REASONS = [
 ] as const;
 
 /** What a running server actually answers, from its own capabilities. */
-export const languageFeatureSchema = z.enum([
-  "completion",
-  "diagnostics",
-  "hover",
-  "definition",
-  "references",
-  "rename",
-  "formatting",
-  "documentSymbol",
-  "workspaceSymbol",
-  "codeAction",
-  "signatureHelp",
-]);
+export const languageFeatureSchema = lazySchema(() =>
+  z.enum([
+    "completion",
+    "diagnostics",
+    "hover",
+    "definition",
+    "references",
+    "rename",
+    "formatting",
+    "documentSymbol",
+    "workspaceSymbol",
+    "codeAction",
+    "signatureHelp",
+  ]),
+);
 
-export const languageServerDescriptorSchema = z.object({
-  serverId: z.string(),
-  languageId: z.string(),
-  fileExtensions: z.array(z.string()),
-  /** Absolute path on the execution host; empty when nothing was found. */
-  executable: z.string(),
-  version: z.string(),
-  state: languageServerStateSchema,
-  reason: z.string().optional(),
-  features: z.array(languageFeatureSchema),
-  restartCount: z.number().int().nonnegative(),
-  /** Only while the process is running: pid + start time is the identity. */
-  pid: z.number().int().nullish(),
-  startTimeUnixMs: z.number().int().nullish(),
-  openDocuments: z.number().int().nonnegative(),
-  probedAtUnixMs: z.number().int().nonnegative(),
-});
+export const languageServerDescriptorSchema = lazySchema(() =>
+  z.object({
+    serverId: z.string(),
+    languageId: z.string(),
+    fileExtensions: z.array(z.string()),
+    /** Absolute path on the execution host; empty when nothing was found. */
+    executable: z.string(),
+    version: z.string(),
+    state: languageServerStateSchema,
+    reason: z.string().optional(),
+    features: z.array(languageFeatureSchema),
+    restartCount: z.number().int().nonnegative(),
+    /** Only while the process is running: pid + start time is the identity. */
+    pid: z.number().int().nullish(),
+    startTimeUnixMs: z.number().int().nullish(),
+    openDocuments: z.number().int().nonnegative(),
+    probedAtUnixMs: z.number().int().nonnegative(),
+  }),
+);
 
 /**
  * `GET /api/workspaces/{id}/language-service` (`?refresh=1` re-probes).
@@ -89,29 +96,35 @@ export const languageServerDescriptorSchema = z.object({
  * listed either way, so the settings page can show what is missing rather than
  * an empty panel.
  */
-export const languageServiceStatusSchema = z.object({
-  status: z.enum(["available", "unavailable"]),
-  reason: z.string().optional(),
-  executionHostId: z.string().default("local"),
-  servers: z.array(languageServerDescriptorSchema).default([]),
-});
+export const languageServiceStatusSchema = lazySchema(() =>
+  z.object({
+    status: z.enum(["available", "unavailable"]),
+    reason: z.string().optional(),
+    executionHostId: z.string().default("local"),
+    servers: z.array(languageServerDescriptorSchema).default([]),
+  }),
+);
 
-export const openLanguageSessionRequestSchema = z.object({
-  languageId: z.string().min(1).max(60),
-  clientId: z.string().min(1).max(120),
-  /** The client's LSP `ClientCapabilities`, intersected on the host. */
-  clientCapabilities: z.unknown().optional(),
-});
+export const openLanguageSessionRequestSchema = lazySchema(() =>
+  z.object({
+    languageId: z.string().min(1).max(60),
+    clientId: z.string().min(1).max(120),
+    /** The client's LSP `ClientCapabilities`, intersected on the host. */
+    clientCapabilities: z.unknown().optional(),
+  }),
+);
 
-export const openLanguageSessionResponseSchema = z.object({
-  sessionId: z.string(),
-  generation: z.number().int().nonnegative(),
-  serverId: z.string(),
-  state: languageServerStateSchema,
-  reason: z.string().optional(),
-  /** The server's own `InitializeResult.capabilities`, replayed verbatim. */
-  serverCapabilities: z.unknown().optional(),
-});
+export const openLanguageSessionResponseSchema = lazySchema(() =>
+  z.object({
+    sessionId: z.string(),
+    generation: z.number().int().nonnegative(),
+    serverId: z.string(),
+    state: languageServerStateSchema,
+    reason: z.string().optional(),
+    /** The server's own `InitializeResult.capabilities`, replayed verbatim. */
+    serverCapabilities: z.unknown().optional(),
+  }),
+);
 
 /**
  * `POST …/language/sessions/{sessionId}/edits`.
@@ -120,61 +133,75 @@ export const openLanguageSessionResponseSchema = z.object({
  * string would be a version, and versions are checked; absence is the way to
  * say "create only".
  */
-export const applyLanguageEditRequestSchema = z.object({
-  edit: z.unknown(),
-  expectedSha256: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/)),
-});
+export const applyLanguageEditRequestSchema = lazySchema(() =>
+  z.object({
+    edit: z.unknown(),
+    expectedSha256: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/)),
+  }),
+);
 
-export const languageAppliedFileSchema = z.object({
-  path: z.string(),
-  sha256: z.string().regex(/^[a-f0-9]{64}$/),
-  size: z.number().int().nonnegative(),
-});
+export const languageAppliedFileSchema = lazySchema(() =>
+  z.object({
+    path: z.string(),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    size: z.number().int().nonnegative(),
+  }),
+);
 
-export const languageFailedFileSchema = z.object({
-  path: z.string(),
-  code: z.string(),
-  message: z.string(),
-});
+export const languageFailedFileSchema = lazySchema(() =>
+  z.object({
+    path: z.string(),
+    code: z.string(),
+    message: z.string(),
+  }),
+);
 
 /**
  * Writing stops at the first failure, so a partial application is a real
  * outcome and both lists come back: the dialog says which files changed.
  */
-export const applyLanguageEditResultSchema = z.object({
-  applied: z.array(languageAppliedFileSchema),
-  failed: z.array(languageFailedFileSchema),
-});
+export const applyLanguageEditResultSchema = lazySchema(() =>
+  z.object({
+    applied: z.array(languageAppliedFileSchema),
+    failed: z.array(languageFailedFileSchema),
+  }),
+);
 
 /** `$/progress` reduced to what a status line can show. */
-export const languageProgressSchema = z.object({
-  percent: z.number().int().min(0).max(100).nullish(),
-  title: z.string(),
-});
+export const languageProgressSchema = lazySchema(() =>
+  z.object({
+    percent: z.number().int().min(0).max(100).nullish(),
+    title: z.string(),
+  }),
+);
 
 /** Event `language.session` — the status line and the settings page. */
-export const languageSessionEventSchema = z.object({
-  workspaceId: z.string(),
-  sessionId: z.string(),
-  serverId: z.string(),
-  generation: z.number().int().nonnegative(),
-  state: languageServerStateSchema,
-  reason: z.string().optional(),
-  restartCount: z.number().int().nonnegative(),
-  progress: languageProgressSchema.nullish(),
-});
+export const languageSessionEventSchema = lazySchema(() =>
+  z.object({
+    workspaceId: z.string(),
+    sessionId: z.string(),
+    serverId: z.string(),
+    generation: z.number().int().nonnegative(),
+    state: languageServerStateSchema,
+    reason: z.string().optional(),
+    restartCount: z.number().int().nonnegative(),
+    progress: languageProgressSchema.nullish(),
+  }),
+);
 
 /** Event `language.server` — pushed on probe and on every state change. */
-export const languageServerEventSchema = z.object({
-  workspaceId: z.string(),
-  executionHostId: z.string(),
-  server: languageServerDescriptorSchema,
-  /**
-   * The tail of the server's stderr, redacted, for a crash the settings page
-   * has to explain. Never persisted and never logged.
-   */
-  stderrTail: z.string().optional(),
-});
+export const languageServerEventSchema = lazySchema(() =>
+  z.object({
+    workspaceId: z.string(),
+    executionHostId: z.string(),
+    server: languageServerDescriptorSchema,
+    /**
+     * The tail of the server's stderr, redacted, for a crash the settings page
+     * has to explain. Never persisted and never logged.
+     */
+    stderrTail: z.string().optional(),
+  }),
+);
 
 export type LanguageServerState = z.infer<typeof languageServerStateSchema>;
 export type LanguageFeature = z.infer<typeof languageFeatureSchema>;

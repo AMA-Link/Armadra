@@ -6,6 +6,7 @@ import { concatBytes, randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import { z } from "zod";
 
 import { gatewayPairingPayloadSchema } from "./api/gateway.js";
+import { lazySchema } from "./lazy-schema.js";
 
 /**
  * 配对码的口令认证密钥交换（契约 §73）：原生 App 第一次连一个还没钉过信任锚
@@ -189,34 +190,40 @@ const b64 = (bytes: number) =>
   });
 
 /** `POST /api/gateway/pairing-code/pake/start` 的请求体（§73.1）。 */
-export const pairingPakeStartSchema = z
-  .object({ sid: b64(PAIRING_PAKE_SID_BYTES), share: b64(ELEMENT_BYTES) })
-  .strict();
+export const pairingPakeStartSchema = lazySchema(() =>
+  z
+    .object({ sid: b64(PAIRING_PAKE_SID_BYTES), share: b64(ELEMENT_BYTES) })
+    .strict(),
+);
 
 export type PairingPakeStart = z.infer<typeof pairingPakeStartSchema>;
 
 /** 它的回答：每一枚活着的配对码一个候选。 */
-export const pairingPakeOffersSchema = z.object({
-  session: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
-  offers: z
-    .array(z.object({ share: b64(ELEMENT_BYTES), confirm: b64(TAG_BYTES) }))
-    .max(PAIRING_PAKE_MAX_OFFERS),
-});
+export const pairingPakeOffersSchema = lazySchema(() =>
+  z.object({
+    session: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
+    offers: z
+      .array(z.object({ share: b64(ELEMENT_BYTES), confirm: b64(TAG_BYTES) }))
+      .max(PAIRING_PAKE_MAX_OFFERS),
+  }),
+);
 
 export type PairingPakeOffers = z.infer<typeof pairingPakeOffersSchema>;
 
 /** `POST /api/gateway/pairing-code/pake/finish` 的请求体（§73.2）。 */
-export const pairingPakeFinishSchema = z
-  .object({
-    session: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
-    index: z
-      .number()
-      .int()
-      .min(0)
-      .max(PAIRING_PAKE_MAX_OFFERS - 1),
-    confirm: b64(TAG_BYTES),
-  })
-  .strict();
+export const pairingPakeFinishSchema = lazySchema(() =>
+  z
+    .object({
+      session: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
+      index: z
+        .number()
+        .int()
+        .min(0)
+        .max(PAIRING_PAKE_MAX_OFFERS - 1),
+      confirm: b64(TAG_BYTES),
+    })
+    .strict(),
+);
 
 export type PairingPakeFinish = z.infer<typeof pairingPakeFinishSchema>;
 

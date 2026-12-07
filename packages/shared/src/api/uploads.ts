@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `POST /api/workspaces/{id}/agent-uploads?name=<file name>` — contract §56.
@@ -20,15 +21,17 @@ export const MAX_ACP_IMAGE_BYTES = 8 * 1024 * 1024;
 /** At most this many attachments on one ACP prompt. */
 export const MAX_ACP_ATTACHMENTS = 10;
 
-export const agentUploadResponseSchema = z.object({
-  /** 32 hex digits; what an ACP prompt's `attachments[].uploadId` names. */
-  id: z.string(),
-  /** The stored file name (sanitised; the extension is kept). */
-  name: z.string(),
-  /** Absolute path on the session's host. */
-  path: z.string(),
-  mimeType: z.string(),
-  bytes: z.number().int().nonnegative(),
-});
+export const agentUploadResponseSchema = lazySchema(() =>
+  z.object({
+    /** 32 hex digits; what an ACP prompt's `attachments[].uploadId` names. */
+    id: z.string(),
+    /** The stored file name (sanitised; the extension is kept). */
+    name: z.string(),
+    /** Absolute path on the session's host. */
+    path: z.string(),
+    mimeType: z.string(),
+    bytes: z.number().int().nonnegative(),
+  }),
+);
 
 export type AgentUploadResponse = z.infer<typeof agentUploadResponseSchema>;

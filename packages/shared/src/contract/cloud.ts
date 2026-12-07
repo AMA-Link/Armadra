@@ -16,14 +16,17 @@ import { z } from "zod";
 
 import { errors } from "./errors.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `identity.cloud.bind` 的出参：协议包的形状加可选的 `replaced`（契约 §88.5）——这次绑定
  * 替换了云端准入自动建的成员时为 `true`。
  */
-export const cloudBindOutputSchema = protocolCloudBindOutputSchema.extend({
-  replaced: z.literal(true).optional(),
-});
+export const cloudBindOutputSchema = lazySchema(() =>
+  protocolCloudBindOutputSchema.extend({
+    replaced: z.literal(true).optional(),
+  }),
+);
 
 /**
  * `identity.cloud.*`（契约 §31）：本机 core 登记到远程服务（个人中转；SaaS 只留
@@ -41,41 +44,48 @@ export const cloudBindOutputSchema = protocolCloudBindOutputSchema.extend({
  * 的那条，到期取最晚的那条（0 = 不过期）——与这台主机主人的名字。owner 自己登录时
  * 没有。只作展示，权限照旧由这台 core 判定。
  */
-export const cloudLoginShareSchema = z.object({
-  ownerName: z.string(),
-  role: z.enum(["viewer", "editor", "operator", "driver"]),
-  expiresAtMs: z.number().int(),
-});
+export const cloudLoginShareSchema = lazySchema(() =>
+  z.object({
+    ownerName: z.string(),
+    role: z.enum(["viewer", "editor", "operator", "driver"]),
+    expiresAtMs: z.number().int(),
+  }),
+);
 
 /** 协议包的形状加可选的 `share`（§68）；协议包的字段逐个沿用同一个对象。 */
-export const cloudLoginOutputSchema = protocolCloudLoginOutputSchema.extend({
-  share: cloudLoginShareSchema.optional(),
-});
+export const cloudLoginOutputSchema = lazySchema(() =>
+  protocolCloudLoginOutputSchema.extend({
+    share: cloudLoginShareSchema.optional(),
+  }),
+);
 
 /**
  * 协议包的入参加可选的 `probe`（§31.1 追加）：`true` 时只判定「这把设备钥是不是这个人的已信任
  * 设备」，答 `200 { trusted: true }`，不受信答 `403 device_untrusted`；不建待确认记录、不发
  * 事件、不开会话，且只能经端到端通道。协议包带上它后改回同一对象。
  */
-export const cloudLoginProbeInputSchema = cloudLoginInputSchema.extend({
-  probe: z.boolean().optional(),
-  /**
-   * 续同一会话（§31.3 追加，#484）：当前限寿会话的刷新令牌。断言有效且主体、通道设备钥与该会话
-   * 一致时在原会话上续期（会话 id 不变），否则新建会话。
-   */
-  refreshToken: z.string().min(1).max(512).optional(),
-});
+export const cloudLoginProbeInputSchema = lazySchema(() =>
+  cloudLoginInputSchema.extend({
+    probe: z.boolean().optional(),
+    /**
+     * 续同一会话（§31.3 追加，#484）：当前限寿会话的刷新令牌。断言有效且主体、通道设备钥与该会话
+     * 一致时在原会话上续期（会话 id 不变），否则新建会话。
+     */
+    refreshToken: z.string().min(1).max(512).optional(),
+  }),
+);
 
 /** `probe: true` 的答案：设备已受信（不受信答 `device_untrusted`），没有会话。 */
-export const cloudLoginProbeOutputSchema = z.object({
-  trusted: z.literal(true),
-});
+export const cloudLoginProbeOutputSchema = lazySchema(() =>
+  z.object({
+    trusted: z.literal(true),
+  }),
+);
 
 /** 普通登录答 {@link cloudLoginOutputSchema}，`probe` 答 {@link cloudLoginProbeOutputSchema}。 */
-export const cloudLoginAnswerSchema = z.union([
-  cloudLoginOutputSchema,
-  cloudLoginProbeOutputSchema,
-]);
+export const cloudLoginAnswerSchema = lazySchema(() =>
+  z.union([cloudLoginOutputSchema, cloudLoginProbeOutputSchema]),
+);
 
 export { cloudLoginInputSchema, cloudStatusOutputSchema, tunnelStatusSchema };
 
@@ -106,18 +116,24 @@ const section = (
  * 中继侧待清理（§31.4 追加）：撤销后没能删掉的中继侧源记录。这两条是 Armadra
  * 自己的，协议包里没有；码是 core 的错误码（页面按码取文案）。
  */
-export const relayPendingSchema = z.object({
-  issuer: z.string(),
-  revokedAtMs: z.number().int(),
-  code: z.string(),
-});
-export const cloudRelayPendingOutputSchema = z.object({
-  pending: z.array(relayPendingSchema),
-});
-export const cloudRelayCleanupOutputSchema = z.object({
-  pending: z.boolean(),
-  code: z.string().nullable(),
-});
+export const relayPendingSchema = lazySchema(() =>
+  z.object({
+    issuer: z.string(),
+    revokedAtMs: z.number().int(),
+    code: z.string(),
+  }),
+);
+export const cloudRelayPendingOutputSchema = lazySchema(() =>
+  z.object({
+    pending: z.array(relayPendingSchema),
+  }),
+);
+export const cloudRelayCleanupOutputSchema = lazySchema(() =>
+  z.object({
+    pending: z.boolean(),
+    code: z.string().nullable(),
+  }),
+);
 export type RelayPending = z.infer<typeof relayPendingSchema>;
 
 export const cloud = {
@@ -168,7 +184,7 @@ export const cloud = {
     .errors({ ...denied, ...errors.pick("not_found") })
     .meta(section("settings:write", "DELETE", "/api/identity/cloud/register")),
   status: oc
-    .input(z.object({}).optional())
+    .input(lazySchema(() => z.object({}).optional()))
     .output(cloudStatusOutputSchema)
     .errors(denied)
     .meta(section("settings:read", "GET", "/api/identity/cloud")),
@@ -195,7 +211,7 @@ export const cloud = {
     ),
   /** 已撤销、中继侧还欠着清理的登记。 */
   relayPending: oc
-    .input(z.object({}).optional())
+    .input(lazySchema(() => z.object({}).optional()))
     .output(cloudRelayPendingOutputSchema)
     .errors(denied)
     .meta(
@@ -225,7 +241,7 @@ export const cloud = {
    */
   relayDismiss: oc
     .input(cloudRevokeInputSchema)
-    .output(z.object({}))
+    .output(lazySchema(() => z.object({})))
     .errors({ ...denied, ...errors.pick("not_found") })
     .meta(
       section(

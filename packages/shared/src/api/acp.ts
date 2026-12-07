@@ -6,6 +6,7 @@ import {
   permissionModeSchema,
 } from "../domain/index.js";
 import { MAX_ACP_ATTACHMENTS } from "./uploads.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * ACP — the Agent Client Protocol surface (contract §14,
@@ -19,56 +20,62 @@ import { MAX_ACP_ATTACHMENTS } from "./uploads.js";
 
 /** How a CLI speaks ACP: its own entry point, an official adapter, or the bridge bundled with ama. */
 export const ACP_SUPPORT = ["native", "official", "bundled"] as const;
-export const acpSupportSchema = z.enum(ACP_SUPPORT);
+export const acpSupportSchema = lazySchema(() => z.enum(ACP_SUPPORT));
 
 /** Which ACP method resumes a session across processes; `none` = start a new one. */
 export const ACP_RESUME = ["load", "resume", "none"] as const;
-export const acpResumeSchema = z.enum(ACP_RESUME);
+export const acpResumeSchema = lazySchema(() => z.enum(ACP_RESUME));
 
 /**
  * An authentication method the agent declared in `initialize`. A `terminal`
  * method is run by the host (the adapter command with the method's own
  * arguments); its `args` / `env` never leave the core.
  */
-export const acpAuthMethodInfoSchema = z.looseObject({
-  id: z.string(),
-  name: z.string(),
-  description: z.string().optional(),
-  type: z.enum(["agent", "terminal"]),
-  /** Whether this core can run the method (false on an older client). */
-  supported: z.boolean().optional(),
-});
+export const acpAuthMethodInfoSchema = lazySchema(() =>
+  z.looseObject({
+    id: z.string(),
+    name: z.string(),
+    description: z.string().optional(),
+    type: z.enum(["agent", "terminal"]),
+    /** Whether this core can run the method (false on an older client). */
+    supported: z.boolean().optional(),
+  }),
+);
 
 /**
  * What the agent said in its last `initialize` (contract §14.1). Only present
  * after the adapter has been started or probed once; the list never starts one.
  */
-export const agentAcpCapabilitiesSchema = z.looseObject({
-  load: z.boolean(),
-  resume: z.boolean(),
-  /** `session/list`: the agent can list its own sessions. */
-  list: z.boolean(),
-  /** `session/close`. */
-  close: z.boolean(),
-  logout: z.boolean(),
-  image: z.boolean(),
-  audio: z.boolean(),
-  embeddedContext: z.boolean(),
-  mcpHttp: z.boolean(),
-  mcpSse: z.boolean(),
-  authMethods: z.array(acpAuthMethodInfoSchema),
-});
+export const agentAcpCapabilitiesSchema = lazySchema(() =>
+  z.looseObject({
+    load: z.boolean(),
+    resume: z.boolean(),
+    /** `session/list`: the agent can list its own sessions. */
+    list: z.boolean(),
+    /** `session/close`. */
+    close: z.boolean(),
+    logout: z.boolean(),
+    image: z.boolean(),
+    audio: z.boolean(),
+    embeddedContext: z.boolean(),
+    mcpHttp: z.boolean(),
+    mcpSse: z.boolean(),
+    authMethods: z.array(acpAuthMethodInfoSchema),
+  }),
+);
 
 /** The `acp` field of a `GET /api/agents` row (contract §14.1). */
-export const agentAcpInfoSchema = z.looseObject({
-  support: acpSupportSchema,
-  /** Program looked up on the augmented PATH (`opencode`, `codex-acp`, …). */
-  program: z.string(),
-  installed: z.boolean(),
-  version: z.string().optional(),
-  resume: acpResumeSchema,
-  capabilities: agentAcpCapabilitiesSchema.optional(),
-});
+export const agentAcpInfoSchema = lazySchema(() =>
+  z.looseObject({
+    support: acpSupportSchema,
+    /** Program looked up on the augmented PATH (`opencode`, `codex-acp`, …). */
+    program: z.string(),
+    installed: z.boolean(),
+    version: z.string().optional(),
+    resume: acpResumeSchema,
+    capabilities: agentAcpCapabilitiesSchema.optional(),
+  }),
+);
 
 /* ----------------------- 适配器与 CLI 的安装（§39.7、§47） ----------------------- */
 
@@ -170,11 +177,13 @@ export const CANVAS_AGENT_REASONS = [
   "client_without_mcp",
   "no_injection",
 ] as const;
-export const canvasAgentsSchema = z.looseObject({
-  terminal: z.enum(CANVAS_AGENT_STATES),
-  acp: z.enum([...CANVAS_AGENT_STATES, "none"]),
-  reasons: z.array(z.string()).default([]),
-});
+export const canvasAgentsSchema = lazySchema(() =>
+  z.looseObject({
+    terminal: z.enum(CANVAS_AGENT_STATES),
+    acp: z.enum([...CANVAS_AGENT_STATES, "none"]),
+    reasons: z.array(z.string()).default([]),
+  }),
+);
 export type CanvasAgentState = (typeof CANVAS_AGENT_STATES)[number];
 export type CanvasAgentReason = (typeof CANVAS_AGENT_REASONS)[number];
 export type CanvasAgents = z.infer<typeof canvasAgentsSchema>;
@@ -199,31 +208,33 @@ export const ADAPTER_INSTALL_FAILURES = [
 ] as const;
 
 /** 一家一样东西的安装任务（`agents.installAdapter` / `agents.adapterInstall`）。 */
-export const adapterInstallJobSchema = z.looseObject({
-  agentId: z.string(),
-  state: z.enum(ADAPTER_INSTALL_STATES),
-  package: z.string(),
-  /** 装的是哪一样；1.22 之前的 core 不带，按 `adapter` 读。 */
-  target: z.enum(ADAPTER_INSTALL_TARGETS).optional(),
-  reinstall: z.boolean().optional(),
-  /** 这次是「恢复上一版本」。 */
-  rollback: z.boolean().optional(),
-  /** 开始前已装的版本；拿不到就缺席，页面也就没有「恢复上一版本」。 */
-  previousVersion: z.string().optional(),
-  startedAt: z.string().optional(),
-  endedAt: z.string().optional(),
-  exitCode: z.number().nullable().optional(),
-  /** 输出的最后几行，去掉控制字符并脱敏；只在内存里，不落盘、不进日志。 */
-  output: z.array(z.string()),
-  /** 结束后重新探测的结果。 */
-  installed: z.boolean().optional(),
-  failure: z
-    .looseObject({
-      code: z.enum(ADAPTER_INSTALL_FAILURES),
-      message: z.string(),
-    })
-    .optional(),
-});
+export const adapterInstallJobSchema = lazySchema(() =>
+  z.looseObject({
+    agentId: z.string(),
+    state: z.enum(ADAPTER_INSTALL_STATES),
+    package: z.string(),
+    /** 装的是哪一样；1.22 之前的 core 不带，按 `adapter` 读。 */
+    target: z.enum(ADAPTER_INSTALL_TARGETS).optional(),
+    reinstall: z.boolean().optional(),
+    /** 这次是「恢复上一版本」。 */
+    rollback: z.boolean().optional(),
+    /** 开始前已装的版本；拿不到就缺席，页面也就没有「恢复上一版本」。 */
+    previousVersion: z.string().optional(),
+    startedAt: z.string().optional(),
+    endedAt: z.string().optional(),
+    exitCode: z.number().nullable().optional(),
+    /** 输出的最后几行，去掉控制字符并脱敏；只在内存里，不落盘、不进日志。 */
+    output: z.array(z.string()),
+    /** 结束后重新探测的结果。 */
+    installed: z.boolean().optional(),
+    failure: z
+      .looseObject({
+        code: z.enum(ADAPTER_INSTALL_FAILURES),
+        message: z.string(),
+      })
+      .optional(),
+  }),
+);
 
 export type AdapterInstallState = (typeof ADAPTER_INSTALL_STATES)[number];
 export type AdapterInstallFailure = (typeof ADAPTER_INSTALL_FAILURES)[number];
@@ -235,25 +246,27 @@ export type AdapterInstallJob = z.infer<typeof adapterInstallJobSchema>;
  * One ACP content block. `text`, `image`, `resource_link` and an embedded
  * `resource` are drawn (§49); any other type is kept as is.
  */
-export const acpContentBlockSchema = z.looseObject({
-  type: z.string(),
-  text: z.string().optional(),
-  /** `image` (base64 `data`) and `resource_link`. */
-  mimeType: z.string().nullish(),
-  data: z.string().optional(),
-  /** `image` (optional) and `resource_link`. */
-  uri: z.string().nullish(),
-  name: z.string().optional(),
-  title: z.string().nullish(),
-  /** An embedded `resource`: `{ uri, text?, blob?, mimeType? }`. */
-  resource: z
-    .looseObject({
-      uri: z.string(),
-      text: z.string().optional(),
-      mimeType: z.string().nullish(),
-    })
-    .optional(),
-});
+export const acpContentBlockSchema = lazySchema(() =>
+  z.looseObject({
+    type: z.string(),
+    text: z.string().optional(),
+    /** `image` (base64 `data`) and `resource_link`. */
+    mimeType: z.string().nullish(),
+    data: z.string().optional(),
+    /** `image` (optional) and `resource_link`. */
+    uri: z.string().nullish(),
+    name: z.string().optional(),
+    title: z.string().nullish(),
+    /** An embedded `resource`: `{ uri, text?, blob?, mimeType? }`. */
+    resource: z
+      .looseObject({
+        uri: z.string(),
+        text: z.string().optional(),
+        mimeType: z.string().nullish(),
+      })
+      .optional(),
+  }),
+);
 
 export const ACP_TOOL_KINDS = [
   "read",
@@ -267,7 +280,7 @@ export const ACP_TOOL_KINDS = [
   "switch_mode",
   "other",
 ] as const;
-export const acpToolKindSchema = z.enum(ACP_TOOL_KINDS);
+export const acpToolKindSchema = lazySchema(() => z.enum(ACP_TOOL_KINDS));
 
 export const ACP_TOOL_CALL_STATUSES = [
   "pending",
@@ -275,40 +288,51 @@ export const ACP_TOOL_CALL_STATUSES = [
   "completed",
   "failed",
 ] as const;
-export const acpToolCallStatusSchema = z.enum(ACP_TOOL_CALL_STATUSES);
+export const acpToolCallStatusSchema = lazySchema(() =>
+  z.enum(ACP_TOOL_CALL_STATUSES),
+);
 
 /** `tool_call.content[]`: a content block, a file diff, or a terminal id. */
-export const acpToolCallContentSchema = z.union([
-  z.looseObject({ type: z.literal("content"), content: acpContentBlockSchema }),
-  z.looseObject({
-    type: z.literal("diff"),
-    path: z.string(),
-    oldText: z.string().nullish(),
-    newText: z.string(),
-  }),
-  z.looseObject({ type: z.literal("terminal"), terminalId: z.string() }),
-]);
+export const acpToolCallContentSchema = lazySchema(() =>
+  z.union([
+    z.looseObject({
+      type: z.literal("content"),
+      content: acpContentBlockSchema,
+    }),
+    z.looseObject({
+      type: z.literal("diff"),
+      path: z.string(),
+      oldText: z.string().nullish(),
+      newText: z.string(),
+    }),
+    z.looseObject({ type: z.literal("terminal"), terminalId: z.string() }),
+  ]),
+);
 
-export const acpToolCallLocationSchema = z.looseObject({
-  path: z.string(),
-  line: z.number().int().nullish(),
-});
+export const acpToolCallLocationSchema = lazySchema(() =>
+  z.looseObject({
+    path: z.string(),
+    line: z.number().int().nullish(),
+  }),
+);
 
 /**
  * A `tool_call` / `tool_call_update` body, and the `toolCall` of a permission
  * request. Everything but the id may be absent on an update; an unknown kind
  * or status is kept as absent rather than failing the frame.
  */
-export const acpToolCallSchema = z.looseObject({
-  toolCallId: z.string(),
-  title: z.string().optional(),
-  kind: acpToolKindSchema.optional().catch(undefined),
-  status: acpToolCallStatusSchema.optional().catch(undefined),
-  content: z.array(acpToolCallContentSchema).optional(),
-  locations: z.array(acpToolCallLocationSchema).optional(),
-  rawInput: z.unknown().optional(),
-  rawOutput: z.unknown().optional(),
-});
+export const acpToolCallSchema = lazySchema(() =>
+  z.looseObject({
+    toolCallId: z.string(),
+    title: z.string().optional(),
+    kind: acpToolKindSchema.optional().catch(undefined),
+    status: acpToolCallStatusSchema.optional().catch(undefined),
+    content: z.array(acpToolCallContentSchema).optional(),
+    locations: z.array(acpToolCallLocationSchema).optional(),
+    rawInput: z.unknown().optional(),
+    rawOutput: z.unknown().optional(),
+  }),
+);
 
 export const ACP_PERMISSION_OPTION_KINDS = [
   "allow_once",
@@ -316,47 +340,59 @@ export const ACP_PERMISSION_OPTION_KINDS = [
   "reject_once",
   "reject_always",
 ] as const;
-export const acpPermissionOptionKindSchema = z.enum(
-  ACP_PERMISSION_OPTION_KINDS,
+export const acpPermissionOptionKindSchema = lazySchema(() =>
+  z.enum(ACP_PERMISSION_OPTION_KINDS),
 );
 
-export const acpPermissionOptionSchema = z.looseObject({
-  optionId: z.string(),
-  name: z.string(),
-  kind: acpPermissionOptionKindSchema,
-});
+export const acpPermissionOptionSchema = lazySchema(() =>
+  z.looseObject({
+    optionId: z.string(),
+    name: z.string(),
+    kind: acpPermissionOptionKindSchema,
+  }),
+);
 
-export const acpSessionModeSchema = z.looseObject({
-  id: z.string(),
-  name: z.string(),
-  description: z.string().nullish(),
-});
+export const acpSessionModeSchema = lazySchema(() =>
+  z.looseObject({
+    id: z.string(),
+    name: z.string(),
+    description: z.string().nullish(),
+  }),
+);
 
-export const acpModeStateSchema = z.looseObject({
-  currentModeId: z.string(),
-  availableModes: z.array(acpSessionModeSchema),
-});
+export const acpModeStateSchema = lazySchema(() =>
+  z.looseObject({
+    currentModeId: z.string(),
+    availableModes: z.array(acpSessionModeSchema),
+  }),
+);
 
-export const acpPlanEntrySchema = z.looseObject({
-  content: z.string(),
-  priority: z.string().optional(),
-  status: z.string().optional(),
-});
+export const acpPlanEntrySchema = lazySchema(() =>
+  z.looseObject({
+    content: z.string(),
+    priority: z.string().optional(),
+    status: z.string().optional(),
+  }),
+);
 
 /** `usage_update` (§49): context window use; `cost` when the agent reports it. */
-export const acpUsageSchema = z.looseObject({
-  used: z.number(),
-  size: z.number(),
-  cost: z.looseObject({ amount: z.number(), currency: z.string() }).nullish(),
-});
+export const acpUsageSchema = lazySchema(() =>
+  z.looseObject({
+    used: z.number(),
+    size: z.number(),
+    cost: z.looseObject({ amount: z.number(), currency: z.string() }).nullish(),
+  }),
+);
 
 /** One entry of `available_commands_update` (§49). */
-export const acpAvailableCommandSchema = z.looseObject({
-  name: z.string(),
-  description: z.string().default(""),
-  /** `input.hint`: what to type after the command. */
-  hint: z.string().optional(),
-});
+export const acpAvailableCommandSchema = lazySchema(() =>
+  z.looseObject({
+    name: z.string(),
+    description: z.string().default(""),
+    /** `input.hint`: what to type after the command. */
+    hint: z.string().optional(),
+  }),
+);
 
 export type AcpUsage = z.infer<typeof acpUsageSchema>;
 export type AcpAvailableCommand = z.infer<typeof acpAvailableCommandSchema>;
@@ -366,9 +402,11 @@ export type AcpAvailableCommand = z.infer<typeof acpAvailableCommandSchema>;
  * discriminator is required here; the page narrows each variant with the
  * schemas above and ignores the ones it does not draw.
  */
-export const acpSessionUpdateSchema = z.looseObject({
-  sessionUpdate: z.string(),
-});
+export const acpSessionUpdateSchema = lazySchema(() =>
+  z.looseObject({
+    sessionUpdate: z.string(),
+  }),
+);
 
 export const ACP_STOP_REASONS = [
   "end_turn",
@@ -377,7 +415,7 @@ export const ACP_STOP_REASONS = [
   "refusal",
   "cancelled",
 ] as const;
-export const acpStopReasonSchema = z.enum(ACP_STOP_REASONS);
+export const acpStopReasonSchema = lazySchema(() => z.enum(ACP_STOP_REASONS));
 
 /* ------------------------------ §14.2 routes ------------------------------ */
 
@@ -385,28 +423,32 @@ export const acpStopReasonSchema = z.enum(ACP_STOP_REASONS);
  * `POST /api/acp/sessions` → the session row (`terminalSessionSchema`,
  * `backend: "acp"`).
  */
-export const createAcpSessionRequestSchema = z.object({
-  workspaceId: z.string(),
-  nodeId: z.string(),
-  cwd: z.string(),
-  agentId: agentIdSchema,
-  permissionMode: permissionModeSchema.optional(),
-  model: z.string().optional(),
-  /** The CLI's own session id to pick up again. */
-  resume: z.string().optional(),
-  /** The first prompt, sent once the session is open. */
-  prompt: z.string().optional(),
-});
+export const createAcpSessionRequestSchema = lazySchema(() =>
+  z.object({
+    workspaceId: z.string(),
+    nodeId: z.string(),
+    cwd: z.string(),
+    agentId: agentIdSchema,
+    permissionMode: permissionModeSchema.optional(),
+    model: z.string().optional(),
+    /** The CLI's own session id to pick up again. */
+    resume: z.string().optional(),
+    /** The first prompt, sent once the session is open. */
+    prompt: z.string().optional(),
+  }),
+);
 
 /**
  * `POST /api/acp/sessions/{id}/prompt`. `clientTurnId` (§39.9) is the page's
  * own id for this turn: the same id on the same session is delivered once and
  * answers the same `turnId`, so a retry after a lost answer cannot send twice.
  */
-export const acpPromptAttachmentSchema = z.object({
-  /** An `agent-uploads` id (§56) on the session's core. */
-  uploadId: z.string().regex(/^[0-9a-f]{32}$/),
-});
+export const acpPromptAttachmentSchema = lazySchema(() =>
+  z.object({
+    /** An `agent-uploads` id (§56) on the session's core. */
+    uploadId: z.string().regex(/^[0-9a-f]{32}$/),
+  }),
+);
 
 /**
  * `attachments` (§56): uploads sent with the text — an image as an `image`
@@ -414,187 +456,229 @@ export const acpPromptAttachmentSchema = z.object({
  * file as an embedded `resource` or a `resource_link`. With attachments the
  * text may be empty.
  */
-export const acpPromptRequestSchema = z
-  .object({
-    text: z.string(),
-    clientTurnId: z.string().min(1).max(128).optional(),
-    attachments: z
-      .array(acpPromptAttachmentSchema)
-      .max(MAX_ACP_ATTACHMENTS)
-      .optional(),
-  })
-  .refine(
-    (body) => body.text.trim() !== "" || (body.attachments?.length ?? 0) > 0,
-    { message: "text or attachments are required", path: ["text"] },
-  );
-export const acpPromptResponseSchema = z.looseObject({ turnId: z.string() });
+export const acpPromptRequestSchema = lazySchema(() =>
+  z
+    .object({
+      text: z.string(),
+      clientTurnId: z.string().min(1).max(128).optional(),
+      attachments: z
+        .array(acpPromptAttachmentSchema)
+        .max(MAX_ACP_ATTACHMENTS)
+        .optional(),
+    })
+    .refine(
+      (body) => body.text.trim() !== "" || (body.attachments?.length ?? 0) > 0,
+      { message: "text or attachments are required", path: ["text"] },
+    ),
+);
+export const acpPromptResponseSchema = lazySchema(() =>
+  z.looseObject({ turnId: z.string() }),
+);
 
 /**
  * §39.9: one recent turn of a live session, as `…/log` lists it. `queued` has
  * not reached the agent yet, `running` is in flight, `ended` carries the same
  * outcome its `acp.turn` frame did.
  */
-export const acpTurnRecordSchema = z.looseObject({
-  turnId: z.string(),
-  clientTurnId: z.string().optional(),
-  state: z.enum(["queued", "running", "ended"]),
-  stopReason: z.string().optional(),
-  error: z.looseObject({ code: z.string(), message: z.string() }).optional(),
-});
+export const acpTurnRecordSchema = lazySchema(() =>
+  z.looseObject({
+    turnId: z.string(),
+    clientTurnId: z.string().optional(),
+    state: z.enum(["queued", "running", "ended"]),
+    stopReason: z.string().optional(),
+    error: z.looseObject({ code: z.string(), message: z.string() }).optional(),
+  }),
+);
 
 /** `POST /api/acp/sessions/{id}/mode`. */
-export const acpModeRequestSchema = z.object({ modeId: z.string().min(1) });
+export const acpModeRequestSchema = lazySchema(() =>
+  z.object({ modeId: z.string().min(1) }),
+);
 
 /**
  * A pending `session/request_permission`, as stored in
  * `agent_approvals.request_json` and as `agent.approval` carries it.
  */
-export const acpPermissionRequestSchema = z.looseObject({
-  protocol: z.literal("acp"),
-  toolCall: acpToolCallSchema,
-  options: z.array(acpPermissionOptionSchema),
-});
+export const acpPermissionRequestSchema = lazySchema(() =>
+  z.looseObject({
+    protocol: z.literal("acp"),
+    toolCall: acpToolCallSchema,
+    options: z.array(acpPermissionOptionSchema),
+  }),
+);
 
 /** A pending permission listed with the log, so a reload can draw the card. */
-export const acpPendingPermissionSchema = acpPermissionRequestSchema.extend({
-  pendingId: z.string(),
-});
+export const acpPendingPermissionSchema = lazySchema(() =>
+  acpPermissionRequestSchema.extend({
+    pendingId: z.string(),
+  }),
+);
 
 /* -------------------- §26.1 elicitation, §26.2 models -------------------- */
 
 /** One field of an elicitation form: the flat primitive types the spec allows. */
-export const acpElicitationFieldSchema = z.union([
-  z.looseObject({
-    type: z.literal("string"),
-    title: z.string().optional(),
-    description: z.string().optional(),
-    enum: z.array(z.string()).optional(),
-    enumNames: z.array(z.string()).optional(),
-    format: z.string().optional(),
-    minLength: z.number().optional(),
-    maxLength: z.number().optional(),
-    default: z.string().optional(),
-  }),
-  z.looseObject({
-    type: z.enum(["number", "integer"]),
-    title: z.string().optional(),
-    description: z.string().optional(),
-    minimum: z.number().optional(),
-    maximum: z.number().optional(),
-    default: z.number().optional(),
-  }),
-  z.looseObject({
-    type: z.literal("boolean"),
-    title: z.string().optional(),
-    description: z.string().optional(),
-    default: z.boolean().optional(),
-  }),
-  /**
-   * Multi-select: an array of the strings in `items.enum` (titles in
-   * `items.enumNames`, the core folds `anyOf` / `oneOf` into this form).
-   */
-  z.looseObject({
-    type: z.literal("array"),
-    title: z.string().optional(),
-    description: z.string().optional(),
-    items: z.looseObject({
-      enum: z.array(z.string()),
+export const acpElicitationFieldSchema = lazySchema(() =>
+  z.union([
+    z.looseObject({
+      type: z.literal("string"),
+      title: z.string().optional(),
+      description: z.string().optional(),
+      enum: z.array(z.string()).optional(),
       enumNames: z.array(z.string()).optional(),
+      format: z.string().optional(),
+      minLength: z.number().optional(),
+      maxLength: z.number().optional(),
+      default: z.string().optional(),
     }),
-    minItems: z.number().optional(),
-    maxItems: z.number().optional(),
-    default: z.array(z.string()).optional(),
-  }),
-]);
+    z.looseObject({
+      type: z.enum(["number", "integer"]),
+      title: z.string().optional(),
+      description: z.string().optional(),
+      minimum: z.number().optional(),
+      maximum: z.number().optional(),
+      default: z.number().optional(),
+    }),
+    z.looseObject({
+      type: z.literal("boolean"),
+      title: z.string().optional(),
+      description: z.string().optional(),
+      default: z.boolean().optional(),
+    }),
+    /**
+     * Multi-select: an array of the strings in `items.enum` (titles in
+     * `items.enumNames`, the core folds `anyOf` / `oneOf` into this form).
+     */
+    z.looseObject({
+      type: z.literal("array"),
+      title: z.string().optional(),
+      description: z.string().optional(),
+      items: z.looseObject({
+        enum: z.array(z.string()),
+        enumNames: z.array(z.string()).optional(),
+      }),
+      minItems: z.number().optional(),
+      maxItems: z.number().optional(),
+      default: z.array(z.string()).optional(),
+    }),
+  ]),
+);
 
-export const acpElicitationFormSchema = z.looseObject({
-  type: z.literal("object"),
-  properties: z.record(z.string(), acpElicitationFieldSchema),
-  required: z.array(z.string()).optional(),
-});
+export const acpElicitationFormSchema = lazySchema(() =>
+  z.looseObject({
+    type: z.literal("object"),
+    properties: z.record(z.string(), acpElicitationFieldSchema),
+    required: z.array(z.string()).optional(),
+  }),
+);
 
 /**
  * An `elicitation/create` as the core stores it. `requestedSchema` is absent
  * when the agent sent a form the page cannot draw (only decline / cancel
  * remain); `url` only in `url` mode.
  */
-export const acpElicitationSchema = z.looseObject({
-  message: z.string(),
-  mode: z.enum(["form", "url"]).catch("form"),
-  requestedSchema: acpElicitationFormSchema.optional(),
-  url: z.string().optional(),
-});
+export const acpElicitationSchema = lazySchema(() =>
+  z.looseObject({
+    message: z.string(),
+    mode: z.enum(["form", "url"]).catch("form"),
+    requestedSchema: acpElicitationFormSchema.optional(),
+    url: z.string().optional(),
+  }),
+);
 
 /**
  * A pending `elicitation/create`, as stored in `agent_approvals.request_json`
  * and as `agent.approval` carries it (contract §26.1).
  */
-export const acpElicitationRequestSchema = z.looseObject({
-  protocol: z.literal("acp"),
-  elicitation: acpElicitationSchema,
-});
+export const acpElicitationRequestSchema = lazySchema(() =>
+  z.looseObject({
+    protocol: z.literal("acp"),
+    elicitation: acpElicitationSchema,
+  }),
+);
 
 /** A pending elicitation listed with the log (`elicitations`). */
-export const acpPendingElicitationSchema = acpElicitationRequestSchema.extend({
-  pendingId: z.string(),
-});
+export const acpPendingElicitationSchema = lazySchema(() =>
+  acpElicitationRequestSchema.extend({
+    pendingId: z.string(),
+  }),
+);
 
 export const ACP_ELICITATION_ACTIONS = ["accept", "decline", "cancel"] as const;
-export const acpElicitationActionSchema = z.enum(ACP_ELICITATION_ACTIONS);
+export const acpElicitationActionSchema = lazySchema(() =>
+  z.enum(ACP_ELICITATION_ACTIONS),
+);
 
 /** The answer the agent receives; `content` only with `accept`. */
-export const acpElicitationAnswerSchema = z.object({
-  action: acpElicitationActionSchema,
-  content: z
-    .record(
-      z.string(),
-      z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]),
-    )
-    .optional(),
-});
+export const acpElicitationAnswerSchema = lazySchema(() =>
+  z.object({
+    action: acpElicitationActionSchema,
+    content: z
+      .record(
+        z.string(),
+        z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]),
+      )
+      .optional(),
+  }),
+);
 
 /**
  * `POST /api/approvals/{pendingId}/answer` for an elicitation: `decision` may
  * be left out (it follows from the action).
  */
-export const acpElicitationAnswerRequestSchema = z.object({
-  decision: z.enum(["allow", "deny"]).optional(),
-  elicitation: acpElicitationAnswerSchema,
-});
+export const acpElicitationAnswerRequestSchema = lazySchema(() =>
+  z.object({
+    decision: z.enum(["allow", "deny"]).optional(),
+    elicitation: acpElicitationAnswerSchema,
+  }),
+);
 
-export const acpModelSchema = z.looseObject({
-  modelId: z.string(),
-  name: z.string(),
-  description: z.string().nullish(),
-});
+export const acpModelSchema = lazySchema(() =>
+  z.looseObject({
+    modelId: z.string(),
+    name: z.string(),
+    description: z.string().nullish(),
+  }),
+);
 
 /** The model catalog (same shape as `modes`). */
-export const acpModelStateSchema = z.looseObject({
-  currentModelId: z.string(),
-  availableModels: z.array(acpModelSchema),
-});
+export const acpModelStateSchema = lazySchema(() =>
+  z.looseObject({
+    currentModelId: z.string(),
+    availableModels: z.array(acpModelSchema),
+  }),
+);
 
 /** `PUT /api/acp/sessions/{id}/model`. */
-export const acpModelRequestSchema = z.object({ modelId: z.string().min(1) });
+export const acpModelRequestSchema = lazySchema(() =>
+  z.object({ modelId: z.string().min(1) }),
+);
 
 /** `PUT /api/acp/sessions/{id}/config`: set one session config option (select value or boolean). */
-export const acpConfigOptionRequestSchema = z.object({
-  configId: z.string().min(1),
-  value: z.union([z.string(), z.boolean()]),
-});
+export const acpConfigOptionRequestSchema = lazySchema(() =>
+  z.object({
+    configId: z.string().min(1),
+    value: z.union([z.string(), z.boolean()]),
+  }),
+);
 
 /** §56: what the agent said it accepts in a prompt (`initialize`). */
-export const acpPromptCapabilitiesSchema = z.looseObject({
-  image: z.boolean(),
-  embeddedContext: z.boolean(),
-});
+export const acpPromptCapabilitiesSchema = lazySchema(() =>
+  z.looseObject({
+    image: z.boolean(),
+    embeddedContext: z.boolean(),
+  }),
+);
 
 /** `POST /api/acp/nodes/{nodeId}/driver` (design §4.2). */
-export const acpDriverRequestSchema = z.object({ driver: agentDriverSchema });
-export const acpDriverResponseSchema = z.looseObject({
-  sessionId: z.string(),
-  resumed: z.boolean(),
-});
+export const acpDriverRequestSchema = lazySchema(() =>
+  z.object({ driver: agentDriverSchema }),
+);
+export const acpDriverResponseSchema = lazySchema(() =>
+  z.looseObject({
+    sessionId: z.string(),
+    resumed: z.boolean(),
+  }),
+);
 
 /* ------------------------------ §14.3 events ------------------------------ */
 
@@ -602,24 +686,28 @@ export const acpDriverResponseSchema = z.looseObject({
  * A turn ended. `error` is present when the prompt failed with a JSON-RPC
  * error rather than a stop reason.
  */
-export const acpTurnEventSchema = z.object({
-  type: z.literal("acp.turn"),
-  sessionId: z.string(),
-  nodeId: z.string(),
-  turnId: z.string(),
-  /** §39.9: the page's id for this turn, when the prompt carried one. */
-  clientTurnId: z.string().optional(),
-  stopReason: acpStopReasonSchema.optional().catch(undefined),
-  error: z.looseObject({ code: z.string(), message: z.string() }).optional(),
-});
+export const acpTurnEventSchema = lazySchema(() =>
+  z.object({
+    type: z.literal("acp.turn"),
+    sessionId: z.string(),
+    nodeId: z.string(),
+    turnId: z.string(),
+    /** §39.9: the page's id for this turn, when the prompt carried one. */
+    clientTurnId: z.string().optional(),
+    stopReason: acpStopReasonSchema.optional().catch(undefined),
+    error: z.looseObject({ code: z.string(), message: z.string() }).optional(),
+  }),
+);
 
-export const acpDriverEventSchema = z.object({
-  type: z.literal("acp.driver"),
-  nodeId: z.string(),
-  driver: agentDriverSchema,
-  sessionId: z.string(),
-  resumed: z.boolean(),
-});
+export const acpDriverEventSchema = lazySchema(() =>
+  z.object({
+    type: z.literal("acp.driver"),
+    nodeId: z.string(),
+    driver: agentDriverSchema,
+    sessionId: z.string(),
+    resumed: z.boolean(),
+  }),
+);
 
 /**
  * 起 ACP 会话的阶段（契约 §51，自 1.24）：起进程、协商、开会话、落设置，每阶段
@@ -631,49 +719,57 @@ export const ACP_START_PHASES = [
   "session",
   "configure",
 ] as const;
-export const acpStartPhaseSchema = z.enum(ACP_START_PHASES);
+export const acpStartPhaseSchema = lazySchema(() => z.enum(ACP_START_PHASES));
 
-export const acpStartingEventSchema = z.object({
-  type: z.literal("acp.starting"),
-  nodeId: z.string(),
-  phase: acpStartPhaseSchema,
-  at: z.string(),
-});
+export const acpStartingEventSchema = lazySchema(() =>
+  z.object({
+    type: z.literal("acp.starting"),
+    nodeId: z.string(),
+    phase: acpStartPhaseSchema,
+    at: z.string(),
+  }),
+);
 
 /**
  * `POST /api/acp/prestart`（契约 §51）：菜单打开时预启动默认 Agent 的适配器；
  * 答 204，幂等。
  */
-export const acpPrestartRequestSchema = z.object({
-  workspaceId: z.string().min(1),
-  agentId: agentIdSchema,
-  /**
-   * 接回已有节点（契约 §82.4）：节点进入视口或获得焦点时带上，core 按节点的目录
-   * 预启动；省略就是菜单打开时的老用法（工作空间根目录）。
-   */
-  nodeId: z.string().min(1).optional(),
-});
+export const acpPrestartRequestSchema = lazySchema(() =>
+  z.object({
+    workspaceId: z.string().min(1),
+    agentId: agentIdSchema,
+    /**
+     * 接回已有节点（契约 §82.4）：节点进入视口或获得焦点时带上，core 按节点的目录
+     * 预启动；省略就是菜单打开时的老用法（工作空间根目录）。
+     */
+    nodeId: z.string().min(1).optional(),
+  }),
+);
 
 /**
  * `acp_auth_required` carries the agent's sign-in methods in the error's
  * `details` (additive; the `{ code, message }` shape is unchanged).
  */
-export const acpAuthRequiredDetailsSchema = z.looseObject({
-  authMethods: z.array(acpAuthMethodInfoSchema),
-});
+export const acpAuthRequiredDetailsSchema = lazySchema(() =>
+  z.looseObject({
+    authMethods: z.array(acpAuthMethodInfoSchema),
+  }),
+);
 
 /**
  * `acp_cli_outdated` (409) carries the installed and the minimum CLI version and
  * the package to install in the error's `details`; core answers it before it
  * starts the adapter, instead of waiting for `session/new` to time out.
  */
-export const acpCliOutdatedDetailsSchema = z.looseObject({
-  agentId: z.string(),
-  installed: z.string(),
-  minimum: z.string(),
-  package: z.string().optional(),
-  updateCommand: z.string().optional(),
-});
+export const acpCliOutdatedDetailsSchema = lazySchema(() =>
+  z.looseObject({
+    agentId: z.string(),
+    installed: z.string(),
+    minimum: z.string(),
+    package: z.string().optional(),
+    updateCommand: z.string().optional(),
+  }),
+);
 
 /**
  * `POST /api/acp/auth/authenticate`: complete one of the agent's sign-in
@@ -681,46 +777,56 @@ export const acpCliOutdatedDetailsSchema = z.looseObject({
  * core answers `acp_auth_unsupported` (409) and lists every method with
  * `supported: false`.
  */
-export const acpAuthenticateRequestSchema = z.object({
-  workspaceId: z.string().min(1),
-  agentId: agentIdSchema,
-  methodId: z.string().min(1),
-  /** A node of that workspace; an SSH node is refused (the CLI lives elsewhere). */
-  nodeId: z.string().min(1).optional(),
-});
+export const acpAuthenticateRequestSchema = lazySchema(() =>
+  z.object({
+    workspaceId: z.string().min(1),
+    agentId: agentIdSchema,
+    methodId: z.string().min(1),
+    /** A node of that workspace; an SSH node is refused (the CLI lives elsewhere). */
+    nodeId: z.string().min(1).optional(),
+  }),
+);
 
 /** `POST /api/acp/auth/logout` (answers 204; `acp_auth_unsupported` when the agent or client cannot). */
-export const acpLogoutRequestSchema = z.object({
-  workspaceId: z.string().min(1),
-  agentId: agentIdSchema,
-  nodeId: z.string().min(1).optional(),
-});
+export const acpLogoutRequestSchema = lazySchema(() =>
+  z.object({
+    workspaceId: z.string().min(1),
+    agentId: agentIdSchema,
+    nodeId: z.string().min(1).optional(),
+  }),
+);
 
 /** One session of the agent's own history (`session/list`). */
-export const acpAgentSessionSchema = z.looseObject({
-  sessionId: z.string(),
-  cwd: z.string(),
-  title: z.string().optional(),
-  updatedAt: z.string().optional(),
-});
+export const acpAgentSessionSchema = lazySchema(() =>
+  z.looseObject({
+    sessionId: z.string(),
+    cwd: z.string(),
+    title: z.string().optional(),
+    updatedAt: z.string().optional(),
+  }),
+);
 
 /**
  * `POST /api/acp/agent-sessions`: the agent's own sessions, for attaching one.
  * `cursor` pages; without it the core returns everything it can (at most 200).
  * `acp_list_unsupported` (409) when the agent does not declare `session/list`.
  */
-export const acpAgentSessionsRequestSchema = z.object({
-  workspaceId: z.string().min(1),
-  agentId: agentIdSchema,
-  cwd: z.string().min(1).optional(),
-  cursor: z.string().min(1).optional(),
-  nodeId: z.string().min(1).optional(),
-});
+export const acpAgentSessionsRequestSchema = lazySchema(() =>
+  z.object({
+    workspaceId: z.string().min(1),
+    agentId: agentIdSchema,
+    cwd: z.string().min(1).optional(),
+    cursor: z.string().min(1).optional(),
+    nodeId: z.string().min(1).optional(),
+  }),
+);
 
-export const acpAgentSessionsResponseSchema = z.looseObject({
-  sessions: z.array(acpAgentSessionSchema),
-  nextCursor: z.string().optional(),
-});
+export const acpAgentSessionsResponseSchema = lazySchema(() =>
+  z.looseObject({
+    sessions: z.array(acpAgentSessionSchema),
+    nextCursor: z.string().optional(),
+  }),
+);
 
 /* §14.4: the answer is `answerApprovalRequestSchema` (`agents.ts`) with its
  * optional `optionId`. */

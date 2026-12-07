@@ -37,10 +37,6 @@ import {
 } from "@/canvas/dnd/external-content";
 import { getNextStyle } from "@/canvas/interaction/tool-store";
 import { canvasScheme } from "@/canvas/whiteboard/scheme";
-import { centreLayout, layoutGraph } from "@/canvas/whiteboard/mermaid/layout";
-import { layoutOptions } from "@/canvas/whiteboard/mermaid/import";
-import { parseMermaid } from "@/canvas/whiteboard/mermaid/parse";
-import { graphToItems } from "@/canvas/whiteboard/mermaid/to-items";
 import type { Item } from "@/canvas/whiteboard/model";
 import { addItems, createItemId, select } from "@/canvas/whiteboard/store";
 import { textItemAt } from "@/canvas/whiteboard/tools/draft";
@@ -366,10 +362,17 @@ export async function exportMermaid(
   const origin = originOf(source);
   const block = codeBlocks(text).find(isMermaid);
   if (!origin || !block) return null;
+  const { parseMermaid } = await import("@/canvas/whiteboard/mermaid/parse");
   const parsed = await parseMermaid(block.code);
   const meta = { source };
 
   if (parsed.kind === "graph") {
+    const [{ centreLayout, layoutGraph }, { layoutOptions }, { graphToItems }] =
+      await Promise.all([
+        import("@/canvas/whiteboard/mermaid/layout"),
+        import("@/canvas/whiteboard/mermaid/import"),
+        import("@/canvas/whiteboard/mermaid/to-items"),
+      ]);
     const now = originOf(source);
     if (!now || now.boardId !== origin.boardId) return null;
     const style = getNextStyle();

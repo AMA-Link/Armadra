@@ -4,6 +4,7 @@ import { z } from "zod";
 import { workspaceEventSchema } from "../api/events.js";
 import { errors } from "./errors.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `workspaces.*`（契约 §34.4，试点域）。
@@ -21,65 +22,80 @@ import { meta, oc } from "./meta.js";
  * 路径与 procedure 走的是同一个实现，拒绝的码一样。
  */
 
-const permissionsSchema = z.object({
-  read: z.boolean(),
-  write: z.boolean(),
-  execute: z.boolean(),
-});
+const permissionsSchema = lazySchema(() =>
+  z.object({
+    read: z.boolean(),
+    write: z.boolean(),
+    execute: z.boolean(),
+  }),
+);
 
-export const workspaceWireSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  rootPath: z.string(),
-  color: z.string(),
-  permissions: permissionsSchema,
-  executionHostId: z.string().optional(),
-  lastOpenedAt: z.string(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
+export const workspaceWireSchema = lazySchema(() =>
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    rootPath: z.string(),
+    color: z.string(),
+    permissions: permissionsSchema,
+    executionHostId: z.string().optional(),
+    lastOpenedAt: z.string(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  }),
+);
 
-export const workspaceSummaryWireSchema = workspaceWireSchema.extend({
-  boards: z.array(
-    z.object({ id: z.string(), name: z.string(), nodeCount: z.number().int() }),
-  ),
-});
+export const workspaceSummaryWireSchema = lazySchema(() =>
+  workspaceWireSchema.extend({
+    boards: z.array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        nodeCount: z.number().int(),
+      }),
+    ),
+  }),
+);
 
-const workspaceRef = z.object({ workspaceId: z.string().min(1) });
+const workspaceRef = lazySchema(() =>
+  z.object({ workspaceId: z.string().min(1) }),
+);
 
 /** 归档里的一行（契约 §89）：工作空间本身加归档时刻。 */
-export const archivedWorkspaceWireSchema = workspaceWireSchema.extend({
-  archivedAt: z.string(),
-});
+export const archivedWorkspaceWireSchema = lazySchema(() =>
+  workspaceWireSchema.extend({
+    archivedAt: z.string(),
+  }),
+);
 
 /**
  * 订阅里的位置帧（契约 §35.4）：每次（重新）订上、补发完之后发一帧，`id` 是
  * 这时的 outbox 位置。它不是第 22 个工作空间事件——页面拿它当「订上了」的上升
  * 沿，并让还没收到任何事件的订阅也有一个可续的 `lastEventId`。
  */
-export const workspaceEventsCursorSchema = z.object({
-  type: z.literal("cursor"),
-  /** 补到了哪里（含其它工作空间的序号）；下一次续订从它之后。 */
-  cursor: z.number().int().nonnegative(),
-  /** outbox 的保留下限：比它小的位置续不上了。 */
-  floor: z.number().int().nonnegative(),
-  /** 这台 core 发过的最大序号。 */
-  watermark: z.number().int().nonnegative(),
-});
+export const workspaceEventsCursorSchema = lazySchema(() =>
+  z.object({
+    type: z.literal("cursor"),
+    /** 补到了哪里（含其它工作空间的序号）；下一次续订从它之后。 */
+    cursor: z.number().int().nonnegative(),
+    /** outbox 的保留下限：比它小的位置续不上了。 */
+    floor: z.number().int().nonnegative(),
+    /** 这台 core 发过的最大序号。 */
+    watermark: z.number().int().nonnegative(),
+  }),
+);
 
 /** `workspaces.events` 的一项：工作空间事件或位置帧。 */
-export const workspaceEventsItemSchema = z.union([
-  workspaceEventSchema,
-  workspaceEventsCursorSchema,
-]);
+export const workspaceEventsItemSchema = lazySchema(() =>
+  z.union([workspaceEventSchema, workspaceEventsCursorSchema]),
+);
 
 export type WorkspaceEventsItem = z.input<typeof workspaceEventsItemSchema>;
 export type WorkspaceEventsCursor = z.infer<typeof workspaceEventsCursorSchema>;
 
 export const workspaces = {
   list: oc
-    .input(z.object({}).optional())
-    .output(z.array(workspaceSummaryWireSchema))
+    .input(lazySchema(() => z.object({}).optional()))
+    .output(lazySchema(() => z.array(workspaceSummaryWireSchema)))
     .errors(errors.pick("unauthenticated", "forbidden"))
     .meta(
       meta({
@@ -91,14 +107,16 @@ export const workspaces = {
     ),
   create: oc
     .input(
-      z.object({
-        name: z.string(),
-        rootPath: z.string(),
-        color: z.string().optional(),
-        permissions: permissionsSchema.nullish(),
-        /** 根目录还不存在、要 core 建（父目录必须在，末级必须不在）。 */
-        createDirectory: z.boolean().optional(),
-      }),
+      lazySchema(() =>
+        z.object({
+          name: z.string(),
+          rootPath: z.string(),
+          color: z.string().optional(),
+          permissions: permissionsSchema.nullish(),
+          /** 根目录还不存在、要 core 建（父目录必须在，末级必须不在）。 */
+          createDirectory: z.boolean().optional(),
+        }),
+      ),
     )
     .output(workspaceWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
@@ -112,12 +130,14 @@ export const workspaces = {
     ),
   openDirectory: oc
     .input(
-      z.object({
-        name: z.string(),
-        rootPath: z.string(),
-        color: z.string().optional(),
-        permissions: permissionsSchema.nullish(),
-      }),
+      lazySchema(() =>
+        z.object({
+          name: z.string(),
+          rootPath: z.string(),
+          color: z.string().optional(),
+          permissions: permissionsSchema.nullish(),
+        }),
+      ),
     )
     .output(workspaceWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
@@ -131,12 +151,14 @@ export const workspaces = {
     ),
   openRemote: oc
     .input(
-      z.object({
-        name: z.string(),
-        executionHostId: z.string().optional(),
-        rootPath: z.string(),
-        permissions: permissionsSchema.nullish(),
-      }),
+      lazySchema(() =>
+        z.object({
+          name: z.string(),
+          executionHostId: z.string().optional(),
+          rootPath: z.string(),
+          permissions: permissionsSchema.nullish(),
+        }),
+      ),
     )
     .output(workspaceWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
@@ -150,11 +172,13 @@ export const workspaces = {
     ),
   update: oc
     .input(
-      workspaceRef.extend({
-        name: z.string().optional(),
-        color: z.string().optional(),
-        permissions: permissionsSchema.nullish(),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          name: z.string().optional(),
+          color: z.string().optional(),
+          permissions: permissionsSchema.nullish(),
+        }),
+      ),
     )
     .output(workspaceWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
@@ -169,7 +193,7 @@ export const workspaces = {
     ),
   delete: oc
     .input(workspaceRef)
-    .output(z.void())
+    .output(lazySchema(() => z.void()))
     .errors(errors.pick("forbidden", "not_found"))
     .meta(
       meta({
@@ -190,7 +214,7 @@ export const workspaces = {
    */
   archive: oc
     .input(workspaceRef)
-    .output(z.void())
+    .output(lazySchema(() => z.void()))
     .errors(errors.pick("forbidden", "not_found"))
     .meta(
       meta({
@@ -215,8 +239,8 @@ export const workspaces = {
     ),
   /** 已归档的工作空间，最近归档的在前。只有 owner。 */
   archived: oc
-    .input(z.object({}).optional())
-    .output(z.array(archivedWorkspaceWireSchema))
+    .input(lazySchema(() => z.object({}).optional()))
+    .output(lazySchema(() => z.array(archivedWorkspaceWireSchema)))
     .errors(errors.pick("unauthenticated", "forbidden"))
     .meta(
       meta({
@@ -246,11 +270,13 @@ export const workspaces = {
    */
   events: oc
     .input(
-      workspaceRef.extend({
-        cursor: z
-          .union([z.literal("now"), z.number().int().nonnegative()])
-          .optional(),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          cursor: z
+            .union([z.literal("now"), z.number().int().nonnegative()])
+            .optional(),
+        }),
+      ),
     )
     .output(eventIterator(workspaceEventsItemSchema))
     .errors(

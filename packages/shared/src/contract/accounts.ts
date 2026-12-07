@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { errors } from "./errors.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `accounts.*`（契约 §42.3）：账号、凭据、邀请、组与共享（§10），以及替人签发
@@ -39,102 +40,124 @@ const section = (
     },
   });
 
-const none = z.object({}).optional();
+const none = lazySchema(() => z.object({}).optional());
 
-export const principalWireSchema = z.object({
-  principalId: z.string(),
-  kind: z.enum(["owner", "member", "service"]),
-  displayName: z.string(),
-  createdAtMs: z.number(),
-  disabledAtMs: z.number(),
-  hasPassword: z.boolean(),
-});
+export const principalWireSchema = lazySchema(() =>
+  z.object({
+    principalId: z.string(),
+    kind: z.enum(["owner", "member", "service"]),
+    displayName: z.string(),
+    createdAtMs: z.number(),
+    disabledAtMs: z.number(),
+    hasPassword: z.boolean(),
+  }),
+);
 
-export const credentialWireSchema = z.object({
-  credentialId: z.string(),
-  principalId: z.string(),
-  kind: z.string(),
-  provider: z.string(),
-  createdAtMs: z.number(),
-  revokedAtMs: z.number(),
-});
+export const credentialWireSchema = lazySchema(() =>
+  z.object({
+    credentialId: z.string(),
+    principalId: z.string(),
+    kind: z.string(),
+    provider: z.string(),
+    createdAtMs: z.number(),
+    revokedAtMs: z.number(),
+  }),
+);
 
-export const invitationWireSchema = z.object({
-  invitationId: z.string(),
-  issuedBy: z.string(),
-  role: z.string(),
-  targetGroupId: z.string(),
-  targetWorkspaceId: z.string(),
-  createdAtMs: z.number(),
-  expiresAtMs: z.number(),
-  consumedBy: z.string(),
-  consumedAtMs: z.number(),
-  /** `null` = 一次性。 */
-  maxUses: z.number().nullable(),
-  uses: z.number(),
-});
+export const invitationWireSchema = lazySchema(() =>
+  z.object({
+    invitationId: z.string(),
+    issuedBy: z.string(),
+    role: z.string(),
+    targetGroupId: z.string(),
+    targetWorkspaceId: z.string(),
+    createdAtMs: z.number(),
+    expiresAtMs: z.number(),
+    consumedBy: z.string(),
+    consumedAtMs: z.number(),
+    /** `null` = 一次性。 */
+    maxUses: z.number().nullable(),
+    uses: z.number(),
+  }),
+);
 
 /** 签发的答案：令牌明文只在这一次。 */
-export const issuedInvitationWireSchema = z.object({
-  invitationId: z.string(),
-  token: z.string(),
-  expiresAtMs: z.number(),
-  role: z.string(),
-  targetGroupId: z.string(),
-  targetWorkspaceId: z.string(),
-  maxUses: z.number().nullable(),
-});
+export const issuedInvitationWireSchema = lazySchema(() =>
+  z.object({
+    invitationId: z.string(),
+    token: z.string(),
+    expiresAtMs: z.number(),
+    role: z.string(),
+    targetGroupId: z.string(),
+    targetWorkspaceId: z.string(),
+    maxUses: z.number().nullable(),
+  }),
+);
 
-export const groupWireSchema = z.object({
-  groupId: z.string(),
-  name: z.string(),
-  ownerPrincipalId: z.string(),
-  createdAtMs: z.number(),
-  members: z.array(
-    z.object({
-      principalId: z.string(),
-      role: z.enum(["admin", "member"]),
-      joinedAtMs: z.number(),
-    }),
-  ),
-});
+export const groupWireSchema = lazySchema(() =>
+  z.object({
+    groupId: z.string(),
+    name: z.string(),
+    ownerPrincipalId: z.string(),
+    createdAtMs: z.number(),
+    members: z.array(
+      z.object({
+        principalId: z.string(),
+        role: z.enum(["admin", "member"]),
+        joinedAtMs: z.number(),
+      }),
+    ),
+  }),
+);
 
-export const grantWireSchema = z.object({
-  grantId: z.string(),
-  subjectKind: z.enum(["principal", "group"]),
-  subjectId: z.string(),
-  workspaceId: z.string(),
-  role: z.string(),
-  grantedBy: z.string(),
-  createdAtMs: z.number(),
-  /** 这条授予编译出来的权限名。 */
-  permissions: z.array(z.string()),
-});
+export const grantWireSchema = lazySchema(() =>
+  z.object({
+    grantId: z.string(),
+    subjectKind: z.enum(["principal", "group"]),
+    subjectId: z.string(),
+    workspaceId: z.string(),
+    role: z.string(),
+    grantedBy: z.string(),
+    createdAtMs: z.number(),
+    /** 这条授予编译出来的权限名。 */
+    permissions: z.array(z.string()),
+  }),
+);
 
-const grantTarget = z.object({
-  workspaceId: z.string(),
-  subjectKind: z.string(),
-  subjectId: z.string(),
-});
+const grantTarget = lazySchema(() =>
+  z.object({
+    workspaceId: z.string(),
+    subjectKind: z.string(),
+    subjectId: z.string(),
+  }),
+);
 
 export const accounts = {
   principals: {
     list: oc
       .input(none)
-      .output(z.object({ principals: z.array(principalWireSchema) }))
+      .output(
+        lazySchema(() =>
+          z.object({ principals: z.array(principalWireSchema) }),
+        ),
+      )
       .errors(denied)
       .meta(section("identity:read", "GET", "/api/identity/principals")),
     /** 建一个成员（或服务账号）；口令另设。 */
     create: oc
-      .input(z.object({ displayName: z.string(), kind: z.string().optional() }))
+      .input(
+        lazySchema(() =>
+          z.object({ displayName: z.string(), kind: z.string().optional() }),
+        ),
+      )
       .output(principalWireSchema)
       .errors({ ...denied, ...invalid })
       .meta(
         section("identity:manage", "POST", "/api/identity/principals", 201),
       ),
     disable: oc
-      .input(z.object({ principalId: z.string() }))
-      .output(z.object({ disabled: z.literal(true) }))
+      .input(lazySchema(() => z.object({ principalId: z.string() })))
+      .output(lazySchema(() => z.object({ disabled: z.literal(true) })))
       .errors({ ...denied, ...missing })
       .meta(
         section(
@@ -145,8 +168,12 @@ export const accounts = {
       ),
     /** 替人签发口令重置令牌（契约 §25）：明文只在这一次。 */
     issuePasswordReset: oc
-      .input(z.object({ principalId: z.string() }))
-      .output(z.object({ token: z.string(), expiresAtMs: z.number() }))
+      .input(lazySchema(() => z.object({ principalId: z.string() })))
+      .output(
+        lazySchema(() =>
+          z.object({ token: z.string(), expiresAtMs: z.number() }),
+        ),
+      )
       .errors({ ...denied, ...missing })
       .meta(
         section(
@@ -160,8 +187,12 @@ export const accounts = {
   credentials: {
     /** 一个人的凭据：哈希、盐、公钥都不出域。本人或 `identity:manage`。 */
     list: oc
-      .input(z.object({ principalId: z.string() }))
-      .output(z.object({ credentials: z.array(credentialWireSchema) }))
+      .input(lazySchema(() => z.object({ principalId: z.string() })))
+      .output(
+        lazySchema(() =>
+          z.object({ credentials: z.array(credentialWireSchema) }),
+        ),
+      )
       .errors({ ...denied, ...invalid })
       .meta(section("identity:read", "GET", "/api/identity/credentials")),
     /**
@@ -170,18 +201,22 @@ export const accounts = {
      */
     setPassword: oc
       .input(
-        z.object({
-          principalId: z.string(),
-          password: z.string(),
-          kind: z.string().optional(),
-        }),
+        lazySchema(() =>
+          z.object({
+            principalId: z.string(),
+            password: z.string(),
+            kind: z.string().optional(),
+          }),
+        ),
       )
       .output(
-        z.object({
-          credentialId: z.string(),
-          revokedSessions: z.number(),
-          passwordBreached: z.literal(true).optional(),
-        }),
+        lazySchema(() =>
+          z.object({
+            credentialId: z.string(),
+            revokedSessions: z.number(),
+            passwordBreached: z.literal(true).optional(),
+          }),
+        ),
       )
       .errors({
         ...denied,
@@ -199,8 +234,8 @@ export const accounts = {
         section("identity:manage", "POST", "/api/identity/credentials", 201),
       ),
     revoke: oc
-      .input(z.object({ credentialId: z.string() }))
-      .output(z.object({ revoked: z.literal(true) }))
+      .input(lazySchema(() => z.object({ credentialId: z.string() })))
+      .output(lazySchema(() => z.object({ revoked: z.literal(true) })))
       .errors({ ...denied, ...missing })
       .meta(
         section(
@@ -213,19 +248,25 @@ export const accounts = {
   invitations: {
     list: oc
       .input(none)
-      .output(z.object({ invitations: z.array(invitationWireSchema) }))
+      .output(
+        lazySchema(() =>
+          z.object({ invitations: z.array(invitationWireSchema) }),
+        ),
+      )
       .errors(denied)
       .meta(section("identity:read", "GET", "/api/identity/invitations")),
     /** 签发：指向一个组、一块画布，或两者；`ttlMs` 最长 30 天，`maxUses` 1–1000。 */
     issue: oc
       .input(
-        z.object({
-          role: z.string(),
-          targetGroupId: z.string().nullable().optional(),
-          targetWorkspaceId: z.string().nullable().optional(),
-          ttlMs: z.number().optional(),
-          maxUses: z.number().nullable().optional(),
-        }),
+        lazySchema(() =>
+          z.object({
+            role: z.string(),
+            targetGroupId: z.string().nullable().optional(),
+            targetWorkspaceId: z.string().nullable().optional(),
+            ttlMs: z.number().optional(),
+            maxUses: z.number().nullable().optional(),
+          }),
+        ),
       )
       .output(issuedInvitationWireSchema)
       .errors({ ...denied, ...missing })
@@ -233,8 +274,8 @@ export const accounts = {
         section("identity:manage", "POST", "/api/identity/invitations", 201),
       ),
     revoke: oc
-      .input(z.object({ invitationId: z.string() }))
-      .output(z.object({ revoked: z.literal(true) }))
+      .input(lazySchema(() => z.object({ invitationId: z.string() })))
+      .output(lazySchema(() => z.object({ revoked: z.literal(true) })))
       .errors({ ...denied, ...missing })
       .meta(
         section(
@@ -245,13 +286,19 @@ export const accounts = {
       ),
     /** 已登录的人兑换一张邀请：不存在、用过、过期、令牌不对一律 401。 */
     accept: oc
-      .input(z.object({ invitationId: z.string(), token: z.string() }))
+      .input(
+        lazySchema(() =>
+          z.object({ invitationId: z.string(), token: z.string() }),
+        ),
+      )
       .output(
-        z.object({
-          role: z.string(),
-          groupId: z.string(),
-          workspaceId: z.string(),
-        }),
+        lazySchema(() =>
+          z.object({
+            role: z.string(),
+            groupId: z.string(),
+            workspaceId: z.string(),
+          }),
+        ),
       )
       .errors({ ...denied, ...invalid })
       .meta(
@@ -265,30 +312,42 @@ export const accounts = {
   groups: {
     list: oc
       .input(none)
-      .output(z.object({ groups: z.array(groupWireSchema) }))
+      .output(lazySchema(() => z.object({ groups: z.array(groupWireSchema) })))
       .errors(denied)
       .meta(section("identity:read", "GET", "/api/identity/groups")),
     create: oc
-      .input(z.object({ name: z.string() }))
+      .input(lazySchema(() => z.object({ name: z.string() })))
       .output(
-        z.object({
-          groupId: z.string(),
-          name: z.string(),
-          createdAtMs: z.number(),
-        }),
+        lazySchema(() =>
+          z.object({
+            groupId: z.string(),
+            name: z.string(),
+            createdAtMs: z.number(),
+          }),
+        ),
       )
       .errors({ ...denied, ...invalid })
       .meta(section("identity:manage", "POST", "/api/identity/groups", 201)),
     rename: oc
-      .input(z.object({ groupId: z.string(), name: z.string() }))
-      .output(z.object({ groupId: z.string(), renamed: z.literal(true) }))
+      .input(
+        lazySchema(() => z.object({ groupId: z.string(), name: z.string() })),
+      )
+      .output(
+        lazySchema(() =>
+          z.object({ groupId: z.string(), renamed: z.literal(true) }),
+        ),
+      )
       .errors({ ...denied, ...invalid })
       .meta(
         section("identity:manage", "PATCH", "/api/identity/groups/{groupId}"),
       ),
     remove: oc
-      .input(z.object({ groupId: z.string() }))
-      .output(z.object({ groupId: z.string(), deleted: z.literal(true) }))
+      .input(lazySchema(() => z.object({ groupId: z.string() })))
+      .output(
+        lazySchema(() =>
+          z.object({ groupId: z.string(), deleted: z.literal(true) }),
+        ),
+      )
       .errors({ ...denied, ...invalid })
       .meta(
         section("identity:manage", "DELETE", "/api/identity/groups/{groupId}"),
@@ -296,13 +355,19 @@ export const accounts = {
     /** 加人或改组内角色（缺省 `member`）：组 `admin` 管自己的组。 */
     putMember: oc
       .input(
-        z.object({
-          groupId: z.string(),
-          principalId: z.string(),
-          role: z.string().optional(),
-        }),
+        lazySchema(() =>
+          z.object({
+            groupId: z.string(),
+            principalId: z.string(),
+            role: z.string().optional(),
+          }),
+        ),
       )
-      .output(z.object({ groupId: z.string(), principalId: z.string() }))
+      .output(
+        lazySchema(() =>
+          z.object({ groupId: z.string(), principalId: z.string() }),
+        ),
+      )
       .errors({ ...denied, ...missing })
       .meta(
         section(
@@ -312,13 +377,19 @@ export const accounts = {
         ),
       ),
     removeMember: oc
-      .input(z.object({ groupId: z.string(), principalId: z.string() }))
+      .input(
+        lazySchema(() =>
+          z.object({ groupId: z.string(), principalId: z.string() }),
+        ),
+      )
       .output(
-        z.object({
-          groupId: z.string(),
-          principalId: z.string(),
-          removed: z.literal(true),
-        }),
+        lazySchema(() =>
+          z.object({
+            groupId: z.string(),
+            principalId: z.string(),
+            removed: z.literal(true),
+          }),
+        ),
       )
       .errors({ ...denied, ...invalid })
       .meta(
@@ -332,25 +403,27 @@ export const accounts = {
   grants: {
     /** 一块画布上的共享，加上角色 → 权限的编译表（共享对话框的四个单选项）。 */
     list: oc
-      .input(z.object({ workspaceId: z.string() }))
+      .input(lazySchema(() => z.object({ workspaceId: z.string() })))
       .output(
-        z.object({
-          workspaceId: z.string(),
-          grants: z.array(grantWireSchema),
-          roles: z.array(z.string()),
-        }),
+        lazySchema(() =>
+          z.object({
+            workspaceId: z.string(),
+            grants: z.array(grantWireSchema),
+            roles: z.array(z.string()),
+          }),
+        ),
       )
       .errors({ ...denied, ...invalid })
       .meta(section("workspace:share", "GET", "/api/identity/grants")),
     /** 授予或改角色：改角色 = 撤旧立新。 */
     put: oc
-      .input(grantTarget.extend({ role: z.string() }))
+      .input(lazySchema(() => grantTarget.extend({ role: z.string() })))
       .output(grantWireSchema)
       .errors({ ...denied, ...missing })
       .meta(section("workspace:share", "PUT", "/api/identity/grants")),
     revoke: oc
       .input(grantTarget)
-      .output(z.object({ revoked: z.literal(true) }))
+      .output(lazySchema(() => z.object({ revoked: z.literal(true) })))
       .errors({ ...denied, ...missing })
       .meta(section("workspace:share", "DELETE", "/api/identity/grants")),
   },

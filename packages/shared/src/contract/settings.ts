@@ -3,6 +3,7 @@ import { z } from "zod";
 import { errors } from "./errors.js";
 import { jsonObjectSchema } from "./json.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `settings.*`（契约 §34.5，试点域）。
@@ -14,7 +15,7 @@ import { meta, oc } from "./meta.js";
  */
 export const settings = {
   get: oc
-    .input(z.object({}).optional())
+    .input(lazySchema(() => z.object({}).optional()))
     .output(jsonObjectSchema)
     .errors(errors.pick("unauthenticated", "forbidden"))
     .meta(
@@ -40,8 +41,12 @@ export const settings = {
     ),
   /** 哪些键存在本机、不随设置文档走（迁移 §1.4），以及那个文件在哪。 */
   local: oc
-    .input(z.object({}).optional())
-    .output(z.object({ paths: z.array(z.string()), file: z.string() }))
+    .input(lazySchema(() => z.object({}).optional()))
+    .output(
+      lazySchema(() =>
+        z.object({ paths: z.array(z.string()), file: z.string() }),
+      ),
+    )
     .errors(errors.pick("unauthenticated", "forbidden"))
     .meta(
       meta({

@@ -5,6 +5,7 @@ import { AGENT_DRIVERS } from "../domain/node-data.js";
 import { errors } from "./errors.js";
 import { jsonObjectSchema, jsonValueSchema } from "./json.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `agents.*`（契约 §39）：Agent 目录与集成、ama 的模型密钥、节点状态、人的答复
@@ -45,293 +46,341 @@ function loose<S extends z.ZodRawShape>(shape: S) {
 }
 
 /** 查询串上来的数字：procedure 给数字，旧路径给字符串。 */
-const queryNumber = z.union([z.number(), z.string()]).optional();
+const queryNumber = lazySchema(() =>
+  z.union([z.number(), z.string()]).optional(),
+);
 
-const agentRef = z.object({ agentId: z.string() });
-const nodeRef = z.object({ nodeId: z.string() });
-const workspaceRef = z.object({ workspaceId: z.string() });
+const agentRef = lazySchema(() => z.object({ agentId: z.string() }));
+const nodeRef = lazySchema(() => z.object({ nodeId: z.string() }));
+const workspaceRef = lazySchema(() => z.object({ workspaceId: z.string() }));
 
 /**
  * 写连线时的一条：只校形状，长度、角色与白板引用的取值在域里判（旧路径与
  * procedure 拒绝的原话一样）；白板引用的其余字段原样交给域。
  */
-const contextLinkInputSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  kind: z.string(),
-  role: z.string().optional(),
-  content: z
-    .looseObject({
-      status: z.string().optional(),
-      sourceShapeId: z.string().optional(),
-      shapeType: z.string().optional(),
-      textTruncated: z.boolean().optional(),
-      text: z.string().optional(),
-      pngPath: z.string().optional(),
-    })
-    .nullable()
-    .optional(),
-});
+const contextLinkInputSchema = lazySchema(() =>
+  z.object({
+    id: z.string(),
+    title: z.string(),
+    kind: z.string(),
+    role: z.string().optional(),
+    content: z
+      .looseObject({
+        status: z.string().optional(),
+        sourceShapeId: z.string().optional(),
+        shapeType: z.string().optional(),
+        textTruncated: z.boolean().optional(),
+        text: z.string().optional(),
+        pngPath: z.string().optional(),
+      })
+      .nullable()
+      .optional(),
+  }),
+);
 
 /* --------------------------------- 出参 --------------------------------- */
 
 /** `GET /api/agents` 的一行：注册表条目加本机探测。 */
-const agentInfoWireSchema = loose({
-  id: z.string(),
-  label: z.string(),
-  color: z.string(),
-  launchCmd: z.string(),
-  promptMode: z.string(),
-  capabilities: z.array(z.string()).optional(),
-  args: z.array(z.string()).optional(),
-  baseAgent: z.string().optional(),
-  resolvedPath: z.string().nullable().optional(),
-  installed: z.boolean(),
-  launchTarget: loose({}).optional(),
-  clientRevision: z.number().nullable().optional(),
-  skillsRevision: z.number().nullable().optional(),
-  probe: loose({}).nullable().optional(),
-  launcher: z.string().optional(),
-  history: loose({}).optional(),
-  acp: loose({}).optional(),
-});
+const agentInfoWireSchema = lazySchema(() =>
+  loose({
+    id: z.string(),
+    label: z.string(),
+    color: z.string(),
+    launchCmd: z.string(),
+    promptMode: z.string(),
+    capabilities: z.array(z.string()).optional(),
+    args: z.array(z.string()).optional(),
+    baseAgent: z.string().optional(),
+    resolvedPath: z.string().nullable().optional(),
+    installed: z.boolean(),
+    launchTarget: loose({}).optional(),
+    clientRevision: z.number().nullable().optional(),
+    skillsRevision: z.number().nullable().optional(),
+    probe: loose({}).nullable().optional(),
+    launcher: z.string().optional(),
+    history: loose({}).optional(),
+    acp: loose({}).optional(),
+  }),
+);
 
-const agentModelWireSchema = loose({
-  id: z.string(),
-  label: z.string(),
-  source: z.string(),
-  releaseDate: z.string().optional(),
-});
+const agentModelWireSchema = lazySchema(() =>
+  loose({
+    id: z.string(),
+    label: z.string(),
+    source: z.string(),
+    releaseDate: z.string().optional(),
+  }),
+);
 
-const integrationHalfWireSchema = loose({
-  installed: z.boolean(),
-  path: z.string().optional(),
-  revision: z.number().optional(),
-});
+const integrationHalfWireSchema = lazySchema(() =>
+  loose({
+    installed: z.boolean(),
+    path: z.string().optional(),
+    revision: z.number().optional(),
+  }),
+);
 
-const integrationFindingWireSchema = loose({
-  kind: z.string(),
-  path: z.string(),
-  detail: z.string(),
-});
+const integrationFindingWireSchema = lazySchema(() =>
+  loose({
+    kind: z.string(),
+    path: z.string(),
+    detail: z.string(),
+  }),
+);
 
 /** 集成状态（Hook 与技能是一个安装单元）；装、卸也答它。 */
-const integrationStateWireSchema = loose({
-  agentId: z.string(),
-  mode: z.string(),
-  hook: integrationHalfWireSchema,
-  skill: integrationHalfWireSchema,
-  legacy: loose({ found: z.array(integrationFindingWireSchema).optional() }),
-  revision: z.number(),
-  installedRevision: z.number().optional(),
-  stale: z.boolean().optional(),
-  launchArgs: z.array(z.string()).optional(),
-  launchEnv: z.array(z.string()).optional(),
-  globalWrites: z.array(z.string()).optional(),
-  /** 在画布中创建 Agent 的可用性（§48，自 1.22 起）。 */
-  canvasAgents: loose({
-    terminal: z.string(),
-    acp: z.string(),
-    reasons: z.array(z.string()),
-  }).optional(),
-});
+const integrationStateWireSchema = lazySchema(() =>
+  loose({
+    agentId: z.string(),
+    mode: z.string(),
+    hook: integrationHalfWireSchema,
+    skill: integrationHalfWireSchema,
+    legacy: loose({ found: z.array(integrationFindingWireSchema).optional() }),
+    revision: z.number(),
+    installedRevision: z.number().optional(),
+    stale: z.boolean().optional(),
+    launchArgs: z.array(z.string()).optional(),
+    launchEnv: z.array(z.string()).optional(),
+    globalWrites: z.array(z.string()).optional(),
+    /** 在画布中创建 Agent 的可用性（§48，自 1.22 起）。 */
+    canvasAgents: loose({
+      terminal: z.string(),
+      acp: z.string(),
+      reasons: z.array(z.string()),
+    }).optional(),
+  }),
+);
 
 /** 清掉旧产品名留下的条目：做了什么，认不出的原样留下了什么。 */
-const integrationRepairWireSchema = loose({
-  agentId: z.string(),
-  found: z.array(integrationFindingWireSchema),
-  removed: z.array(z.string()),
-  kept: z.array(z.string()),
-  backup: z.string().optional(),
-  backups: z.array(z.string()),
-});
+const integrationRepairWireSchema = lazySchema(() =>
+  loose({
+    agentId: z.string(),
+    found: z.array(integrationFindingWireSchema),
+    removed: z.array(z.string()),
+    kept: z.array(z.string()),
+    backup: z.string().optional(),
+    backups: z.array(z.string()),
+  }),
+);
 
 /** ama 的模型密钥：只说哪家设了、存在哪个后端，从不带值。 */
-const amaCredentialStatusWireSchema = z.object({
-  backend: z.string(),
-  providers: z.array(z.object({ id: z.string(), isSet: z.boolean() })),
-});
+const amaCredentialStatusWireSchema = lazySchema(() =>
+  z.object({
+    backend: z.string(),
+    providers: z.array(z.object({ id: z.string(), isSet: z.boolean() })),
+  }),
+);
 
 /** 节点状态行（标已读答的就是它）。 */
-const agentStatusWireSchema = loose({
-  nodeId: z.string(),
-  workspaceId: z.string(),
-  agentId: z.string(),
-  unread: z.boolean().optional(),
-  updatedAt: z.string(),
-});
+const agentStatusWireSchema = lazySchema(() =>
+  loose({
+    nodeId: z.string(),
+    workspaceId: z.string(),
+    agentId: z.string(),
+    unread: z.boolean().optional(),
+    updatedAt: z.string(),
+  }),
+);
 
-const suggestTitleWireSchema = z.object({
-  title: z.string(),
-  source: z.enum(["transcript", "terminal", "agent"]),
-});
+const suggestTitleWireSchema = lazySchema(() =>
+  z.object({
+    title: z.string(),
+    source: z.enum(["transcript", "terminal", "agent"]),
+  }),
+);
 
-const agentTranscriptWireSchema = z.object({
-  nodeId: z.string(),
-  text: z.string(),
-  truncated: z.boolean(),
-});
+const agentTranscriptWireSchema = lazySchema(() =>
+  z.object({
+    nodeId: z.string(),
+    text: z.string(),
+    truncated: z.boolean(),
+  }),
+);
 
 /** 审批行加上答复是怎么交到 CLI 手里的（`route`）。 */
-const answerApprovalWireSchema = loose({
-  id: z.string(),
-  nodeId: z.string(),
-  answer: z.string(),
-  answeredAt: z.string(),
-  revision: z.number(),
-  route: z.enum(["file", "keys", "none", "acp"]),
-  elicitation: loose({}).optional(),
-});
+const answerApprovalWireSchema = lazySchema(() =>
+  loose({
+    id: z.string(),
+    nodeId: z.string(),
+    answer: z.string(),
+    answeredAt: z.string(),
+    revision: z.number(),
+    route: z.enum(["file", "keys", "none", "acp"]),
+    elicitation: loose({}).optional(),
+  }),
+);
 
-const controlConfirmWireSchema = z.object({
-  requestId: z.string(),
-  approve: z.boolean(),
-  /** 那边已经等超时了就是 `false`；对话框照样关。 */
-  accepted: z.boolean(),
-});
+const controlConfirmWireSchema = lazySchema(() =>
+  z.object({
+    requestId: z.string(),
+    approve: z.boolean(),
+    /** 那边已经等超时了就是 `false`；对话框照样关。 */
+    accepted: z.boolean(),
+  }),
+);
 
 /** 投递记录的一行：只有元数据，正文从来不落盘。 */
-const agentDeliveryWireSchema = loose({
-  traceId: z.string(),
-  workspaceId: z.string(),
-  sourceNodeId: z.string().nullable(),
-  sourceKind: z.literal("controller").optional(),
-  controllerId: z.string().optional(),
-  runId: z.string().optional(),
-  taskId: z.string().optional(),
-  targetNodeId: z.string(),
-  outcome: z.string(),
-  targetState: z.string().optional(),
-  receipt: z.string().nullable().optional(),
-  bodyChars: z.number().optional(),
-  createdAt: z.string(),
-});
+const agentDeliveryWireSchema = lazySchema(() =>
+  loose({
+    traceId: z.string(),
+    workspaceId: z.string(),
+    sourceNodeId: z.string().nullable(),
+    sourceKind: z.literal("controller").optional(),
+    controllerId: z.string().optional(),
+    runId: z.string().optional(),
+    taskId: z.string().optional(),
+    targetNodeId: z.string(),
+    outcome: z.string(),
+    targetState: z.string().optional(),
+    receipt: z.string().nullable().optional(),
+    bodyChars: z.number().optional(),
+    createdAt: z.string(),
+  }),
+);
 
 /** 排在一个目标前面的一条：同样只有长度，没有正文。 */
-const deliveryQueueItemWireSchema = loose({
-  id: z.string(),
-  workspaceId: z.string(),
-  sourceNodeId: z.string().nullable(),
-  sourceKind: z.literal("controller").optional(),
-  controllerId: z.string().optional(),
-  runId: z.string().optional(),
-  taskId: z.string().optional(),
-  targetNodeId: z.string(),
-  position: z.number().optional(),
-  bodyChars: z.number().optional(),
-  reason: z.string().optional(),
-});
+const deliveryQueueItemWireSchema = lazySchema(() =>
+  loose({
+    id: z.string(),
+    workspaceId: z.string(),
+    sourceNodeId: z.string().nullable(),
+    sourceKind: z.literal("controller").optional(),
+    controllerId: z.string().optional(),
+    runId: z.string().optional(),
+    taskId: z.string().optional(),
+    targetNodeId: z.string(),
+    position: z.number().optional(),
+    bodyChars: z.number().optional(),
+    reason: z.string().optional(),
+  }),
+);
 
 /**
  * 「谁读过我」：总次数、总字节数与最近几条（谁、什么动词、多少字节、什么时候）。
  * 只有元数据，没有正文。
  */
-const contextReadsWireSchema = z.object({
-  total: z.number(),
-  bytes: z.number(),
-  reads: z.array(
-    z.object({
-      id: z.string(),
-      readerNodeId: z.string(),
-      readerHandle: z.string().optional(),
-      readerTitle: z.string().optional(),
-      verb: z.string(),
-      bytes: z.number(),
-      atMs: z.number(),
-    }),
-  ),
-});
+const contextReadsWireSchema = lazySchema(() =>
+  z.object({
+    total: z.number(),
+    bytes: z.number(),
+    reads: z.array(
+      z.object({
+        id: z.string(),
+        readerNodeId: z.string(),
+        readerHandle: z.string().optional(),
+        readerTitle: z.string().optional(),
+        verb: z.string(),
+        bytes: z.number(),
+        atMs: z.number(),
+      }),
+    ),
+  }),
+);
 
 /** 一条连线（上下文链接）。`content` 是白板内容的引用，只有 `shape` 才有。 */
-const contextLinkWireSchema = loose({
-  id: z.string(),
-  title: z.string(),
-  kind: z.string(),
-  role: z.string().optional(),
-  content: jsonObjectSchema.optional(),
-});
-
-const contextLinksWireSchema = loose({
-  nodeId: z.string(),
-  links: z.array(contextLinkWireSchema),
-  updatedAt: z.string(),
-});
-
-const moveSessionWireSchema = z.object({
-  fromBoardId: z.string(),
-  toBoardId: z.string(),
-  nodeIds: z.array(z.string()),
-});
-
-const dependencyWireSchema = z.object({
-  id: z.string(),
-  workspaceId: z.string(),
-  downstreamNodeId: z.string(),
-  upstreamNodeId: z.string(),
-  upstreamTitle: z.string().nullable(),
-  condition: z.string(),
-  state: z.string(),
-  reason: z.string().nullable(),
-  baseline: z.object({
-    state: z.string().nullable(),
-    eventAt: z.string().nullable(),
+const contextLinkWireSchema = lazySchema(() =>
+  loose({
+    id: z.string(),
+    title: z.string(),
+    kind: z.string(),
+    role: z.string().optional(),
+    content: jsonObjectSchema.optional(),
   }),
-  createdAt: z.string().nullable(),
-  updatedAt: z.string().nullable(),
-  expiresAt: z.string().nullable(),
-  resolvedAt: z.string().nullable(),
-});
+);
 
-const dependencyLaunchWireSchema = z.object({
-  nodeId: z.string(),
-  workspaceId: z.string(),
-  boardId: z.string(),
-  state: z.string(),
-  reason: z.string().nullable(),
-  attempts: z.number(),
-  hasTask: z.boolean(),
-  sessionId: z.string().nullable(),
-  createdAt: z.string().nullable(),
-  launchedAt: z.string().nullable(),
-  dependencies: z.array(dependencyWireSchema),
-});
+const contextLinksWireSchema = lazySchema(() =>
+  loose({
+    nodeId: z.string(),
+    links: z.array(contextLinkWireSchema),
+    updatedAt: z.string(),
+  }),
+);
+
+const moveSessionWireSchema = lazySchema(() =>
+  z.object({
+    fromBoardId: z.string(),
+    toBoardId: z.string(),
+    nodeIds: z.array(z.string()),
+  }),
+);
+
+const dependencyWireSchema = lazySchema(() =>
+  z.object({
+    id: z.string(),
+    workspaceId: z.string(),
+    downstreamNodeId: z.string(),
+    upstreamNodeId: z.string(),
+    upstreamTitle: z.string().nullable(),
+    condition: z.string(),
+    state: z.string(),
+    reason: z.string().nullable(),
+    baseline: z.object({
+      state: z.string().nullable(),
+      eventAt: z.string().nullable(),
+    }),
+    createdAt: z.string().nullable(),
+    updatedAt: z.string().nullable(),
+    expiresAt: z.string().nullable(),
+    resolvedAt: z.string().nullable(),
+  }),
+);
+
+const dependencyLaunchWireSchema = lazySchema(() =>
+  z.object({
+    nodeId: z.string(),
+    workspaceId: z.string(),
+    boardId: z.string(),
+    state: z.string(),
+    reason: z.string().nullable(),
+    attempts: z.number(),
+    hasTask: z.boolean(),
+    sessionId: z.string().nullable(),
+    createdAt: z.string().nullable(),
+    launchedAt: z.string().nullable(),
+    dependencies: z.array(dependencyWireSchema),
+  }),
+);
 
 /** ACP 适配器的安装任务：开始、输出尾部、结束与退出码、重新探测的结果。 */
-const adapterInstallJobWireSchema = loose({
-  agentId: z.string(),
-  state: z.enum(ADAPTER_INSTALL_STATES),
-  package: z.string(),
-  target: z.enum(ADAPTER_INSTALL_TARGETS).optional(),
-  reinstall: z.boolean().optional(),
-  rollback: z.boolean().optional(),
-  previousVersion: z.string().optional(),
-  startedAt: z.string().optional(),
-  endedAt: z.string().optional(),
-  exitCode: z.number().nullable().optional(),
-  output: z.array(z.string()),
-  installed: z.boolean().optional(),
-  failure: loose({ code: z.string(), message: z.string() }).optional(),
-});
+const adapterInstallJobWireSchema = lazySchema(() =>
+  loose({
+    agentId: z.string(),
+    state: z.enum(ADAPTER_INSTALL_STATES),
+    package: z.string(),
+    target: z.enum(ADAPTER_INSTALL_TARGETS).optional(),
+    reinstall: z.boolean().optional(),
+    rollback: z.boolean().optional(),
+    previousVersion: z.string().optional(),
+    startedAt: z.string().optional(),
+    endedAt: z.string().optional(),
+    exitCode: z.number().nullable().optional(),
+    output: z.array(z.string()),
+    installed: z.boolean().optional(),
+    failure: loose({ code: z.string(), message: z.string() }).optional(),
+  }),
+);
 
 /**
  * 一次对话交接（契约 §39.8，设计 §7）：冻结的材料包、它的摘要、状态与投递记号。
  * 材料包写成原样透传的 JSON 对象，页面的 `handoffViewSchema` 再按自己的口径解析。
  */
-const handoffViewWireSchema = loose({
-  bundle: loose({}),
-  digest: z.string(),
-  state: z.string(),
-  mailboxId: z.string().nullable(),
-  traceId: z.string().nullable(),
-  errorCode: z.string().nullable(),
-  acceptedAt: z.string().nullable(),
-  updatedAt: z.string(),
-  sourceHasNewActivity: z.boolean(),
-  /** 新开目标在 accept 时建出来的节点；其余情形为 null。 */
-  createdTargetNodeId: z.string().nullable(),
-  /** 投递试过几次；这个构建写的只有 0 或 1。 */
-  attempts: z.number(),
-});
+const handoffViewWireSchema = lazySchema(() =>
+  loose({
+    bundle: loose({}),
+    digest: z.string(),
+    state: z.string(),
+    mailboxId: z.string().nullable(),
+    traceId: z.string().nullable(),
+    errorCode: z.string().nullable(),
+    acceptedAt: z.string().nullable(),
+    updatedAt: z.string(),
+    sourceHasNewActivity: z.boolean(),
+    /** 新开目标在 accept 时建出来的节点；其余情形为 null。 */
+    createdTargetNodeId: z.string().nullable(),
+    /** 投递试过几次；这个构建写的只有 0 或 1。 */
+    attempts: z.number(),
+  }),
+);
 
 /* ------------------------------- procedure ------------------------------- */
 
@@ -344,7 +393,9 @@ const DEPENDENCIES = { since, contract: "§39.5" } as const;
 const ADAPTER_INSTALL = { since: "1.15", contract: "§39.7" } as const;
 const HANDOFF = { since: "1.18", contract: "§39.8" } as const;
 const HANDOFFS = "/api/workspaces/{workspaceId}/handoffs";
-const handoffRef = workspaceRef.extend({ handoffId: z.string() });
+const handoffRef = lazySchema(() =>
+  workspaceRef.extend({ handoffId: z.string() }),
+);
 
 const INTEGRATION = "/api/agents/{agentId}/integration";
 const AMA_KEY = "/api/agents/ama/credentials/{provider}";
@@ -357,8 +408,8 @@ export const agents = {
 
   /** 本机认得的 Agent：注册表条目、是否装了、启动器与集成修订。 */
   list: oc
-    .input(z.object({}).optional())
-    .output(z.array(agentInfoWireSchema))
+    .input(lazySchema(() => z.object({}).optional()))
+    .output(lazySchema(() => z.array(agentInfoWireSchema)))
     .errors(errors.pick("forbidden"))
     .meta(
       meta({
@@ -370,7 +421,7 @@ export const agents = {
   /** 节点头「模型」菜单的候选：CLI 自己说的、目录里的、离线兜底。 */
   models: oc
     .input(agentRef)
-    .output(z.array(agentModelWireSchema))
+    .output(lazySchema(() => z.array(agentModelWireSchema)))
     .errors(errors.pick("forbidden", "not_found"))
     .meta(
       meta({
@@ -428,7 +479,7 @@ export const agents = {
     ),
   /** ama 的模型密钥：哪家设了、存在哪个后端。 */
   amaCredentials: oc
-    .input(z.object({}).optional())
+    .input(lazySchema(() => z.object({}).optional()))
     .output(amaCredentialStatusWireSchema)
     .errors(errors.pick("forbidden"))
     .meta(
@@ -440,7 +491,9 @@ export const agents = {
     ),
   /** 设一家的密钥；答的仍是状态，不回显值。 */
   setAmaCredential: oc
-    .input(z.object({ provider: z.string(), apiKey: z.string() }))
+    .input(
+      lazySchema(() => z.object({ provider: z.string(), apiKey: z.string() })),
+    )
     .output(amaCredentialStatusWireSchema)
     .errors(errors.pick("bad_request", "forbidden"))
     .meta(
@@ -451,7 +504,7 @@ export const agents = {
       }),
     ),
   clearAmaCredential: oc
-    .input(z.object({ provider: z.string() }))
+    .input(lazySchema(() => z.object({ provider: z.string() })))
     .output(amaCredentialStatusWireSchema)
     .errors(errors.pick("bad_request", "forbidden"))
     .meta(
@@ -490,7 +543,7 @@ export const agents = {
     ),
   /** 节点自己的对话尾部；没有可读转录的 CLI 答 501 `unsupported`。 */
   transcript: oc
-    .input(nodeRef.extend({ maxBytes: queryNumber }))
+    .input(lazySchema(() => nodeRef.extend({ maxBytes: queryNumber })))
     .output(agentTranscriptWireSchema)
     .errors(errors.pick("forbidden", "not_found", "unsupported"))
     .meta(
@@ -510,14 +563,16 @@ export const agents = {
    */
   answerApproval: oc
     .input(
-      z.object({
-        pendingId: z.string(),
-        decision: z.string().optional(),
-        optionId: z.string().optional(),
-        answeredBy: z.string().optional(),
-        expectedRevision: z.number().nullable().optional(),
-        elicitation: jsonObjectSchema.optional(),
-      }),
+      lazySchema(() =>
+        z.object({
+          pendingId: z.string(),
+          decision: z.string().optional(),
+          optionId: z.string().optional(),
+          answeredBy: z.string().optional(),
+          expectedRevision: z.number().nullable().optional(),
+          elicitation: jsonObjectSchema.optional(),
+        }),
+      ),
     )
     .output(answerApprovalWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
@@ -530,7 +585,11 @@ export const agents = {
     ),
   /** 关闭确认的人工答复；那边已经等超时了答 `accepted: false`，不是错误。 */
   confirmControl: oc
-    .input(z.object({ requestId: z.string(), approve: z.boolean() }))
+    .input(
+      lazySchema(() =>
+        z.object({ requestId: z.string(), approve: z.boolean() }),
+      ),
+    )
     .output(controlConfirmWireSchema)
     .errors(errors.pick("bad_request", "forbidden"))
     .meta(
@@ -549,13 +608,20 @@ export const agents = {
    */
   deliveries: oc
     .input(
-      workspaceRef.extend({ limit: queryNumber, node: z.string().optional() }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          limit: queryNumber,
+          node: z.string().optional(),
+        }),
+      ),
     )
     .output(
-      z.union([
-        z.array(agentDeliveryWireSchema),
-        z.array(deliveryQueueItemWireSchema),
-      ]),
+      lazySchema(() =>
+        z.union([
+          z.array(agentDeliveryWireSchema),
+          z.array(deliveryQueueItemWireSchema),
+        ]),
+      ),
     )
     .errors(errors.pick("forbidden", "not_found"))
     .meta(
@@ -568,8 +634,8 @@ export const agents = {
     ),
   /** 人拒收一条还排着的；已经在投的那条收不回来，答 `cancelled: false`。 */
   cancelDelivery: oc
-    .input(workspaceRef.extend({ deliveryId: z.string() }))
-    .output(z.object({ cancelled: z.boolean() }))
+    .input(lazySchema(() => workspaceRef.extend({ deliveryId: z.string() })))
+    .output(lazySchema(() => z.object({ cancelled: z.boolean() })))
     .errors(errors.pick("forbidden", "not_found"))
     .meta(
       meta({
@@ -581,7 +647,7 @@ export const agents = {
     ),
   /** 谁读过这个节点的转录：总次数与最近几条（`limit` 缺省 20、上限 200）。 */
   contextReads: oc
-    .input(nodeRef.extend({ limit: queryNumber }))
+    .input(lazySchema(() => nodeRef.extend({ limit: queryNumber })))
     .output(contextReadsWireSchema)
     .errors(errors.pick("forbidden"))
     .meta(
@@ -598,10 +664,12 @@ export const agents = {
    */
   putContentLinks: oc
     .input(
-      workspaceRef.extend({
-        nodeId: z.string(),
-        links: z.array(contextLinkInputSchema).nullable().optional(),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          nodeId: z.string(),
+          links: z.array(contextLinkInputSchema).nullable().optional(),
+        }),
+      ),
     )
     .output(contextLinksWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
@@ -623,12 +691,18 @@ export const agents = {
   /** 还没了结的依赖等待，按下游分组；`all` 连已了结的一起答。 */
   dependencies: oc
     .input(
-      workspaceRef.extend({
-        nodeId: z.string().optional(),
-        all: z.union([z.boolean(), z.enum(["true", "false"])]).optional(),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          nodeId: z.string().optional(),
+          all: z.union([z.boolean(), z.enum(["true", "false"])]).optional(),
+        }),
+      ),
     )
-    .output(z.object({ launches: z.array(dependencyLaunchWireSchema) }))
+    .output(
+      lazySchema(() =>
+        z.object({ launches: z.array(dependencyLaunchWireSchema) }),
+      ),
+    )
     .errors(errors.pick("forbidden"))
     .meta(
       meta({
@@ -641,12 +715,14 @@ export const agents = {
   /** 旧节点数据里带依赖的 `pendingLaunch` 迁进依赖表；重复调用不重复建。 */
   importLegacyDependencies: oc
     .input(
-      workspaceRef.extend({
-        nodeId: z.string(),
-        after: z.array(z.string()),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          nodeId: z.string(),
+          after: z.array(z.string()),
+        }),
+      ),
     )
-    .output(z.object({ launch: dependencyLaunchWireSchema }))
+    .output(lazySchema(() => z.object({ launch: dependencyLaunchWireSchema })))
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
     .meta(
       meta({
@@ -658,8 +734,8 @@ export const agents = {
     ),
   /** 不等这条边了；其余的边都已满足时，下游就在这一次取消里启动。 */
   cancelDependency: oc
-    .input(workspaceRef.extend({ dependencyId: z.string() }))
-    .output(z.object({ dependency: dependencyWireSchema }))
+    .input(lazySchema(() => workspaceRef.extend({ dependencyId: z.string() })))
+    .output(lazySchema(() => z.object({ dependency: dependencyWireSchema })))
     .errors(errors.pick("forbidden", "not_found"))
     .meta(
       meta({
@@ -679,15 +755,23 @@ export const agents = {
    */
   startSession: oc
     .input(
-      workspaceRef.extend({
-        agentId: z.string().min(1).max(80),
-        driver: z.enum(AGENT_DRIVERS).optional(),
-        model: z.string().max(200).optional(),
-        title: z.string().max(80).optional(),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          agentId: z.string().min(1).max(80),
+          driver: z.enum(AGENT_DRIVERS).optional(),
+          model: z.string().max(200).optional(),
+          title: z.string().max(80).optional(),
+        }),
+      ),
     )
     .output(
-      z.object({ nodeId: z.string(), boardId: z.string(), title: z.string() }),
+      lazySchema(() =>
+        z.object({
+          nodeId: z.string(),
+          boardId: z.string(),
+          title: z.string(),
+        }),
+      ),
     )
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
     .meta(
@@ -702,7 +786,7 @@ export const agents = {
   /** 这个工作空间的会话板 id；还没建过答 `null`（不会因此建）。 */
   sessionBoard: oc
     .input(workspaceRef)
-    .output(z.object({ boardId: z.string().nullable() }))
+    .output(lazySchema(() => z.object({ boardId: z.string().nullable() })))
     .errors(errors.pick("forbidden", "not_found"))
     .meta(
       meta({
@@ -719,7 +803,11 @@ export const agents = {
    * 不在 404。
    */
   pinSession: oc
-    .input(workspaceRef.extend({ nodeId: z.string(), boardId: z.string() }))
+    .input(
+      lazySchema(() =>
+        workspaceRef.extend({ nodeId: z.string(), boardId: z.string() }),
+      ),
+    )
     .output(moveSessionWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
@@ -732,7 +820,7 @@ export const agents = {
     ),
   /** 画布上的会话连同它那一组收回会话板。已在会话板上 400。 */
   unpinSession: oc
-    .input(workspaceRef.extend({ nodeId: z.string() }))
+    .input(lazySchema(() => workspaceRef.extend({ nodeId: z.string() })))
     .output(moveSessionWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
@@ -751,8 +839,12 @@ export const agents = {
    * 或目标的。行里的来源与目标是冻结在包里的身份。
    */
   handoffs: oc
-    .input(workspaceRef.extend({ sourceNodeId: z.string().optional() }))
-    .output(z.array(handoffViewWireSchema))
+    .input(
+      lazySchema(() =>
+        workspaceRef.extend({ sourceNodeId: z.string().optional() }),
+      ),
+    )
+    .output(lazySchema(() => z.array(handoffViewWireSchema)))
     .errors(errors.pick("forbidden", "not_found"))
     .meta(
       meta({
@@ -783,16 +875,18 @@ export const agents = {
    */
   prepareHandoff: oc
     .input(
-      workspaceRef.extend({
-        sourceNodeId: z.string().optional(),
-        sourceSessionId: z.string().optional(),
-        sourceGeneration: z.number().optional(),
-        target: jsonObjectSchema.optional(),
-        sections: jsonObjectSchema.optional(),
-        filePaths: z.array(z.string()).optional(),
-        byteBudget: z.number().optional(),
-        includeTranscript: z.boolean().optional(),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          sourceNodeId: z.string().optional(),
+          sourceSessionId: z.string().optional(),
+          sourceGeneration: z.number().optional(),
+          target: jsonObjectSchema.optional(),
+          sections: jsonObjectSchema.optional(),
+          filePaths: z.array(z.string()).optional(),
+          byteBudget: z.number().optional(),
+          includeTranscript: z.boolean().optional(),
+        }),
+      ),
     )
     .output(handoffViewWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
@@ -809,7 +903,11 @@ export const agents = {
    * `conflict`。材料进目标的收件箱，不往对方终端里写。
    */
   acceptHandoff: oc
-    .input(handoffRef.extend({ expectedDigest: z.string().optional() }))
+    .input(
+      lazySchema(() =>
+        handoffRef.extend({ expectedDigest: z.string().optional() }),
+      ),
+    )
     .output(handoffViewWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
@@ -822,7 +920,11 @@ export const agents = {
     ),
   /** 撤回还没被确认的交接；收件箱里那条一并删掉。 */
   cancelHandoff: oc
-    .input(handoffRef.extend({ expectedDigest: z.string().optional() }))
+    .input(
+      lazySchema(() =>
+        handoffRef.extend({ expectedDigest: z.string().optional() }),
+      ),
+    )
     .output(handoffViewWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
@@ -843,14 +945,16 @@ export const agents = {
    */
   installAdapter: oc
     .input(
-      z.object({
-        agentId: z.string(),
-        reinstall: z.boolean().optional(),
-        /** 自 1.22 起（§47）：缺省 `adapter`。 */
-        target: z.enum(ADAPTER_INSTALL_TARGETS).optional(),
-        /** 自 1.22 起（§47）：装回开始前记下的上一版本。 */
-        rollback: z.boolean().optional(),
-      }),
+      lazySchema(() =>
+        z.object({
+          agentId: z.string(),
+          reinstall: z.boolean().optional(),
+          /** 自 1.22 起（§47）：缺省 `adapter`。 */
+          target: z.enum(ADAPTER_INSTALL_TARGETS).optional(),
+          /** 自 1.22 起（§47）：装回开始前记下的上一版本。 */
+          rollback: z.boolean().optional(),
+        }),
+      ),
     )
     .output(adapterInstallJobWireSchema)
     .errors(
@@ -868,9 +972,11 @@ export const agents = {
   /** 这家这一样最近一次安装任务；没装过答 `state: "idle"`。只有 owner。 */
   adapterInstall: oc
     .input(
-      agentRef.extend({
-        target: z.enum(ADAPTER_INSTALL_TARGETS).optional(),
-      }),
+      lazySchema(() =>
+        agentRef.extend({
+          target: z.enum(ADAPTER_INSTALL_TARGETS).optional(),
+        }),
+      ),
     )
     .output(adapterInstallJobWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "adapter_not_installable"))

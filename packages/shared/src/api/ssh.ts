@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * One entry of `settings.ssh.hosts[]` (plan §21).
@@ -20,73 +21,81 @@ const SSH_FORBIDDEN_OPTIONS = [
   "permitlocalcommand",
 ];
 
-export const sshExtraArgSchema = z
-  .string()
-  .min(1)
-  .max(128)
-  .refine((value) => value.startsWith("-"), { message: "Must start with -" })
-  .refine((value) => !SSH_UNSAFE_PATTERN.test(value), {
-    message: "Unsafe character",
-  })
-  .refine(
-    (value) =>
-      !SSH_FORBIDDEN_OPTIONS.some((option) =>
-        value.toLowerCase().includes(option),
-      ),
-    { message: "Option is not allowed" },
-  );
+export const sshExtraArgSchema = lazySchema(() =>
+  z
+    .string()
+    .min(1)
+    .max(128)
+    .refine((value) => value.startsWith("-"), { message: "Must start with -" })
+    .refine((value) => !SSH_UNSAFE_PATTERN.test(value), {
+      message: "Unsafe character",
+    })
+    .refine(
+      (value) =>
+        !SSH_FORBIDDEN_OPTIONS.some((option) =>
+          value.toLowerCase().includes(option),
+        ),
+      { message: "Option is not allowed" },
+    ),
+);
 
 /**
  * A path on the far end of an `ssh` command line. The remote login shell word
  * splits what `ssh` sends it, so anything with whitespace or a shell
  * metacharacter would arrive as several arguments, not one path.
  */
-export const sshRemotePathSchema = z
-  .string()
-  .max(4_096)
-  .refine((value) => value.startsWith("/"), { message: "Must be absolute" })
-  .refine((value) => !SSH_UNSAFE_PATTERN.test(value), {
-    message: "Unsafe character",
-  });
-
-export const sshHostSchema = z.object({
-  id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-  name: z.string().trim().min(1).max(64),
-  host: z.string().max(255).regex(SSH_HOSTNAME_PATTERN),
-  user: z.string().max(64).regex(SSH_USER_PATTERN).optional(),
-  port: z.number().int().min(1).max(65_535).optional(),
-  identityFile: z
+export const sshRemotePathSchema = lazySchema(() =>
+  z
     .string()
     .max(4_096)
     .refine((value) => value.startsWith("/"), { message: "Must be absolute" })
     .refine((value) => !SSH_UNSAFE_PATTERN.test(value), {
       message: "Unsafe character",
-    })
-    .optional(),
-  extraArgs: z.array(sshExtraArgSchema).max(16).optional(),
-  /**
-   * Where the Armadra Worker lives on this host (H02). Absent means the host
-   * runs terminals only: a workspace cannot execute on it, and the runtime
-   * says so rather than reading local files instead.
-   *
-   * `ssh` joins the remote command with spaces and the login shell splits it
-   * again, so these paths are held to the same rule as `identityFile`:
-   * absolute, no whitespace, no shell metacharacter.
-   */
-  worker: z
-    .object({
-      path: sshRemotePathSchema,
-      stateDir: sshRemotePathSchema.optional(),
-    })
-    .optional(),
-});
+    }),
+);
+
+export const sshHostSchema = lazySchema(() =>
+  z.object({
+    id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    name: z.string().trim().min(1).max(64),
+    host: z.string().max(255).regex(SSH_HOSTNAME_PATTERN),
+    user: z.string().max(64).regex(SSH_USER_PATTERN).optional(),
+    port: z.number().int().min(1).max(65_535).optional(),
+    identityFile: z
+      .string()
+      .max(4_096)
+      .refine((value) => value.startsWith("/"), { message: "Must be absolute" })
+      .refine((value) => !SSH_UNSAFE_PATTERN.test(value), {
+        message: "Unsafe character",
+      })
+      .optional(),
+    extraArgs: z.array(sshExtraArgSchema).max(16).optional(),
+    /**
+     * Where the Armadra Worker lives on this host (H02). Absent means the host
+     * runs terminals only: a workspace cannot execute on it, and the runtime
+     * says so rather than reading local files instead.
+     *
+     * `ssh` joins the remote command with spaces and the login shell splits it
+     * again, so these paths are held to the same rule as `identityFile`:
+     * absolute, no whitespace, no shell metacharacter.
+     */
+    worker: z
+      .object({
+        path: sshRemotePathSchema,
+        stateDir: sshRemotePathSchema.optional(),
+      })
+      .optional(),
+  }),
+);
 
 /** `POST /api/ssh/hosts/{id}/test` — one `ssh … true` probe. */
-export const sshTestResultSchema = z.object({
-  ok: z.boolean(),
-  /** Tail of ssh's diagnostics, redacted by the runtime. May be empty. */
-  output: z.string(),
-});
+export const sshTestResultSchema = lazySchema(() =>
+  z.object({
+    ok: z.boolean(),
+    /** Tail of ssh's diagnostics, redacted by the runtime. May be empty. */
+    output: z.string(),
+  }),
+);
 
 /**
  * `POST /api/ssh/hosts/{id}/worker/test` — the Worker's own handshake.
@@ -94,20 +103,24 @@ export const sshTestResultSchema = z.object({
  * A separate question from reachability: `ssh` can work perfectly while the
  * Worker binary is missing or is a different Armadra build.
  */
-export const remoteWorkerProbeSchema = z.object({
-  platform: z.string(),
-  architecture: z.string(),
-  runtimeVersion: z.string(),
-  capabilities: z.array(z.string()).default([]),
-});
+export const remoteWorkerProbeSchema = lazySchema(() =>
+  z.object({
+    platform: z.string(),
+    architecture: z.string(),
+    runtimeVersion: z.string(),
+    capabilities: z.array(z.string()).default([]),
+  }),
+);
 
 /** `POST /api/workspaces/remote` — open a project on an execution host. */
-export const openRemoteWorkspaceRequestSchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  executionHostId: z.string().min(1).max(64),
-  /** Absolute path **on that host**; nothing about it is resolved locally. */
-  rootPath: sshRemotePathSchema,
-});
+export const openRemoteWorkspaceRequestSchema = lazySchema(() =>
+  z.object({
+    name: z.string().trim().min(1).max(120),
+    executionHostId: z.string().min(1).max(64),
+    /** Absolute path **on that host**; nothing about it is resolved locally. */
+    rootPath: sshRemotePathSchema,
+  }),
+);
 
 /* ------------------------------- host keys -------------------------------- */
 
@@ -117,13 +130,15 @@ export const openRemoteWorkspaceRequestSchema = z.object({
  * `line` travels back to the runtime verbatim on a trust, so what is written
  * to `known_hosts` is the same bytes whose fingerprint the person compared.
  */
-export const sshHostKeySchema = z.object({
-  keyType: z.string().min(1).max(64),
-  /** `SHA256:…`, exactly as OpenSSH prints it. */
-  fingerprint: z.string().min(1).max(128),
-  line: z.string().min(1).max(8_192),
-  trusted: z.boolean(),
-});
+export const sshHostKeySchema = lazySchema(() =>
+  z.object({
+    keyType: z.string().min(1).max(64),
+    /** `SHA256:…`, exactly as OpenSSH prints it. */
+    fingerprint: z.string().min(1).max(128),
+    line: z.string().min(1).max(8_192),
+    trusted: z.boolean(),
+  }),
+);
 
 /**
  * `POST /api/ssh/hosts/{id}/host-keys/scan`, and the answer to a trust.
@@ -132,44 +147,54 @@ export const sshHostKeySchema = z.object({
  * match it: either the host was reinstalled or somebody is in the middle. The
  * client shows `known` beside the new fingerprints so a person decides.
  */
-export const sshHostKeyScanSchema = z.object({
-  keys: z.array(sshHostKeySchema),
-  changed: z.boolean(),
-  known: z.array(z.string()).default([]),
-});
+export const sshHostKeyScanSchema = lazySchema(() =>
+  z.object({
+    keys: z.array(sshHostKeySchema),
+    changed: z.boolean(),
+    known: z.array(z.string()).default([]),
+  }),
+);
 
 /** `POST /api/ssh/hosts/{id}/host-keys` — record one scanned key as trusted. */
-export const trustSshHostKeyRequestSchema = z.object({
-  line: z.string().min(1).max(8_192),
-  /**
-   * Overwrite the entry already on record. A first trust must never set this:
-   * replacing a known key is a decision only the person can make.
-   */
-  replace: z.boolean().optional(),
-});
+export const trustSshHostKeyRequestSchema = lazySchema(() =>
+  z.object({
+    line: z.string().min(1).max(8_192),
+    /**
+     * Overwrite the entry already on record. A first trust must never set this:
+     * replacing a known key is a decision only the person can make.
+     */
+    replace: z.boolean().optional(),
+  }),
+);
 
 /* -------------------------------- prompts --------------------------------- */
 
 /** `ssh` phrases the two differently, and the dialog must not have to guess. */
-export const sshPromptKindSchema = z.enum(["password", "passphrase"]);
+export const sshPromptKindSchema = lazySchema(() =>
+  z.enum(["password", "passphrase"]),
+);
 
 /**
  * One authentication prompt waiting for a person. There is no answer field:
  * this shape only ever travels outward.
  */
-export const sshPromptSchema = z.object({
-  promptId: z.string().min(1).max(64),
-  hostId: z.string().min(1).max(64),
-  kind: sshPromptKindSchema,
-  /** The server's own text, redacted by the runtime before it is sent. */
-  prompt: z.string().max(1_024),
-});
+export const sshPromptSchema = lazySchema(() =>
+  z.object({
+    promptId: z.string().min(1).max(64),
+    hostId: z.string().min(1).max(64),
+    kind: sshPromptKindSchema,
+    /** The server's own text, redacted by the runtime before it is sent. */
+    prompt: z.string().max(1_024),
+  }),
+);
 
 /** `GET /api/ssh/prompts` — what is waiting right now, for a fresh client. */
-export const sshPromptListSchema = z.array(sshPromptSchema);
+export const sshPromptListSchema = lazySchema(() => z.array(sshPromptSchema));
 
 /** `POST /api/ssh/hosts/{hostId}/prompts/{promptId}` — a person answers. */
-export const answerSshPromptRequestSchema = z.object({ answer: z.string() });
+export const answerSshPromptRequestSchema = lazySchema(() =>
+  z.object({ answer: z.string() }),
+);
 
 /* --------------------------- execution host switch ------------------------ */
 
@@ -179,69 +204,79 @@ export const answerSshPromptRequestSchema = z.object({ answer: z.string() });
  * paths may legitimately contain spaces — the runtime only requires absolute
  * and under 4 KiB.
  */
-const executionRootPathSchema = z
-  .string()
-  .min(1)
-  .max(4_096)
-  .refine((value) => value.startsWith("/"), { message: "Must be absolute" });
+const executionRootPathSchema = lazySchema(() =>
+  z
+    .string()
+    .min(1)
+    .max(4_096)
+    .refine((value) => value.startsWith("/"), { message: "Must be absolute" }),
+);
 
 /** `PATCH /api/workspaces/{id}/execution-host` — rebind, never a file move. */
-export const switchExecutionHostRequestSchema = z.object({
-  /** A `settings.ssh.hosts[].id`, or empty for this machine. */
-  executionHostId: z.string().max(64),
-  rootPath: executionRootPathSchema,
-  /** Rebind even when the two roots do not look like the same project. */
-  force: z.boolean().optional(),
-  /**
-   * End the terminals and browser sessions in the way, then switch. Never
-   * implied by `force`: stopping a running Agent is a decision somebody makes
-   * after seeing the list, which is why the refusal names every entry.
-   *
-   * It never covers an editor draft or a Git operation in flight — those hold
-   * work that reopening a node does not bring back.
-   */
-  stopBlockers: z.boolean().optional(),
-  /**
-   * Always refused by the runtime. Modelled so the refusal can name what was
-   * asked instead of the request being silently reinterpreted.
-   */
-  migrateFiles: z.boolean().optional(),
-});
+export const switchExecutionHostRequestSchema = lazySchema(() =>
+  z.object({
+    /** A `settings.ssh.hosts[].id`, or empty for this machine. */
+    executionHostId: z.string().max(64),
+    rootPath: executionRootPathSchema,
+    /** Rebind even when the two roots do not look like the same project. */
+    force: z.boolean().optional(),
+    /**
+     * End the terminals and browser sessions in the way, then switch. Never
+     * implied by `force`: stopping a running Agent is a decision somebody makes
+     * after seeing the list, which is why the refusal names every entry.
+     *
+     * It never covers an editor draft or a Git operation in flight — those hold
+     * work that reopening a node does not bring back.
+     */
+    stopBlockers: z.boolean().optional(),
+    /**
+     * Always refused by the runtime. Modelled so the refusal can name what was
+     * asked instead of the request being silently reinterpreted.
+     */
+    migrateFiles: z.boolean().optional(),
+  }),
+);
 
 /** What a root looks like, cheaply enough to compare across machines. */
-export const rootFingerprintSchema = z.object({
-  head: z.string(),
-  entries: z.string(),
-  entryCount: z.number().int().nonnegative(),
-});
+export const rootFingerprintSchema = lazySchema(() =>
+  z.object({
+    head: z.string(),
+    entries: z.string(),
+    entryCount: z.number().int().nonnegative(),
+  }),
+);
 
 /**
  * One thing still bound to the old host. `kind` is a key the UI translates:
  * `editorDraft`, `terminal`, `browser`, `automation`, `gitOperation`,
  * `upload`.
  */
-export const executionHostBlockerSchema = z.object({
-  kind: z.string(),
-  detail: z.string(),
-});
+export const executionHostBlockerSchema = lazySchema(() =>
+  z.object({
+    kind: z.string(),
+    detail: z.string(),
+  }),
+);
 
 /**
  * The 409 body of a refused switch. Structured rather than a sentence: a
  * person can only act on *which* directories differ, or on *what* is still
  * open.
  */
-export const executionHostRefusalSchema = z.object({
-  code: z.enum(["root_mismatch", "switch_blocked"]),
-  message: z.string(),
-  from: rootFingerprintSchema.optional(),
-  to: rootFingerprintSchema.optional(),
-  blockers: z.array(executionHostBlockerSchema).default([]),
-  /**
-   * What `stopBlockers` really ended before the switch was refused anyway.
-   * "Nothing happened" is the wrong thing to show when a terminal was killed.
-   */
-  stopped: z.array(executionHostBlockerSchema).default([]),
-});
+export const executionHostRefusalSchema = lazySchema(() =>
+  z.object({
+    code: z.enum(["root_mismatch", "switch_blocked"]),
+    message: z.string(),
+    from: rootFingerprintSchema.optional(),
+    to: rootFingerprintSchema.optional(),
+    blockers: z.array(executionHostBlockerSchema).default([]),
+    /**
+     * What `stopBlockers` really ended before the switch was refused anyway.
+     * "Nothing happened" is the wrong thing to show when a terminal was killed.
+     */
+    stopped: z.array(executionHostBlockerSchema).default([]),
+  }),
+);
 
 /* ---------------------------- execution hosts ----------------------------- */
 
@@ -254,17 +289,19 @@ export const executionHostRefusalSchema = z.object({
  * The Worker an execution host answered with at its last handshake (contract
  * §21.2). Absent until the host has been connected to once.
  */
-export const executionHostWorkerSchema = z.object({
-  /** The Worker's `runtimeVersion`; empty when it did not report one. */
-  version: z.string(),
-  capabilities: z.array(z.string()).default([]),
-  /** Older than this core, or missing a capability this core's Worker has. */
-  outdated: z.boolean(),
-  /** Whether the control connection is up right now. */
-  connected: z.boolean(),
-  /** When that handshake happened (RFC 3339). */
-  checkedAt: z.string(),
-});
+export const executionHostWorkerSchema = lazySchema(() =>
+  z.object({
+    /** The Worker's `runtimeVersion`; empty when it did not report one. */
+    version: z.string(),
+    capabilities: z.array(z.string()).default([]),
+    /** Older than this core, or missing a capability this core's Worker has. */
+    outdated: z.boolean(),
+    /** Whether the control connection is up right now. */
+    connected: z.boolean(),
+    /** When that handshake happened (RFC 3339). */
+    checkedAt: z.string(),
+  }),
+);
 
 /**
  * One health sample of an execution host (contract §21.3): a handshake, a
@@ -277,47 +314,53 @@ export const EXECUTION_HOST_HEALTH_EVENTS = [
   "failed",
 ] as const;
 export const EXECUTION_HOST_HEALTH_LIMIT = 20;
-export const executionHostHealthSchema = z.object({
-  at: z.string(),
-  event: z.enum(EXECUTION_HOST_HEALTH_EVENTS),
-  ok: z.boolean(),
-  version: z.string().optional(),
-  /** The validation `reason` or the resync error code. */
-  code: z.string().optional(),
-});
+export const executionHostHealthSchema = lazySchema(() =>
+  z.object({
+    at: z.string(),
+    event: z.enum(EXECUTION_HOST_HEALTH_EVENTS),
+    ok: z.boolean(),
+    version: z.string().optional(),
+    /** The validation `reason` or the resync error code. */
+    code: z.string().optional(),
+  }),
+);
 
-export const executionHostSchema = z.object({
-  executionHostId: z.string(),
-  name: z.string(),
-  kind: z.enum(["local", "ssh"]),
-  ssh: sshHostSchema.optional(),
-  /**
-   * Without a Worker the host runs terminals only: a workspace cannot execute
-   * on it, and asking is refused rather than quietly served from this machine.
-   */
-  workerConfigured: z.boolean(),
-  workspaceCount: z.number().int().nonnegative(),
-  worker: executionHostWorkerSchema.optional(),
-  health: z.array(executionHostHealthSchema).optional(),
-});
+export const executionHostSchema = lazySchema(() =>
+  z.object({
+    executionHostId: z.string(),
+    name: z.string(),
+    kind: z.enum(["local", "ssh"]),
+    ssh: sshHostSchema.optional(),
+    /**
+     * Without a Worker the host runs terminals only: a workspace cannot execute
+     * on it, and asking is refused rather than quietly served from this machine.
+     */
+    workerConfigured: z.boolean(),
+    workspaceCount: z.number().int().nonnegative(),
+    worker: executionHostWorkerSchema.optional(),
+    health: z.array(executionHostHealthSchema).optional(),
+  }),
+);
 
 /**
  * `POST /api/execution-hosts/{id}/validate` — reachability *and* the Worker
  * handshake, kept apart because they have different fixes.
  */
-export const executionHostValidationSchema = z.object({
-  executionHostId: z.string(),
-  reachable: z.boolean(),
-  workerOk: z.boolean(),
-  platform: z.string().optional(),
-  architecture: z.string().optional(),
-  runtimeVersion: z.string().optional(),
-  capabilities: z.array(z.string()).default([]),
-  /** `unreachable`, `noWorkerConfigured`, `handshakeRefused`. */
-  reason: z.string().optional(),
-  /** Redacted tail of whatever diagnostics were produced. */
-  detail: z.string().default(""),
-});
+export const executionHostValidationSchema = lazySchema(() =>
+  z.object({
+    executionHostId: z.string(),
+    reachable: z.boolean(),
+    workerOk: z.boolean(),
+    platform: z.string().optional(),
+    architecture: z.string().optional(),
+    runtimeVersion: z.string().optional(),
+    capabilities: z.array(z.string()).default([]),
+    /** `unreachable`, `noWorkerConfigured`, `handshakeRefused`. */
+    reason: z.string().optional(),
+    /** Redacted tail of whatever diagnostics were produced. */
+    detail: z.string().default(""),
+  }),
+);
 
 /**
  * The portable registry. It names where each host is and how the Worker starts
@@ -325,19 +368,22 @@ export const executionHostValidationSchema = z.object({
  * a path each machine resolves against its own filesystem, and there is no
  * field a password or key could travel in.
  */
-export const executionHostPackageSchema = z.object({
-  version: z.number().int().positive(),
-  hosts: z.array(sshHostSchema),
-});
+export const executionHostPackageSchema = lazySchema(() =>
+  z.object({
+    version: z.number().int().positive(),
+    hosts: z.array(sshHostSchema),
+  }),
+);
 
 /** `POST /api/execution-hosts/import`. */
-export const importExecutionHostsRequestSchema =
+export const importExecutionHostsRequestSchema = lazySchema(() =>
   executionHostPackageSchema.extend({
     /** Drop what this installation already has instead of merging. */
     replace: z.boolean().optional(),
     /** Allow an id that already exists to be replaced rather than refused. */
     overwrite: z.boolean().optional(),
-  });
+  }),
+);
 
 export type SshHost = z.infer<typeof sshHostSchema>;
 export type RemoteWorkerProbe = z.infer<typeof remoteWorkerProbeSchema>;

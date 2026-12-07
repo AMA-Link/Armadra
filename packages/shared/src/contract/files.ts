@@ -19,6 +19,7 @@ import {
 } from "../api/search.js";
 import { errors } from "./errors.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `files.*`（契约 §37）：工作空间文件的 JSON 面——浏览、读、写、新建、改名、
@@ -39,10 +40,14 @@ import { meta, oc } from "./meta.js";
  * 与开终端同一档 `terminal:create`。
  */
 
-const workspaceRef = z.object({ workspaceId: z.string().min(1) });
+const workspaceRef = lazySchema(() =>
+  z.object({ workspaceId: z.string().min(1) }),
+);
 
 /** 旧路径是查询串：缺省与空串都是根目录（`.`）。 */
-const pathQuery = workspaceRef.extend({ path: z.string().optional() });
+const pathQuery = lazySchema(() =>
+  workspaceRef.extend({ path: z.string().optional() }),
+);
 
 const base = {
   since: "1.5",
@@ -92,14 +97,16 @@ export const files = {
    */
   write: oc
     .input(
-      workspaceRef.extend({
-        path: z.string(),
-        content: z.string(),
-        expectedSize: z.number().nullish(),
-        expectedSha256: z.string().nullish(),
-        /** 把读时剥掉的 BOM 写回去。 */
-        bom: z.boolean().optional(),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          path: z.string(),
+          content: z.string(),
+          expectedSize: z.number().nullish(),
+          expectedSha256: z.string().nullish(),
+          /** 把读时剥掉的 BOM 写回去。 */
+          bom: z.boolean().optional(),
+        }),
+      ),
     )
     .output(writeFileResponseSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
@@ -112,7 +119,11 @@ export const files = {
     ),
   /** 新建文件或文件夹；同名一律 `conflict`，不覆盖。 */
   create: oc
-    .input(workspaceRef.extend({ path: z.string(), kind: fileEntryKindSchema }))
+    .input(
+      lazySchema(() =>
+        workspaceRef.extend({ path: z.string(), kind: fileEntryKindSchema }),
+      ),
+    )
     .output(fileEntryResultSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
@@ -124,7 +135,11 @@ export const files = {
     ),
   /** 重命名与移动是同一件事，只差目标路径。 */
   rename: oc
-    .input(workspaceRef.extend({ from: z.string(), to: z.string() }))
+    .input(
+      lazySchema(() =>
+        workspaceRef.extend({ from: z.string(), to: z.string() }),
+      ),
+    )
     .output(fileEntryResultSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
@@ -136,7 +151,7 @@ export const files = {
     ),
   /** 删到工作空间的 `.armadra/trash/`，不做永久删除。 */
   trash: oc
-    .input(workspaceRef.extend({ path: z.string() }))
+    .input(lazySchema(() => workspaceRef.extend({ path: z.string() })))
     .output(trashEntrySchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
     .meta(
@@ -158,7 +173,7 @@ export const files = {
       }),
     ),
   restore: oc
-    .input(workspaceRef.extend({ id: z.string() }))
+    .input(lazySchema(() => workspaceRef.extend({ id: z.string() })))
     .output(fileEntryResultSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
@@ -171,11 +186,13 @@ export const files = {
   /** 快速打开：按文件名模糊匹配，跳过构建目录并给上限；`truncated` 说明被截。 */
   index: oc
     .input(
-      workspaceRef.extend({
-        query: z.string().optional(),
-        // 旧路径是查询串，数字以字符串到达。
-        limit: z.coerce.number().optional(),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          query: z.string().optional(),
+          // 旧路径是查询串，数字以字符串到达。
+          limit: z.coerce.number().optional(),
+        }),
+      ),
     )
     .output(fileIndexSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
@@ -192,17 +209,19 @@ export const files = {
    */
   search: oc
     .input(
-      workspaceRef.extend({
-        query: z.string(),
-        regex: z.boolean().nullish(),
-        caseSensitive: z.boolean().nullish(),
-        wholeWord: z.boolean().nullish(),
-        include: z.string().nullish(),
-        exclude: z.string().nullish(),
-        maxMatchesPerFile: z.number().nullish(),
-        limit: z.number().nullish(),
-        offset: z.number().nullish(),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          query: z.string(),
+          regex: z.boolean().nullish(),
+          caseSensitive: z.boolean().nullish(),
+          wholeWord: z.boolean().nullish(),
+          include: z.string().nullish(),
+          exclude: z.string().nullish(),
+          maxMatchesPerFile: z.number().nullish(),
+          limit: z.number().nullish(),
+          offset: z.number().nullish(),
+        }),
+      ),
     )
     .output(fileSearchResultSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "cancelled"))
@@ -218,7 +237,11 @@ export const files = {
    * 监听后端，页面改用 `version`；远端工作空间 `mode` 是 `poll`。
    */
   watch: oc
-    .input(workspaceRef.extend({ path: z.string(), nodeId: z.string() }))
+    .input(
+      lazySchema(() =>
+        workspaceRef.extend({ path: z.string(), nodeId: z.string() }),
+      ),
+    )
     .output(watchRegistrationSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
     .meta(
@@ -235,12 +258,14 @@ export const files = {
    */
   unwatch: oc
     .input(
-      workspaceRef.extend({
-        path: z.string().optional(),
-        nodeId: z.string().optional(),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          path: z.string().optional(),
+          nodeId: z.string().optional(),
+        }),
+      ),
     )
-    .output(z.void())
+    .output(lazySchema(() => z.void()))
     .errors(errors.pick("forbidden", "not_found"))
     .meta(meta({ ...base, scope: "files:write" })),
   /** 按需版本检查：文件不存在也是正常回答（`exists: false`），不是 `not_found`。 */
@@ -257,8 +282,8 @@ export const files = {
     ),
   /** 在 core 所在机器的文件管理器里定位一项（`.` 是根）；只对本机工作空间有意义。 */
   reveal: oc
-    .input(workspaceRef.extend({ path: z.string() }))
-    .output(z.object({ ok: z.boolean() }))
+    .input(lazySchema(() => workspaceRef.extend({ path: z.string() })))
+    .output(lazySchema(() => z.object({ ok: z.boolean() })))
     .errors(
       errors.pick(
         "bad_request",
@@ -277,7 +302,9 @@ export const files = {
     ),
   /** 把桌面壳已有路径的文件复制进工作空间（1–256 个）；上传字节的多部分版留在 REST。 */
   importLocal: oc
-    .input(workspaceRef.extend({ paths: z.array(z.string()) }))
+    .input(
+      lazySchema(() => workspaceRef.extend({ paths: z.array(z.string()) })),
+    )
     .output(importFilesResponseSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
     .meta(
@@ -295,18 +322,22 @@ export const files = {
    */
   mediaTicket: oc
     .input(
-      workspaceRef.extend({
-        path: z.string(),
-        disposition: z.enum(["inline", "attachment"]).optional(),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          path: z.string(),
+          disposition: z.enum(["inline", "attachment"]).optional(),
+        }),
+      ),
     )
     .output(
-      z.object({
-        url: z.string(),
-        expiresAt: z.string(),
-        size: z.number(),
-        mimeType: z.string(),
-      }),
+      lazySchema(() =>
+        z.object({
+          url: z.string(),
+          expiresAt: z.string(),
+          size: z.number(),
+          mimeType: z.string(),
+        }),
+      ),
     )
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
     .meta(
@@ -325,18 +356,22 @@ export const files = {
    */
   exportText: oc
     .input(
-      workspaceRef.extend({
-        exportId: z.string(),
-        name: z.string().optional(),
-        content: z.string().optional(),
-      }),
+      lazySchema(() =>
+        workspaceRef.extend({
+          exportId: z.string(),
+          name: z.string().optional(),
+          content: z.string().optional(),
+        }),
+      ),
     )
     .output(
-      z.object({
-        path: z.string(),
-        relativePath: z.string(),
-        bytes: z.number(),
-      }),
+      lazySchema(() =>
+        z.object({
+          path: z.string(),
+          relativePath: z.string(),
+          bytes: z.number(),
+        }),
+      ),
     )
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
     .meta(

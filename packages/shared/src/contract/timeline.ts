@@ -7,6 +7,7 @@ import {
 } from "../domain/timeline.js";
 import { errors } from "./errors.js";
 import { meta, oc } from "./meta.js";
+import { lazySchema } from "../lazy-schema.js";
 
 /**
  * `timeline.*`（契约「会话时间线」，设计 docs/armadra/plans/acp-progressive-view.md §6）：
@@ -40,15 +41,19 @@ const base = {
   scope: "terminal:read",
 } as const;
 
-const timelineRef = z.object({ timelineId: z.string().min(1) });
+const timelineRef = lazySchema(() =>
+  z.object({ timelineId: z.string().min(1) }),
+);
 
 /** 一个 blob 的内容：base64 放在 JSON 里，二进制另有 HTTP 路径。 */
-export const timelineBlobWireSchema = z.object({
-  mimeType: z.string(),
-  bytes: z.number().int().nonnegative(),
-  /** base64；单个 blob 上限 8 MiB（设计 §3.2）。 */
-  data: z.string(),
-});
+export const timelineBlobWireSchema = lazySchema(() =>
+  z.object({
+    mimeType: z.string(),
+    bytes: z.number().int().nonnegative(),
+    /** base64；单个 blob 上限 8 MiB（设计 §3.2）。 */
+    data: z.string(),
+  }),
+);
 
 export const timeline = {
   /**
@@ -57,9 +62,11 @@ export const timeline = {
    */
   open: oc
     .input(
-      timelineRef.extend({
-        tailTurns: z.number().int().min(1).max(50).optional(),
-      }),
+      lazySchema(() =>
+        timelineRef.extend({
+          tailTurns: z.number().int().min(1).max(50).optional(),
+        }),
+      ),
     )
     .output(timelineSnapshotSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
@@ -70,7 +77,11 @@ export const timeline = {
    * （库回退过）答 `cursor_ahead`，页面改为重新 `open`。
    */
   sync: oc
-    .input(timelineRef.extend({ after: z.number().int().nonnegative() }))
+    .input(
+      lazySchema(() =>
+        timelineRef.extend({ after: z.number().int().nonnegative() }),
+      ),
+    )
     .output(timelineSyncResultSchema)
     .errors(
       errors.pick("bad_request", "forbidden", "not_found", "cursor_ahead"),
@@ -81,10 +92,12 @@ export const timeline = {
    */
   page: oc
     .input(
-      timelineRef.extend({
-        beforeTurn: z.number().int().nonnegative(),
-        turns: z.number().int().min(1).max(20).optional(),
-      }),
+      lazySchema(() =>
+        timelineRef.extend({
+          beforeTurn: z.number().int().nonnegative(),
+          turns: z.number().int().min(1).max(20).optional(),
+        }),
+      ),
     )
     .output(timelinePageResultSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
@@ -94,7 +107,11 @@ export const timeline = {
    * `GET /api/timelines/{timelineId}/blobs/{blobId}`，经控制面 / 中转时走这条。
    */
   blob: oc
-    .input(timelineRef.extend({ blobId: z.string().min(1).max(128) }))
+    .input(
+      lazySchema(() =>
+        timelineRef.extend({ blobId: z.string().min(1).max(128) }),
+      ),
+    )
     .output(timelineBlobWireSchema)
     .errors(errors.pick("bad_request", "forbidden", "not_found"))
     .meta(meta({ ...base })),
