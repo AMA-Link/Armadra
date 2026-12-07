@@ -902,7 +902,7 @@ export function withSilence<T>(
 }
 
 /** 到点没答就拒（缺省 `acp_session_timeout`）；调用方收进程。 */
-function withDeadline<T>(
+export function withDeadline<T>(
   work: Promise<T>,
   ms: number,
   code: "acp_session_timeout" | "acp_resume_timeout" = "acp_session_timeout",

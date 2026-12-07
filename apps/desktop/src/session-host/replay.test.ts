@@ -113,6 +113,111 @@ describe("replay buffer", () => {
     const bytes = Buffer.from(`${ESC}[${"1;".repeat(4000)}`, "latin1");
     expect(safeCut(bytes, 2000)).toBe(2000);
   });
+
+  it("handles exact capacity boundary without marking truncated, then trims on +1 byte", () => {
+    const capacity = 1024;
+    const buffer = new ReplayBuffer(capacity);
+    const first = Buffer.alloc(600, 0x61); // 'a'
+    const second = Buffer.alloc(424, 0x62); // 'b'
+    buffer.push(first);
+    buffer.push(second);
+
+    expect(buffer.empty).toBe(false);
+    expect(buffer.truncated).toBe(false);
+    expect(buffer.length).toBe(capacity);
+    expect(buffer.snapshot().equals(Buffer.concat([first, second]))).toBe(true);
+    expect(buffer.truncated).toBe(false);
+
+    // Pushing 1 more byte exceeds capacity and flips truncated to true.
+    buffer.push(Buffer.from("Z"));
+    expect(buffer.truncated).toBe(true);
+    const snap = buffer.snapshot();
+    expect(snap.byteLength).toBe(capacity);
+    expect(snap[0]).toBe(0x61);
+    expect(snap[snap.byteLength - 1]).toBe(0x5a); // 'Z'
+  });
+
+  it("never breaks 4-byte emoji or 3-byte CJK split across chunk boundaries right at the capacity cut", () => {
+    const capacity = 1024;
+    const emoji = Buffer.from("🚀", "utf8"); // 4 bytes: F0 9F 9A 80
+    const cjk = Buffer.from("汉", "utf8"); // 3 bytes: E6 B1 89
+
+    for (const [label, charBuf] of [
+      ["4-byte emoji", emoji],
+      ["3-byte CJK", cjk],
+    ] as const) {
+      for (let cutOffset = 1; cutOffset < charBuf.byteLength; cutOffset += 1) {
+        for (let splitAt = 1; splitAt < charBuf.byteLength; splitAt += 1) {
+          const buffer = new ReplayBuffer(capacity);
+          // Arrange total bytes so `totalBytes - capacity` lands on `charBuf[cutOffset]`.
+          const prefixLen = 100 - cutOffset;
+          const suffixLen = capacity - (charBuf.byteLength - cutOffset);
+          const prefix = Buffer.alloc(prefixLen, 0x41);
+          const suffix = Buffer.alloc(suffixLen, 0x42);
+
+          // Split the multi-byte character across two separate pushes.
+          buffer.push(Buffer.concat([prefix, charBuf.subarray(0, splitAt)]));
+          buffer.push(Buffer.concat([charBuf.subarray(splitAt), suffix]));
+
+          const snap = buffer.snapshot();
+          const decoded = snap.toString("utf8");
+          expect(
+            decoded.includes("\ufffd"),
+            `${label} cutOffset=${cutOffset} splitAt=${splitAt}`,
+          ).toBe(false);
+          // Safe cut advances past the partial multi-byte char directly to the suffix.
+          expect(snap.equals(suffix)).toBe(true);
+          expect(buffer.truncated).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("skips ANSI CSI and OSC escape sequences split across chunk boundaries at the capacity cut", () => {
+    const capacity = 1024;
+    const sequences = [
+      ["CSI SGR", Buffer.from(`${ESC}[38;5;196m`, "latin1")],
+      ["OSC BEL", Buffer.from(`${ESC}]0;project-title\x07`, "latin1")],
+      ["OSC ST", Buffer.from(`${ESC}]0;project-title${ESC}\\`, "latin1")],
+    ] as const;
+
+    for (const [label, seq] of sequences) {
+      // Aim cut at the middle of the escape sequence, and split the sequence across two chunks.
+      const cutInSeq = Math.floor(seq.byteLength / 2);
+      const splitInSeq = Math.max(1, cutInSeq - 1);
+      const prefix = Buffer.alloc(200, 0x70); // 'p'
+      // Make `totalBytes - capacity === prefix.byteLength + cutInSeq`.
+      const tailLen = capacity - (seq.byteLength - cutInSeq);
+      const tail = Buffer.alloc(tailLen, 0x74); // 't'
+
+      const buffer = new ReplayBuffer(capacity);
+      buffer.push(Buffer.concat([prefix, seq.subarray(0, splitInSeq)]));
+      buffer.push(Buffer.concat([seq.subarray(splitInSeq), tail]));
+
+      const snap = buffer.snapshot();
+      expect(snap.equals(tail), `${label} should skip past split escape`).toBe(
+        true,
+      );
+      expect(buffer.truncated).toBe(true);
+    }
+  });
+
+  it("coalesces >1024 tiny 1-byte pushes without losing trailing bytes", () => {
+    const capacity = 1024;
+    const total = 1500;
+    const buffer = new ReplayBuffer(capacity);
+    const expected = Buffer.alloc(total);
+    for (let i = 0; i < total; i += 1) {
+      // Printable ASCII bytes so safeCut does not skip anything.
+      const byte = 0x41 + (i % 26);
+      expected[i] = byte;
+      buffer.push(Buffer.from([byte]));
+    }
+    expect(buffer.truncated).toBe(true);
+    const snap = buffer.snapshot();
+    expect(snap.byteLength).toBe(capacity);
+    expect(snap.equals(expected.subarray(total - capacity))).toBe(true);
+  });
 });
 
 describe("escapeEnd", () => {

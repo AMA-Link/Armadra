@@ -1050,16 +1050,17 @@ export class ScheduleEngine {
   }
 
   private withTimeout<T>(work: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     return Promise.race([
       work,
       new Promise<T>((_resolve, reject) => {
-        const timer = setTimeout(
+        timer = setTimeout(
           () => reject(new ScheduleError("unsupported", "投递超时")),
           this.dispatchTimeout,
         );
         timer.unref?.();
       }),
-    ]);
+    ]).finally(() => clearTimeout(timer));
   }
 
   private invalidate(snapshot: PlanSnapshot, now: number): void {

@@ -1,4 +1,4 @@
-import { beforeEach, afterEach, expect, it } from "vitest";
+import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import type { ControllerCommand } from "@armadra/shared";
 import { fixture, type Fixture } from "../workspaces/fixture";
 import { createWorkspace } from "../workspaces/table";
@@ -641,4 +641,66 @@ it("a disconnected waiter releases itself without cancelling the persisted run",
     "queued",
   );
   expect(terminal.terminated).toHaveLength(0);
+});
+
+it("demand-armed sweep timer stays idle with 0 active runs, arms on start, and clears when active runs drop to 0", async () => {
+  await runs.stop();
+  const setIntervalSpy = vi.spyOn(globalThis, "setInterval");
+  const clearIntervalSpy = vi.spyOn(globalThis, "clearInterval");
+  const demandRuns = new RunService({
+    context: core,
+    collab: () => collab,
+    clock: () => clock,
+    delay: async (ms) => {
+      clock += ms;
+    },
+    sweepEveryMs: 500,
+    platform: "linux",
+    probe: () => ({ installed: true, trustedCompletion: true }),
+    sourceRevision: () => 0,
+  });
+  const demandController = new ControllerService(core, "instance", {
+    runs: demandRuns,
+  });
+  try {
+    // 零活跃运行时 begin() 不挂周期扫描定时器。
+    demandRuns.begin();
+    expect(setIntervalSpy).not.toHaveBeenCalled();
+
+    // 启动运行后按需武装 1 个定时器。
+    const started = (await demandController.dispatch(
+      {
+        schemaVersion: 1,
+        requestId: "demand-start",
+        instanceId: "instance",
+        method: "run.start",
+        params: { boardId, input: input(["implement"]) },
+        idempotencyKey: "demand-timer",
+      },
+      token,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 测试里按需探查 JSON 响应体
+    )) as any;
+    expect(setIntervalSpy).toHaveBeenCalledTimes(1);
+    expect(clearIntervalSpy).not.toHaveBeenCalled();
+
+    // 取消并 sweep 到终态后活跃运行数归零，定时器随之清除。
+    await demandRuns.sweep();
+    await demandController.dispatch(
+      {
+        schemaVersion: 1,
+        requestId: "demand-cancel",
+        instanceId: "instance",
+        method: "run.cancel",
+        params: { runId: started.runId },
+        idempotencyKey: "demand-timer-cancel",
+      },
+      token,
+    );
+    await demandRuns.sweep();
+    expect(clearIntervalSpy).toHaveBeenCalledTimes(1);
+  } finally {
+    await demandRuns.stop();
+    setIntervalSpy.mockRestore();
+    clearIntervalSpy.mockRestore();
+  }
 });

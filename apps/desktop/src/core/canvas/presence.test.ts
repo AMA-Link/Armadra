@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "../workspaces/support";
 import {
   CanvasPresence,
@@ -317,5 +317,46 @@ describe("canvas presence and the edit lease", () => {
     const after = presence.snapshot(BOARD);
     expect(after.clients.map((client) => client.clientId)).toEqual([A]);
     expect(after.lease).toBeNull();
+  });
+
+  describe("按需武装过期扫描定时器（空闲零唤醒）", () => {
+    afterEach(() => {
+      presence.stop();
+      vi.useRealTimers();
+    });
+
+    it("零活跃画布时不挂定时器，leave / sweep 过期 / recheck 清零后立即停表", () => {
+      vi.useFakeTimers();
+      presence.start(5_000);
+      expect(vi.getTimerCount()).toBe(0);
+
+      // 首次心跳武装定时器；唯一客户端显式离开后清零。
+      beat(A);
+      expect(vi.getTimerCount()).toBe(1);
+      presence.leave(WS, BOARD, A);
+      expect(vi.getTimerCount()).toBe(0);
+
+      // 再次心跳重新武装；超过 TTL 后定时器驱动 sweep 自动清理并停表。
+      beat(A);
+      expect(vi.getTimerCount()).toBe(1);
+      clock += 35_000;
+      vi.advanceTimersByTime(5_000);
+      expect(presence.snapshot(BOARD).clients).toEqual([]);
+      expect(vi.getTimerCount()).toBe(0);
+
+      // recheck 撤销唯一客户端权限后也立即停表。
+      let access: PresenceAccess = "write";
+      presence.heartbeat(WS, BOARD, {
+        clientId: A,
+        deviceName: "member",
+        active: true,
+        source: { deviceId: "d-a", deviceName: "", recheck: () => access },
+      });
+      expect(vi.getTimerCount()).toBe(1);
+      access = "none";
+      presence.recheck();
+      expect(presence.snapshot(BOARD).clients).toEqual([]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });

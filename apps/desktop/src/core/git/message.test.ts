@@ -418,6 +418,26 @@ describe("the handoff fingerprint", () => {
       execute: true,
     });
     expect(asyncResult).toEqual(sync);
+
+    // Staged + unstaged + untracked changes produce identical index & worktree digests.
+    repo.git("add", "code.txt");
+    repo.write("code.txt", "one\ntwo\n");
+    repo.write("untracked.txt", "extra\n");
+    expect(
+      await gitFingerprintAsync({ rootPath: repo.path, execute: true }),
+    ).toEqual(gitFingerprint({ rootPath: repo.path, execute: true }));
+
+    // Unborn branch (no commits yet).
+    const unborn = repository("fingerprint-async-unborn", false);
+    expect(
+      await gitFingerprintAsync({ rootPath: unborn.path, execute: true }),
+    ).toEqual(gitFingerprint({ rootPath: unborn.path, execute: true }));
+
+    // Non-git directory, execute: false, and undefined workspace.
+    const plain = temporaryDirectory("fingerprint-async-plain");
+    expect(
+      await gitFingerprintAsync({ rootPath: plain, execute: true }),
+    ).toEqual(gitFingerprint({ rootPath: plain, execute: true }));
     expect(
       await gitFingerprintAsync({ rootPath: repo.path, execute: false }),
     ).toEqual(gitFingerprint({ rootPath: repo.path, execute: false }));

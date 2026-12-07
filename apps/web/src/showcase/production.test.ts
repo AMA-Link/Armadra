@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -82,6 +83,106 @@ function assertCleanProductionDist(outDir: string) {
   expect(leaks).toEqual([]);
 }
 
+const SW_MAX_BYTES = 4096;
+const MAX_MODULE_PRELOADS = 15;
+const FORBIDDEN_MERMAID_CHUNK_RE =
+  /(elk|cytoscape|katex|usecaseDiagram|architectureDiagram)/i;
+const STATIC_IMPORT_RE =
+  /(?<=^|[;}\n])\s*(?:import|export)\s*(?:(?:\*(?:\s*as\s+[\w$]+)?\s*from|(?:[\w$]+(?:\s*,\s*(?:\{[^}]*\}|\*\s*as\s+[\w$]+))?|\{[^}]*\})\s*from)\s*)?["']\.\/([^"']+\.js)["']/g;
+
+/** 使用 Tarjan 强连通分量算法检测 `assets/*.js` 之间的静态 ES import 环。 */
+function findStaticImportCycles(assetsDir: string): string[][] {
+  if (!existsSync(assetsDir)) return [];
+  const jsFiles = readdirSync(assetsDir)
+    .filter((name) => name.endsWith(".js"))
+    .sort();
+  const known = new Set(jsFiles);
+  const graph = new Map<string, string[]>();
+  for (const file of jsFiles) {
+    const code = readFileSync(join(assetsDir, file), "utf8");
+    const deps = new Set<string>();
+    for (const match of code.matchAll(STATIC_IMPORT_RE)) {
+      const target = match[1];
+      if (target && known.has(target)) deps.add(target);
+    }
+    graph.set(file, [...deps]);
+  }
+
+  let nextIndex = 0;
+  const indices = new Map<string, number>();
+  const lowlink = new Map<string, number>();
+  const onStack = new Set<string>();
+  const stack: string[] = [];
+  const cycles: string[][] = [];
+
+  function strongConnect(node: string): void {
+    indices.set(node, nextIndex);
+    lowlink.set(node, nextIndex);
+    nextIndex += 1;
+    stack.push(node);
+    onStack.add(node);
+    const deps = graph.get(node) ?? [];
+    for (const dep of deps) {
+      if (!indices.has(dep)) {
+        strongConnect(dep);
+        lowlink.set(node, Math.min(lowlink.get(node)!, lowlink.get(dep)!));
+      } else if (onStack.has(dep)) {
+        lowlink.set(node, Math.min(lowlink.get(node)!, indices.get(dep)!));
+      }
+    }
+    if (lowlink.get(node) === indices.get(node)) {
+      const component: string[] = [];
+      for (;;) {
+        const member = stack.pop()!;
+        onStack.delete(member);
+        component.push(member);
+        if (member === node) break;
+      }
+      if (component.length > 1 || deps.includes(node)) {
+        cycles.push(component.sort());
+      }
+    }
+  }
+
+  for (const node of jsFiles) {
+    if (!indices.has(node)) strongConnect(node);
+  }
+  return cycles;
+}
+
+function inspectBundleHealth(outDir: string) {
+  const assetsDir = join(outDir, "assets");
+  const swPath = join(outDir, "sw.js");
+  const indexPath = join(outDir, "index.html");
+  const swBytes = existsSync(swPath) ? statSync(swPath).size : null;
+  const html = existsSync(indexPath) ? readFileSync(indexPath, "utf8") : "";
+  const preloadCount = [
+    ...html.matchAll(/<link\b[^>]*rel=["']modulepreload["'][^>]*>/gi),
+  ].length;
+  const jsFiles = existsSync(assetsDir)
+    ? readdirSync(assetsDir).filter((name) => name.endsWith(".js"))
+    : [];
+  const forbiddenMermaidChunks = jsFiles
+    .filter((name) => FORBIDDEN_MERMAID_CHUNK_RE.test(name))
+    .sort();
+  const staticImportCycles = findStaticImportCycles(assetsDir);
+  return {
+    swBytes,
+    preloadCount,
+    forbiddenMermaidChunks,
+    staticImportCycles,
+  };
+}
+
+function assertHealthyProductionBundle(outDir: string) {
+  const health = inspectBundleHealth(outDir);
+  expect(health.staticImportCycles).toEqual([]);
+  expect(health.swBytes).not.toBeNull();
+  expect(health.swBytes!).toBeLessThan(SW_MAX_BYTES);
+  expect(health.forbiddenMermaidChunks).toEqual([]);
+  expect(health.preloadCount).toBeLessThanOrEqual(MAX_MODULE_PRELOADS);
+}
+
 const temporary: string[] = [];
 afterAll(() => {
   for (const directory of temporary)
@@ -148,13 +249,75 @@ describe("设计展示页不进生产构建", () => {
     expect(inspectProductionDist(empty).hasIndex).toBe(false);
   });
 
+  it("产物健康守卫能准确捕获静态导入环、超限 sw.js、禁用 Mermaid 分块与过多 modulepreload", () => {
+    const okDir = mkdtempSync(join(tmpdir(), "armadra-bundle-ok-"));
+    const badDir = mkdtempSync(join(tmpdir(), "armadra-bundle-bad-"));
+    temporary.push(okDir, badDir);
+
+    mkdirSync(join(okDir, "assets"), { recursive: true });
+    writeFileSync(
+      join(okDir, "index.html"),
+      '<link rel="modulepreload" href="/assets/a.js"><link rel="modulepreload" href="/assets/b.js">',
+    );
+    writeFileSync(join(okDir, "sw.js"), "(()=>{})();");
+    // 静态有向无环 + 动态 import 反向引用不算静态环。
+    writeFileSync(
+      join(okDir, "assets/a.js"),
+      'import{x}from"./b.js";export{x};',
+    );
+    writeFileSync(
+      join(okDir, "assets/b.js"),
+      'export const x=1;export const lazy=()=>import("./a.js");',
+    );
+    assertHealthyProductionBundle(okDir);
+
+    mkdirSync(join(badDir, "assets"), { recursive: true });
+    writeFileSync(
+      join(badDir, "index.html"),
+      Array.from(
+        { length: MAX_MODULE_PRELOADS + 1 },
+        (_, idx) => `<link rel="modulepreload" href="/assets/c${idx}.js">`,
+      ).join(""),
+    );
+    writeFileSync(join(badDir, "sw.js"), "x".repeat(SW_MAX_BYTES));
+    writeFileSync(
+      join(badDir, "assets/cycle-a.js"),
+      'import{b}from"./cycle-b.js";export const a=b;',
+    );
+    writeFileSync(
+      join(badDir, "assets/cycle-b.js"),
+      'import{a}from"./cycle-a.js";export const b=a;',
+    );
+    writeFileSync(join(badDir, "assets/elk-layout-123.js"), "export {};");
+    writeFileSync(join(badDir, "assets/cytoscape-123.js"), "export {};");
+    writeFileSync(join(badDir, "assets/katex-123.js"), "export {};");
+    writeFileSync(join(badDir, "assets/usecaseDiagram-123.js"), "export {};");
+    writeFileSync(
+      join(badDir, "assets/architectureDiagram-123.js"),
+      "export {};",
+    );
+
+    const bad = inspectBundleHealth(badDir);
+    expect(bad.staticImportCycles).toEqual([["cycle-a.js", "cycle-b.js"]]);
+    expect(bad.swBytes).toBe(SW_MAX_BYTES);
+    expect(bad.preloadCount).toBe(MAX_MODULE_PRELOADS + 1);
+    expect(bad.forbiddenMermaidChunks).toEqual([
+      "architectureDiagram-123.js",
+      "cytoscape-123.js",
+      "elk-layout-123.js",
+      "katex-123.js",
+      "usecaseDiagram-123.js",
+    ]);
+  });
+
   it(
-    "生产构建的 dist/ 里没有展示页的入口与代码",
+    "生产构建的 dist/ 里没有展示页入口，且零静态导入环、sw.js < 4 KB、无禁用 Mermaid 分块、预加载 <= 15",
     { timeout: 300_000 },
     async () => {
       const prebuilt = process.env.ARMADRA_WEB_BUILT_DIST?.trim();
       if (prebuilt) {
         assertCleanProductionDist(resolve(prebuilt));
+        assertHealthyProductionBundle(resolve(prebuilt));
         return;
       }
 
@@ -181,6 +344,7 @@ describe("设计展示页不进生产构建", () => {
       }
 
       assertCleanProductionDist(outDir);
+      assertHealthyProductionBundle(outDir);
     },
   );
 });
