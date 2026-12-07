@@ -236,10 +236,7 @@ describe("main.js 与 chunks/ 作为一个单元", () => {
     const root = temporary();
     const target = layout(join(root, "live"), "旧");
     const candidate = layout(join(root, "next"), "新", { "a.cjs": "a" });
-    symlinkSync(
-      "/etc/hosts",
-      join(root, "next", "chunks", "evil.cjs"),
-    );
+    symlinkSync("/etc/hosts", join(root, "next", "chunks", "evil.cjs"));
     expect(() => replace(candidate, target)).toThrow(/普通文件/);
     expect(read(target)).toBe("旧");
   });
