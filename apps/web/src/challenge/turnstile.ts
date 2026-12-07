@@ -119,6 +119,11 @@ export function isChallengeMessage(value: unknown): value is ChallengeMessage {
 /** 中继托管的挑战页路径（与 `/app/` 一起托管）。 */
 export const CHALLENGE_PATH = "/app/challenge";
 
+/** 路径是不是挑战页（中继托管的 `/app/challenge`）。 */
+export function isChallengePath(pathname: string): boolean {
+  return pathname === CHALLENGE_PATH || pathname === `${CHALLENGE_PATH}/`;
+}
+
 /**
  * 内嵌挑战页的地址：站点密钥与页面自己的来源（令牌只发给它）放在查询里；不是登录的
  * action（§63）另带 `action`。

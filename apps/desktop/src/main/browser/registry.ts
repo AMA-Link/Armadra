@@ -64,7 +64,11 @@ export function registerGuest(raw: unknown): RegisterOutcome {
 }
 
 /** Everything a revocation has to do when a guest goes away, in one place. */
-type RevokeHook = (nodeId: string, reason: string) => void;
+type RevokeHook = (
+  nodeId: string,
+  reason: string,
+  webContentsId: number,
+) => void;
 let revoke: RevokeHook = () => {};
 
 export function onGuestLost(hook: RevokeHook): void {
@@ -83,7 +87,7 @@ export function unregisterGuest(webContentsId: number, reason: string): void {
   if (!entry) return;
   entry.session?.dispose(reason);
   guests.delete(webContentsId);
-  revoke(entry.nodeId, reason);
+  revoke(entry.nodeId, reason, webContentsId);
 }
 
 /** Every guest of one node, in registration order. */

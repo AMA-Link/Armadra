@@ -80,5 +80,9 @@ export function install(context: CoreContext): void {
   });
 }
 
-export { gitFingerprint, UNAVAILABLE } from "./fingerprint";
+export {
+  gitFingerprint,
+  gitFingerprintAsync,
+  UNAVAILABLE,
+} from "./fingerprint";
 export type { GitFingerprint } from "./fingerprint";

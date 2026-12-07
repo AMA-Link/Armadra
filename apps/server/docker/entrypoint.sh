@@ -15,6 +15,14 @@
 # 第一个参数不是 serve 时原样交给 armadra-server（status、version、logs…）。
 set -eu
 
+# 限制 Node 24 V8 新生代半空间大小，避免空闲 RSS 膨胀；若运维已显式配置则尊重原值。
+case " ${NODE_OPTIONS:-} " in
+  *" --max-semi-space-size"*) ;;
+  *)
+    export NODE_OPTIONS="${NODE_OPTIONS:+${NODE_OPTIONS} }--max-semi-space-size=16"
+    ;;
+esac
+
 if [ "$#" -gt 0 ] && [ "$1" != "serve" ]; then
   exec node /app/out/main.js "$@"
 fi

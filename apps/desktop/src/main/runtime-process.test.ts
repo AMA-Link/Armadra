@@ -25,6 +25,7 @@ import {
   CORE_PROCESS_MARKER,
   coreEntry,
   coreEnvironment,
+  coreExecArgv,
   externalRuntimeBase,
   localEndpoint,
   notReadyMessage,
@@ -358,6 +359,16 @@ describe("壳启动的 core", () => {
   it("孤儿清扫认的是 core 的那段命令行", () => {
     expect(CORE_PROCESS_MARKER).toBe("core/main.js");
   });
+
+  it("coreExecArgv 默认限制新生代半空间，且不覆盖已有配置", () => {
+    expect(coreExecArgv([], {})).toEqual(["--max-semi-space-size=16"]);
+    expect(coreExecArgv(["--max-semi-space-size=32"], {})).toEqual([
+      "--max-semi-space-size=32",
+    ]);
+    expect(
+      coreExecArgv([], { NODE_OPTIONS: "--max-semi-space-size=64" }),
+    ).toEqual([]);
+  });
 });
 
 /**
@@ -464,5 +475,41 @@ describe("waiting for the shell's own core", () => {
     expect(notReadyMessage({ kind: "timedOut", reason: "ceiling" })).toMatch(
       /within 60 seconds/,
     );
+  });
+
+  it("wakes immediately when runtime progress fires instead of waiting out the poll interval", async () => {
+    let healthy = false;
+    const listeners = new Set<() => void>();
+    let checks = 0;
+    const runtime = {
+      announcedInstance: () => (healthy ? "ours" : undefined),
+      exitedEarly: () => false,
+      lastOutputAt: () => Date.now(),
+      onProgress: (listener: () => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    };
+    const started = Date.now();
+    const probePromise = probeOwnedRuntime(runtime, address, {
+      health: async () => {
+        checks += 1;
+        if (checks === 1) {
+          queueMicrotask(() => {
+            healthy = true;
+            for (const fn of [...listeners]) fn();
+          });
+          return undefined;
+        }
+        return healthy ? ok("ours") : undefined;
+      },
+    });
+    const probe = await probePromise;
+    expect(probe).toEqual({ kind: "ours" });
+    expect(checks).toBe(2);
+    expect(listeners.size).toBe(0);
+    expect(Date.now() - started).toBeLessThan(1_000);
   });
 });

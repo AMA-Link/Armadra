@@ -145,12 +145,7 @@ function open() {
  */
 async function machineRow(): Promise<HTMLElement> {
   fireEvent.click(navItem(zh("settings.section.machines")));
-  await act(async () => {
-    await Promise.all(fetchSettings.mock.results.map((result) => result.value));
-    for (let i = 0; i < 5; i += 1)
-      await new Promise((done) => setTimeout(done, 0));
-  });
-  return screen.getByRole("button", { name: /构建机/ });
+  return screen.findByRole("button", { name: /构建机/ });
 }
 
 describe("SettingsDialog", () => {
@@ -297,7 +292,7 @@ describe("SettingsDialog", () => {
         "security",
       ),
     );
-    expect(screen.getByTestId("settings-heading").textContent).toBe(
+    expect((await screen.findByTestId("settings-heading")).textContent).toBe(
       zh("settings.section.security"),
     );
     expect(navItem(zh("settings.section.security"))).toBeTruthy();
@@ -515,8 +510,8 @@ describe("SettingsDialog", () => {
     for (const section of visibleSettingsSections()) {
       fireEvent.click(navItem(zh(section.labelKey)));
       await waitFor(() => expect(page().dataset.section).toBe(section.id));
-      // 页头标题就是这一页的名字，导航高亮跟着走。
-      expect(screen.getByTestId("settings-heading").textContent).toBe(
+      // 页头标题就是这一页的名字，导航高亮跟着走（页组件按需懒加载，等标题挂上再验）。
+      expect((await screen.findByTestId("settings-heading")).textContent).toBe(
         zh(section.labelKey),
       );
       // 每页一个页头，里面只有页名与动作槽：没有副标题

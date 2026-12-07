@@ -21,7 +21,7 @@
  *     `elicitation/create` 与审批同一张挂起表的规矩：取消、退出一律回 `cancel`。
  */
 
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { accessSync, constants as fsConstants, statSync } from "node:fs";
 
 import {
@@ -645,8 +645,13 @@ export class AcpProcess {
     }
     if (await this.waitExit(GRACE_MS)) return this.exited;
     if (process.platform === "win32") {
-      spawnSync("taskkill", ["/pid", String(this.pid), "/T", "/F"], {
-        windowsHide: true,
+      await new Promise<void>((resolve) => {
+        execFile(
+          "taskkill",
+          ["/pid", String(this.pid), "/T", "/F"],
+          { windowsHide: true, timeout: REAP_TIMEOUT_MS },
+          () => resolve(),
+        );
       });
     } else {
       killGroup(this.pid, "SIGTERM");

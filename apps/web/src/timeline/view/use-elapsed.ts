@@ -1,5 +1,4 @@
-import * as React from "react";
-
+import { useSecondClock } from "@/lib/second-clock";
 import { formatDuration } from "./format";
 
 /**
@@ -11,12 +10,6 @@ export function useElapsed(
   since: number,
   fixed?: number | undefined,
 ): string {
-  const [now, setNow] = React.useState(() => fixed ?? Date.now());
-  React.useEffect(() => {
-    if (!active || fixed !== undefined) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [active, fixed]);
-  return formatDuration(Math.max(0, (fixed ?? now) - since));
+  const now = useSecondClock(active, fixed);
+  return formatDuration(Math.max(0, now - since));
 }

@@ -4,7 +4,7 @@ import { isJoinLink } from "@armadra/shared";
 
 import { hasInvitationFragment } from "../api/accounts";
 import { hasPairingFragment } from "../api/identity";
-import { hasOAuthFragment } from "../api/security";
+import { hasOAuthFragment } from "../api/security-fragments";
 import { RUNTIME_VIA_SERVER_SHELL } from "../api/request";
 import { isNativeApp } from "../mobile/native-bridge";
 import { isDesktop } from "../platform";

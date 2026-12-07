@@ -65,19 +65,27 @@ import {
 } from "@/panels/ResponsiveDialog";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Switch } from "@/ui/switch";
+import thirdPartyNoticesUrl from "../../../../../../THIRD_PARTY_NOTICES.md?url";
 
 /** The channels a person may ask for; a local build is not one of them. */
 const CHANNELS = ["stable", "beta"] as const;
 
 /**
  * 第三方声明全文：仓库根的 `THIRD_PARTY_NOTICES.md`（`tools/notices.mjs` 生成，
- * `pnpm check` 防漂移）在构建时作为单独的 chunk 打进页面，只在打开对话框时
- * 才加载。正文是各包许可证原文，不翻译。
+ * `pnpm check` 防漂移）在构建时作为纯文本静态资源输出，只在打开对话框时按需
+ * `fetch`，不打进 JS bundle。正文是各包许可证原文，不翻译。
  */
-export function loadThirdPartyNotices(): Promise<string> {
-  return import("../../../../../../THIRD_PARTY_NOTICES.md?raw").then(
-    (module) => module.default,
+export async function loadThirdPartyNotices(
+  signal?: AbortSignal,
+): Promise<string> {
+  const response = await fetch(
+    thirdPartyNoticesUrl,
+    signal ? { signal } : undefined,
   );
+  if (!response.ok) {
+    throw new Error(`Failed to load third-party notices (${response.status})`);
+  }
+  return response.text();
 }
 
 /**
@@ -128,7 +136,7 @@ function LicensesGroup() {
   const [open, setOpen] = React.useState(false);
   const notices = useQuery({
     queryKey: ["third-party-notices"],
-    queryFn: loadThirdPartyNotices,
+    queryFn: ({ signal }) => loadThirdPartyNotices(signal),
     enabled: open,
     staleTime: Infinity,
   });

@@ -392,7 +392,9 @@ function SettingsBody({
                 className="flex w-full flex-col gap-(--space-section)"
               >
                 <SettingsPageContext.Provider value={context}>
-                  <Page />
+                  <React.Suspense fallback={null}>
+                    <Page />
+                  </React.Suspense>
                 </SettingsPageContext.Provider>
               </div>
             </div>

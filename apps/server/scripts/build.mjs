@@ -25,6 +25,52 @@ import { build } from "esbuild";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
+const desktop = resolve(root, "../desktop");
+const serverRequire = createRequire(join(root, "package.json"));
+const desktopRequire = createRequire(join(desktop, "package.json"));
+
+/**
+ * 可选重依赖按需拆成独立 CJS chunk（`out/chunks/*.cjs`）：
+ *
+ *   * `@sentry/node`（~1.7 MiB min）：仅在配置了崩溃上报 DSN 时加载；
+ *   * `nodemailer`（~250 KiB min）：仅在发邮件（SMTP 已配置）时加载；
+ *   * `acme-client`（含 `axios` / `@peculiar/*` / `asn1js`，~400 KiB min）：
+ *     仅在签发 ACME 证书时加载。
+ *
+ * 主入口继续保持 CJS（`require.main === module` 语义不变、无无类型包警告），
+ * 动态 `import(...)` 在 CJS 下编译为延迟 `require("./chunks/<name>.cjs")`，未启用时
+ * V8 在启动期完全不读、不解析这些代码。
+ */
+const LAZY_OPTIONAL_CHUNKS = [
+  {
+    specifier: "@sentry/node",
+    chunk: "./chunks/sentry.cjs",
+    entry: serverRequire.resolve("@sentry/node"),
+  },
+  {
+    specifier: "nodemailer",
+    chunk: "./chunks/nodemailer.cjs",
+    entry: desktopRequire.resolve("nodemailer"),
+  },
+  {
+    specifier: "acme-client",
+    chunk: "./chunks/acme-client.cjs",
+    entry: desktopRequire.resolve("acme-client"),
+  },
+];
+
+const lazyOptionalDeps = {
+  name: "lazy-optional-deps",
+  setup(context) {
+    for (const item of LAZY_OPTIONAL_CHUNKS) {
+      const escaped = item.specifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      context.onResolve({ filter: new RegExp(`^${escaped}$`) }, () => ({
+        path: item.chunk,
+        external: true,
+      }));
+    }
+  },
+};
 
 /**
  * `import text from "./x.txt?raw"`：vite（桌面壳与 vitest）原生支持的写法，这里
@@ -45,28 +91,50 @@ const rawText = {
   },
 };
 
-await build({
-  entryPoints: [resolve(root, "src/main.ts")],
-  outfile: resolve(root, "out/main.js"),
-  bundle: true,
-  platform: "node",
-  format: "cjs",
-  target: "node22",
-  sourcemap: true,
-  external: ["node-pty", "bufferutil", "utf-8-validate", "electron"],
-  plugins: [rawText],
-  /**
-   * 这个进程的入口是服务器壳，不是 core。
-   *
-   * core 与壳各有一个 `require.main === module` 的入口判断，而 esbuild 把两
-   * 个模块**内联进同一个 CommonJS 文件**：`module` 是同一个对象，于是两个判
-   * 断同时成立。core 会去解析壳的命令行，在 `serve` 上失败并
-   * `process.exit(1)`，壳一个请求都还没服务过。banner 在 bundle 正文之前执
-   * 行，所以 core 的判断读到它时已经写好了。
-   */
-  banner: { js: 'globalThis.__armadraShellEntry = "server";' },
-  logLevel: "info",
-});
+const chunksOut = resolve(root, "out/chunks");
+rmSync(chunksOut, { recursive: true, force: true });
+mkdirSync(chunksOut, { recursive: true });
+
+await Promise.all([
+  build({
+    entryPoints: [resolve(root, "src/main.ts")],
+    outfile: resolve(root, "out/main.js"),
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node22",
+    minify: true,
+    keepNames: true,
+    sourcemap: true,
+    external: ["node-pty", "bufferutil", "utf-8-validate", "electron"],
+    plugins: [rawText, lazyOptionalDeps],
+    /**
+     * 这个进程的入口是服务器壳，不是 core。
+     *
+     * core 与壳各有一个 `require.main === module` 的入口判断，而 esbuild 把两
+     * 个模块**内联进同一个 CommonJS 文件**：`module` 是同一个对象，于是两个判
+     * 断同时成立。core 会去解析壳的命令行，在 `serve` 上失败并
+     * `process.exit(1)`，壳一个请求都还没服务过。banner 在 bundle 正文之前执
+     * 行，所以 core 的判断读到它时已经写好了。
+     */
+    banner: { js: 'globalThis.__armadraShellEntry = "server";' },
+    logLevel: "info",
+  }),
+  ...LAZY_OPTIONAL_CHUNKS.map((item) =>
+    build({
+      entryPoints: [item.entry],
+      outfile: resolve(root, "out", item.chunk),
+      bundle: true,
+      platform: "node",
+      format: "cjs",
+      target: "node22",
+      minify: true,
+      keepNames: true,
+      external: ["electron"],
+      logLevel: "info",
+    }),
+  ),
+]);
 
 /**
  * 随包的 `ama` 与它的宿主适配器（docs/design/coordinator-agent.md §2.5）：与桌面
@@ -75,10 +143,7 @@ await build({
  * `out/main.js` 旁边找它们（`hook/install/shared.ts::agentBundle`），
  * `<数据目录>/bin/ama` 启动器的运行器是本进程的 `node`。
  */
-const desktop = resolve(root, "../desktop");
-const agentDir = dirname(
-  createRequire(join(desktop, "package.json")).resolve("@armadra/agent/bundle"),
-);
+const agentDir = dirname(desktopRequire.resolve("@armadra/agent/bundle"));
 const agentOut = resolve(root, "out/agent");
 rmSync(agentOut, { recursive: true, force: true });
 mkdirSync(agentOut, { recursive: true });
@@ -95,6 +160,8 @@ await build({
   platform: "node",
   format: "cjs",
   target: "node22",
+  minify: true,
+  keepNames: true,
   external: ["electron"],
   logLevel: "info",
 });

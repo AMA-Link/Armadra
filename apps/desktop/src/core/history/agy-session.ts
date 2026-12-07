@@ -12,7 +12,10 @@ import {
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
 
-import { type ProcessTable, psProcessTable } from "../hook/sources/grok-events";
+import {
+  type ProcessTable,
+  psProcessTableAsync,
+} from "../hook/sources/grok-events";
 import { classifyConversations, roots } from "./agy";
 
 /**
@@ -51,7 +54,9 @@ import { classifyConversations, roots } from "./agy";
 export interface AgySessionDeps {
   platform(): NodeJS.Platform;
   /** `rootPid` 自己和它所有后代里的 agy 进程号；进程表读不到答 `undefined`。 */
-  agyPids(rootPid: number): number[] | undefined;
+  agyPids(
+    rootPid: number,
+  ): number[] | undefined | Promise<number[] | undefined>;
   /** 这个进程打开着的 `cli-*.log`；读不了答 `undefined`。 */
   heldLogs(pid: number): Promise<string[] | undefined>;
   /** 日志现在的大小；读不了答 `undefined`。 */
@@ -144,7 +149,7 @@ export class AgySessionResolver {
     if (rootPid === undefined || deps.platform() === "win32") return undefined;
     const stateDir = deps.stateDir();
     if (stateDir === undefined) return undefined;
-    const pids = deps.agyPids(rootPid);
+    const pids = await deps.agyPids(rootPid);
     // 没有、或不止一个 agy 进程：不猜。
     if (pids === undefined || pids.length !== 1) {
       this.states.delete(rootPid);
@@ -354,8 +359,8 @@ export function lsofArguments(pid: number): string[] {
 
 export const realAgySessionDeps: AgySessionDeps = {
   platform: () => process.platform,
-  agyPids: (rootPid) => {
-    const table = psProcessTable();
+  agyPids: async (rootPid) => {
+    const table = await psProcessTableAsync();
     return table === undefined ? undefined : agyPidsUnder(table, rootPid);
   },
   heldLogs: heldLogsOf,

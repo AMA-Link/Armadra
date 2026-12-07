@@ -168,6 +168,7 @@ export class TimelineStore {
     ops: readonly TimelineOp[],
     headSeq: number,
     nowMs: number,
+    resolvedItems?: Readonly<Record<string, TimelineItem>>,
   ): void {
     if (ops.length === 0) return;
     const database = this.database;
@@ -189,6 +190,10 @@ export class TimelineStore {
     );
     const patchItem = database.prepare(
       "UPDATE timeline_items SET rev = ?, data_json = ? WHERE timeline_id = ? AND item_id = ?",
+    );
+    const patchAuthoritative = database.prepare(
+      "UPDATE timeline_items SET rev = ?, data_json = ? " +
+        "WHERE timeline_id = ? AND item_id = ? AND deleted = 0 AND rev < ?",
     );
     database.exec("BEGIN IMMEDIATE");
     try {
@@ -219,6 +224,17 @@ export class TimelineStore {
             break;
           }
           case "append": {
+            const authoritative = resolvedItems?.[op.itemId];
+            if (authoritative !== undefined && authoritative.rev === op.seq) {
+              patchAuthoritative.run(
+                op.seq,
+                JSON.stringify(authoritative),
+                id,
+                op.itemId,
+                op.seq,
+              );
+              break;
+            }
             const row = select.get(id, op.itemId) as
               | { rev: number; deleted: number; data_json: string | null }
               | undefined;

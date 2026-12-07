@@ -84,6 +84,7 @@ export class DependencyService {
   >();
   private timer: NodeJS.Timeout | undefined;
   private unsubscribe: (() => void) | undefined;
+  private started = false;
   private stopped = false;
 
   constructor(private readonly options: DependencyServiceOptions) {
@@ -96,22 +97,14 @@ export class DependencyService {
     this.log = options.log ?? (() => {});
   }
 
-  /** 订阅事件、武装扫描，并立刻扫一遍——那一遍就是重启之后的恢复。 */
+  /** 订阅事件并立刻扫一遍（重启后的恢复）；仅在仍有未结依赖或待启动节点时按需武装周期扫描。 */
   start(): void {
+    this.started = true;
     const bus = this.options.bus;
     if (bus !== undefined) {
       this.unsubscribe = bus.on("workspace.event", ({ event }) => {
         this.handleEvent(event);
       });
-    }
-    const every = this.options.sweepEveryMs ?? DEPENDENCY_SWEEP_MS;
-    if (every !== false) {
-      this.timer = setInterval(() => {
-        void this.sweep().catch((error: unknown) => {
-          this.log("依赖扫描失败", { error: describe(error) });
-        });
-      }, every);
-      this.timer.unref?.();
     }
     void this.sweep().catch((error: unknown) => {
       this.log("依赖恢复失败", { error: describe(error) });
@@ -120,9 +113,30 @@ export class DependencyService {
 
   async stop(): Promise<void> {
     this.stopped = true;
-    if (this.timer !== undefined) clearInterval(this.timer);
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = undefined;
     this.unsubscribe?.();
     await Promise.allSettled([...this.inFlight.values()]);
+  }
+
+  private armSweep(): void {
+    if (!this.started || this.stopped || this.timer !== undefined) return;
+    const every = this.options.sweepEveryMs ?? DEPENDENCY_SWEEP_MS;
+    if (every === false) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      void this.sweep().catch((error: unknown) => {
+        this.log("依赖扫描失败", { error: describe(error) });
+      });
+    }, every);
+    this.timer.unref?.();
+  }
+
+  private hasPendingWork(): boolean {
+    return (
+      allWaiting(this.database).length > 0 ||
+      pendingLaunches(this.database).length > 0
+    );
   }
 
   private nowSeconds(): number {
@@ -268,6 +282,7 @@ export class DependencyService {
         await this.maybeLaunch(launch.nodeId);
       }),
     );
+    if (!this.stopped && this.hasPendingWork()) this.armSweep();
   }
 
   /**
@@ -400,6 +415,7 @@ export class DependencyService {
 
   /** 新建了一组依赖：`current` 且上游早已完成的，现在就该启动。 */
   created(downstreamNodeId: string): Promise<LaunchOutcome | undefined> {
+    this.armSweep();
     return this.maybeLaunch(downstreamNodeId);
   }
 }

@@ -126,4 +126,21 @@ describe("没人看着时的那一轮", () => {
     release?.();
     expect(await first).toBe(0);
   });
+
+  it("阈值为 0 时直接跳过采样，不扫工作空间", async () => {
+    const { monitor } = collect();
+    let sampled = 0;
+    const watch = new ThresholdWatch({
+      monitor,
+      workspaces: () => ["w1", "w2"],
+      sample: () => {
+        sampled += 1;
+        return [session(3 * GIB)];
+      },
+      threshold: () => 0,
+      wanted: () => true,
+    });
+    expect(await watch.check()).toBe(0);
+    expect(sampled).toBe(0);
+  });
 });

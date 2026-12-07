@@ -7,8 +7,8 @@ const mocks = vi.hoisted(() => ({
   revokeSession: vi.fn(async (_sessionId: string) => undefined),
 }));
 
-vi.mock("./security", () => ({
-  revokeSession: (sessionId: string) => mocks.revokeSession(sessionId),
+vi.mock("./session-revoker", () => ({
+  revokeAbandonedSession: (sessionId: string) => mocks.revokeSession(sessionId),
 }));
 
 vi.mock("../host/native-session", async (original) => {

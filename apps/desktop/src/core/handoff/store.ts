@@ -53,7 +53,7 @@ import {
   type Captured,
   type TranscriptSource,
   type TranscriptTail,
-  capture,
+  captureAsync,
   readTranscriptTail,
 } from "./capture";
 import { BYTES_PER_TOKEN, modelCapacity } from "./capacity";
@@ -638,7 +638,7 @@ async function build(
   };
   const captured =
     space.executionHostId === ""
-      ? capture(space.rootPath, wanted)
+      ? await captureAsync(space.rootPath, wanted)
       : ((await executeOn(
           space,
           "handoff.capture",

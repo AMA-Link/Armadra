@@ -7,7 +7,7 @@ import {
   service,
   temporaryDirectory,
 } from "./fixture";
-import { gitFingerprint } from "./fingerprint";
+import { gitFingerprint, gitFingerprintAsync } from "./fingerprint";
 import {
   captureStaged,
   environmentProvider,
@@ -407,5 +407,22 @@ describe("the handoff fingerprint", () => {
     });
     expect(fingerprint.status).toBe("observed");
     expect(fingerprint.headOid).toBeNull();
+  });
+
+  it("async fingerprint matches the sync fingerprint exactly", async () => {
+    const repo = repository("fingerprint-async");
+    repo.write("code.txt", "one\n");
+    const sync = gitFingerprint({ rootPath: repo.path, execute: true });
+    const asyncResult = await gitFingerprintAsync({
+      rootPath: repo.path,
+      execute: true,
+    });
+    expect(asyncResult).toEqual(sync);
+    expect(
+      await gitFingerprintAsync({ rootPath: repo.path, execute: false }),
+    ).toEqual(gitFingerprint({ rootPath: repo.path, execute: false }));
+    expect(await gitFingerprintAsync(undefined)).toEqual(
+      gitFingerprint(undefined),
+    );
   });
 });

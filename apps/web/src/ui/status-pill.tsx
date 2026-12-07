@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { formatDuration } from "@/lib/format";
+import { useSecondClock } from "@/lib/second-clock";
 import { cn } from "@/lib/cn";
 import { Badge } from "@/ui/badge";
 import { Spinner } from "@/ui/spinner";
@@ -216,17 +217,6 @@ export interface StatusLineProps extends Omit<
   now?: number;
 }
 
-function useNow(active: boolean, fixed: number | undefined): number {
-  const [now, setNow] = React.useState(() => fixed ?? Date.now());
-  React.useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [active]);
-  return fixed ?? now;
-}
-
 /**
  * 一行状态：前导（`Spinner 12` 或 `StatusDot 6`）+ 阶段（`text-body`，换阶段用
  * `TextSwap`）+ 细节（`text-meta` 等宽）+ 计时（等宽）。计时不进读屏。
@@ -243,7 +233,7 @@ export function StatusLine({
   ...props
 }: StatusLineProps) {
   const ticking = since !== undefined && fixedNow === undefined;
-  const now = useNow(ticking, fixedNow);
+  const now = useSecondClock(ticking, fixedNow);
   const elapsed =
     since === undefined ? undefined : formatDuration(Math.max(0, now - since));
   return (

@@ -193,4 +193,24 @@ describe("event outbox", () => {
       cursor: 1,
     });
   });
+
+  it("resource.sample 只实时扇出、不进 outbox", () => {
+    const database = open();
+    const stream = new WorkspaceEventStream();
+    stream.useOutbox(database);
+    const seen: string[] = [];
+    stream.subscribe("ws", {
+      send(frame, written) {
+        seen.push(frame);
+        written();
+      },
+    });
+    stream.publish("ws", {
+      type: "resource.sample",
+      snapshot: { workspaceId: "ws" },
+    } as WorkspaceEvent);
+    expect(seen).toHaveLength(1);
+    expect(watermark(database).watermark).toBe(0);
+    expect(catchUp(database, "ws", 0).records).toEqual([]);
+  });
 });

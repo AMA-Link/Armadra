@@ -6,7 +6,7 @@ import {
 } from "../history/registry";
 import { isAcpMirror } from "../history/acp-mirror";
 import type { TranscriptEntry } from "../history/types";
-import { gitFingerprint } from "../git/fingerprint";
+import { gitFingerprint, gitFingerprintAsync } from "../git/fingerprint";
 import {
   type FrozenCursor,
   type RangeAnswer,
@@ -154,6 +154,30 @@ export function capture(root: string, request: CaptureRequest): Captured {
     executionHost: request.executionHost,
   }));
   const git = gitFingerprint({ rootPath: root, execute: request.execute });
+  return {
+    files,
+    git,
+    ...(request.transcript === undefined
+      ? {}
+      : {
+          transcript: readTranscriptTail(request.transcript),
+        }),
+  };
+}
+
+/** Non-blocking variant of {@link capture}: computes the Git fingerprint via async `execFile`. */
+export async function captureAsync(
+  root: string,
+  request: CaptureRequest,
+): Promise<Captured> {
+  const files = fingerprintFiles(root, request.paths).map((file) => ({
+    ...file,
+    executionHost: request.executionHost,
+  }));
+  const git = await gitFingerprintAsync({
+    rootPath: root,
+    execute: request.execute,
+  });
   return {
     files,
     git,

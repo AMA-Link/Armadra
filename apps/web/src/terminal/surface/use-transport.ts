@@ -6,6 +6,7 @@ import { bufferOffscreenChunk, drainOffscreenBuffer } from "../render-state";
 import { createTerminalTransport } from "../transport";
 import { takeWakeWithoutReset } from "./use-hibernation";
 import { flushPendingInput } from "./use-handle";
+import { TERMINAL_SCROLLBACK, TMUX_TERMINAL_SCROLLBACK } from "./constants";
 import type { SurfaceRefs } from "./refs";
 import type { ConnectionStatus } from "./types";
 
@@ -134,6 +135,13 @@ export function useTerminalTransport(
             return;
           }
           refs.backendRef.current = hello.backend;
+          const scrollback =
+            hello.backend === "tmux"
+              ? TMUX_TERMINAL_SCROLLBACK
+              : TERMINAL_SCROLLBACK;
+          if (terminal.options && terminal.options.scrollback !== scrollback) {
+            terminal.options.scrollback = scrollback;
+          }
           refs.sessionIdRef.current = hello.sessionId;
           refs.reconnectBackoffRef.current.reset();
           patch({

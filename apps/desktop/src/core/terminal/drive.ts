@@ -83,11 +83,47 @@ export class TerminalDriveBook {
   private readonly database: DatabaseSync;
   private readonly now: () => Date;
   private readonly onChange: TerminalDriveOptions["onChange"];
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private sweepMs: number | undefined;
 
   constructor(options: TerminalDriveOptions) {
     this.database = options.database;
     this.now = options.now ?? (() => new Date());
     this.onChange = options.onChange;
+  }
+
+  /** 按需武装过期扫描：只有存在可自然过期的租约时才起定时器，空闲零唤醒。 */
+  start(everyMs = DRIVE_SWEEP_INTERVAL_MS): void {
+    this.sweepMs = everyMs;
+    this.syncTimer();
+  }
+
+  stop(): void {
+    this.sweepMs = undefined;
+    if (this.timer !== undefined) clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  /** 是否存在需要定时扫描过期的租约（`human` / `agent` 软租约）。 */
+  private hasExpiringLease(): boolean {
+    for (const machine of this.leases.values()) {
+      const state = machine.currentState();
+      if (state === "human" || state === "agent") return true;
+    }
+    return false;
+  }
+
+  private syncTimer(): void {
+    if (this.sweepMs !== undefined && this.hasExpiringLease()) {
+      if (this.timer !== undefined) return;
+      this.timer = setInterval(() => {
+        this.expire();
+      }, this.sweepMs);
+      this.timer.unref?.();
+    } else if (this.timer !== undefined) {
+      clearInterval(this.timer);
+      this.timer = undefined;
+    }
   }
 
   /** 记下一个会话；代次从它那一行记得的数继续。 */
@@ -110,6 +146,7 @@ export class TerminalDriveBook {
   forget(sessionId: string): void {
     this.leases.delete(sessionId);
     this.sessions.delete(sessionId);
+    this.syncTimer();
   }
 
   /** 当前快照；没记过的会话答一个空闲的。 */
@@ -208,6 +245,7 @@ export class TerminalDriveBook {
       released += 1;
       this.announce(sessionId, before, machine.snapshot());
     }
+    this.syncTimer();
     return released;
   }
 
@@ -235,6 +273,7 @@ export class TerminalDriveBook {
     const before = machine.snapshot();
     const answer = operation();
     this.announce(sessionId, before, machine.snapshot());
+    this.syncTimer();
     return answer;
   }
 

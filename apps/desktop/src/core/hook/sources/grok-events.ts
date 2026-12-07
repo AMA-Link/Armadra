@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import {
   closeSync,
   existsSync,
@@ -7,8 +7,8 @@ import {
   readFileSync,
   readSync,
   readdirSync,
-  readlinkSync,
 } from "node:fs";
+import { readFile, readlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -145,6 +145,8 @@ export interface GrokDeps {
   readActive(home: string): ActiveRead;
   /** The process table; `undefined` when it cannot be read. */
   processTable(): ProcessTable | undefined;
+  /** Optional async refresher for the process table so polling never stalls the event loop. */
+  refreshProcessTable?(): Promise<ProcessTable | undefined>;
   /** Where this runs: the gate and the slot both read it from here, never from `process`. */
   platform(): NodeJS.Platform;
   /** Where `events.jsonl` of this row is, or `undefined`. */
@@ -155,7 +157,9 @@ export interface GrokDeps {
    * be read. The approval gate reads grok's own launch arguments, not what the
    * node says it was launched with (contract §127).
    */
-  processInfo?(pid: number): GrokProcessInfo | undefined;
+  processInfo?(
+    pid: number,
+  ): GrokProcessInfo | undefined | Promise<GrokProcessInfo | undefined>;
 }
 
 /* ------------------------------ real readers ------------------------------ */
@@ -225,7 +229,66 @@ export function readActiveSessions(home: string): ActiveRead {
 /** One `ps -A` serves every slot for this long (many nodes poll once a second). */
 const PROCESS_TABLE_TTL_MS = 1_000;
 let cachedTable: { at: number; table: ProcessTable | undefined } | undefined;
+let inFlightTable: Promise<ProcessTable | undefined> | undefined;
 
+export function parsePsProcessTable(stdout: string, at: number): ProcessTable {
+  const parents = new Map<number, number>();
+  const names = new Map<number, string>();
+  const startedMs = new Map<number, number>();
+  for (const line of stdout.split("\n")) {
+    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*?)\s*$/.exec(line);
+    if (match === null) continue;
+    const pid = Number(match[1]);
+    parents.set(pid, Number(match[2]));
+    names.set(pid, basename(match[4] ?? ""));
+    const elapsed = parseEtime(match[3] ?? "");
+    if (elapsed !== undefined) startedMs.set(pid, at - elapsed * 1000);
+  }
+  return { parents, names, startedMs };
+}
+
+/**
+ * Async `ps -A` snapshot with 1s TTL cache and in-flight deduplication so many
+ * slots/pollers share one non-blocking child process.
+ */
+export function psProcessTableAsync(
+  now: () => number = Date.now,
+): Promise<ProcessTable | undefined> {
+  if (process.platform === "win32") return Promise.resolve(undefined);
+  const at = now();
+  if (cachedTable !== undefined && at - cachedTable.at < PROCESS_TABLE_TTL_MS) {
+    return Promise.resolve(cachedTable.table);
+  }
+  if (inFlightTable !== undefined) return inFlightTable;
+  inFlightTable = new Promise<ProcessTable | undefined>((resolve) => {
+    execFile(
+      "ps",
+      ["-A", "-o", "pid=,ppid=,etime=,comm="],
+      {
+        encoding: "utf8",
+        timeout: 3_000,
+        maxBuffer: 16 * 1024 * 1024,
+      },
+      (error, stdout) => {
+        const finishedAt = now();
+        const table =
+          error === null && typeof stdout === "string"
+            ? parsePsProcessTable(stdout, finishedAt)
+            : undefined;
+        cachedTable = { at: finishedAt, table };
+        inFlightTable = undefined;
+        resolve(table);
+      },
+    );
+  });
+  return inFlightTable;
+}
+
+/**
+ * Non-blocking read of the cached process table. When the cache is missing or
+ * expired, triggers an async background refresh (deduplicated) and returns the
+ * latest cached snapshot without stalling the event loop.
+ */
 export function psProcessTable(
   now: () => number = Date.now,
 ): ProcessTable | undefined {
@@ -234,29 +297,14 @@ export function psProcessTable(
   if (cachedTable !== undefined && at - cachedTable.at < PROCESS_TABLE_TTL_MS) {
     return cachedTable.table;
   }
-  const result = spawnSync("ps", ["-A", "-o", "pid=,ppid=,etime=,comm="], {
-    encoding: "utf8",
-    timeout: 3_000,
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  let table: ProcessTable | undefined;
-  if (result.status === 0 && typeof result.stdout === "string") {
-    const parents = new Map<number, number>();
-    const names = new Map<number, string>();
-    const startedMs = new Map<number, number>();
-    for (const line of result.stdout.split("\n")) {
-      const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*?)\s*$/.exec(line);
-      if (match === null) continue;
-      const pid = Number(match[1]);
-      parents.set(pid, Number(match[2]));
-      names.set(pid, basename(match[4] ?? ""));
-      const elapsed = parseEtime(match[3] ?? "");
-      if (elapsed !== undefined) startedMs.set(pid, at - elapsed * 1000);
-    }
-    table = { parents, names, startedMs };
-  }
-  cachedTable = { at, table };
-  return table;
+  void psProcessTableAsync(now);
+  return cachedTable?.table;
+}
+
+/** Clears the cached process table (tests). */
+export function resetProcessTableCache(): void {
+  cachedTable = undefined;
+  inFlightTable = undefined;
 }
 
 /** `/` → `%2F` and the rest of `encodeURIComponent`'s alphabet, as grok names the group. */
@@ -287,21 +335,40 @@ export function locateEvents(home: string, row: ActiveRow): string | undefined {
   return undefined;
 }
 
+function psField(pid: number, field: string): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    execFile(
+      "ps",
+      ["-p", String(pid), "-o", `${field}=`],
+      { encoding: "utf8", timeout: 3_000 },
+      (error, stdout) => {
+        if (error !== null || typeof stdout !== "string") {
+          resolve(undefined);
+          return;
+        }
+        resolve(stdout.trim());
+      },
+    );
+  });
+}
+
 /**
  * The executable path and argv of a live process. Linux reads `/proc` (exact
  * argv); elsewhere `ps` (argv comes back as one line, split on spaces, which is
  * enough to find the flag). `undefined` when neither works.
  */
-export function readProcessInfo(pid: number): GrokProcessInfo | undefined {
+export async function readProcessInfo(
+  pid: number,
+): Promise<GrokProcessInfo | undefined> {
   if (process.platform === "win32" || !Number.isInteger(pid) || pid <= 0) {
     return undefined;
   }
   try {
-    const raw = readFileSync(`/proc/${pid}/cmdline`);
+    const raw = await readFile(`/proc/${pid}/cmdline`);
     if (raw.length > 0) {
       let exe: string | undefined;
       try {
-        exe = readlinkSync(`/proc/${pid}/exe`);
+        exe = await readlink(`/proc/${pid}/exe`);
       } catch {
         exe = undefined;
       }
@@ -317,22 +384,13 @@ export function readProcessInfo(pid: number): GrokProcessInfo | undefined {
   } catch {
     // not Linux, or the process is gone: fall through to ps
   }
-  const run = (field: string) =>
-    spawnSync("ps", ["-p", String(pid), "-o", `${field}=`], {
-      encoding: "utf8",
-      timeout: 3_000,
-    });
-  const args = run("args");
-  if (args.status !== 0 || typeof args.stdout !== "string") return undefined;
-  const line = args.stdout.trim();
-  if (line === "") return undefined;
-  const comm = run("comm");
-  const exe =
-    comm.status === 0 && typeof comm.stdout === "string"
-      ? comm.stdout.trim()
-      : "";
+  const [line, exe] = await Promise.all([
+    psField(pid, "args"),
+    psField(pid, "comm"),
+  ]);
+  if (line === undefined || line === "") return undefined;
   return {
-    ...(exe === "" ? {} : { exe }),
+    ...(exe === undefined || exe === "" ? {} : { exe }),
     args: line.split(/\s+/),
   };
 }
@@ -341,6 +399,7 @@ export const realGrokDeps: GrokDeps = {
   home: (sessionHome) => grokHome(process.env, sessionHome),
   readActive: readActiveSessions,
   processTable: () => psProcessTable(),
+  refreshProcessTable: () => psProcessTableAsync(),
   platform: () => process.platform,
   locate: locateEvents,
   now: () => Date.now(),
@@ -677,15 +736,29 @@ class GrokSlot implements StateSlot {
       answer: "cancelled",
     });
     this.readNow();
+    if (this.deps.refreshProcessTable !== undefined) {
+      void this.deps.refreshProcessTable().then(
+        () => {
+          if (!this.stopped) this.readNow();
+        },
+        () => undefined,
+      );
+    }
     this.arm();
   }
 
   /** 这个会话的 grok 进程实际的启动方式：现读它的 argv 与可执行文件。 */
-  private launchOf(sessionId: string): CardLaunch {
+  private launchOf(sessionId: string): CardLaunch | Promise<CardLaunch> {
     const pid = this.followed.get(sessionId)?.row.pid;
-    return launchOfProcess(
-      pid === undefined ? undefined : this.deps.processInfo?.(pid),
-    );
+    if (pid === undefined) return launchOfProcess(undefined);
+    const info = this.deps.processInfo?.(pid);
+    if (
+      info !== undefined &&
+      typeof (info as PromiseLike<unknown>).then === "function"
+    ) {
+      return Promise.resolve(info).then(launchOfProcess);
+    }
+    return launchOfProcess(info as GrokProcessInfo | undefined);
   }
 
   /** 所有会话里没答的权限请求（偏移是请求的身份）。 */
@@ -832,14 +905,22 @@ class GrokSlot implements StateSlot {
     if (this.stopped) return;
     this.timer = this.context.timers.setTimeout(() => {
       this.timer = undefined;
-      try {
-        this.readNow();
-      } catch (error) {
-        this.context.log.warn("reading grok's session record failed", {
-          error: error instanceof Error ? error.message : String(error),
-        });
+      const run = (): void => {
+        if (this.stopped) return;
+        try {
+          this.readNow();
+        } catch (error) {
+          this.context.log.warn("reading grok's session record failed", {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+        this.arm();
+      };
+      if (this.deps.refreshProcessTable !== undefined) {
+        void this.deps.refreshProcessTable().then(run, run);
+      } else {
+        run();
       }
-      this.arm();
     }, POLL_MS);
   }
 
@@ -943,7 +1024,7 @@ class GrokSlot implements StateSlot {
         if (line === "") return;
         try {
           followed.tail.apply(
-            JSON.parse(line.replace(/^\u0000skip/, "")),
+            JSON.parse(line.startsWith("\u0000skip") ? line.slice(5) : line),
             start,
           );
         } catch {

@@ -242,6 +242,7 @@ export function install(
     },
     onStart: (event) => sessionStarted(context, event.nodeId, event.sessionId),
     onExit: (event) => {
+      timelineDomainOf(context.server)?.writer.evict(event.sessionId);
       context.bus.emit("workspace.event", {
         workspaceId: event.workspaceId,
         event: {

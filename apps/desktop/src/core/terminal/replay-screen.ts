@@ -83,8 +83,7 @@ class Screen {
 
   /* -------------------------------- 写字 -------------------------------- */
 
-  put(character: string): void {
-    const code = character.codePointAt(0) ?? 0;
+  put(character: string, code: number = character.codePointAt(0) ?? 0): void {
     if (isZeroWidth(code)) return;
     const width = isWide(code) ? 2 : 1;
     if (this.wrapPending || this.x + width > this.cols) {
@@ -443,39 +442,42 @@ export class ReplayScreen {
   write(chunk: string): void {
     const text = this.carry + chunk;
     this.carry = "";
-    const characters = [...text];
     const screen = this.screen;
-    let index = 0;
-    while (index < characters.length) {
+    for (let index = 0; index < text.length;) {
       const start = index;
-      const character = characters[index] as string;
-      index += 1;
-      switch (character) {
-        case "\r":
+      const code = text.codePointAt(index) as number;
+      const step = code > 0xffff ? 2 : 1;
+      index += step;
+      switch (code) {
+        case 0x0d /* \r */:
           screen.carriageReturn();
           continue;
-        case "\n":
-        case "\u000b":
-        case "\u000c":
+        case 0x0a /* \n */:
+        case 0x0b /* \v */:
+        case 0x0c /* \f */:
           screen.lineFeed();
           continue;
-        case "\b":
+        case 0x08 /* \b */:
           screen.backspace();
           continue;
-        case "\t":
+        case 0x09 /* \t */:
           screen.tab();
           continue;
-        case "\u001b":
+        case 0x1b /* ESC */:
           break;
         default:
-          if ((character.codePointAt(0) ?? 0) >= 0x20 && character !== "\u007f")
-            screen.put(character);
+          if (code >= 0x20 && code !== 0x7f) {
+            screen.put(
+              step === 1 ? (text[start] as string) : text.slice(start, index),
+              code,
+            );
+          }
           continue;
       }
-      const consumed = this.escape(characters, index);
+      const consumed = this.escape(text, index);
       if (consumed === undefined) {
         // 序列断在这一块的末尾：留到下一块接着读。
-        const rest = characters.slice(start).join("");
+        const rest = text.slice(start);
         this.carry = rest.length <= MAX_CARRY ? rest : "";
         return;
       }
@@ -484,66 +486,69 @@ export class ReplayScreen {
   }
 
   /** 读 `ESC` 之后的一条序列，答读完之后的位置；没收完答 `undefined`。 */
-  private escape(characters: string[], from: number): number | undefined {
+  private escape(text: string, from: number): number | undefined {
     const screen = this.screen;
     let index = from;
-    const next = characters[index];
-    if (next === undefined) return undefined;
+    if (index >= text.length) return undefined;
+    const next = text.charCodeAt(index);
     index += 1;
-    if (next === "[") {
-      let parameters = "";
-      while (index < characters.length) {
-        const current = characters[index] as string;
-        index += 1;
-        const code = current.codePointAt(0) ?? 0;
+    if (next === 0x5b /* [ */) {
+      const paramStart = index;
+      while (index < text.length) {
+        const code = text.charCodeAt(index);
         if (code >= 0x40 && code <= 0x7e) {
-          csi(screen, parameters, current);
-          return index;
+          csi(screen, text.slice(paramStart, index), text[index] as string);
+          return index + 1;
         }
-        parameters += current;
+        index += 1;
       }
       return undefined;
     }
-    if (next === "]" || next === "P" || next === "_" || next === "^") {
+    if (
+      next === 0x5d /* ] */ ||
+      next === 0x50 /* P */ ||
+      next === 0x5f /* _ */ ||
+      next === 0x5e /* ^ */
+    ) {
       // OSC / DCS / APC / PM：一直到 BEL 或 ST。
-      while (index < characters.length) {
-        const current = characters[index] as string;
+      while (index < text.length) {
+        const current = text.charCodeAt(index);
         index += 1;
-        if (current === "\u0007") return index;
-        if (current === "\u001b") {
-          if (index >= characters.length) return undefined;
-          if (characters[index] === "\\") return index + 1;
+        if (current === 0x07) return index;
+        if (current === 0x1b) {
+          if (index >= text.length) return undefined;
+          if (text.charCodeAt(index) === 0x5c /* \\ */) return index + 1;
         }
       }
       return undefined;
     }
     switch (next) {
-      case "7":
+      case 0x37 /* 7 */:
         screen.save();
         break;
-      case "8":
+      case 0x38 /* 8 */:
         screen.restore();
         break;
-      case "M":
+      case 0x4d /* M */:
         screen.reverseIndex();
         break;
-      case "D":
+      case 0x44 /* D */:
         screen.lineFeed();
         break;
-      case "E":
+      case 0x45 /* E */:
         screen.carriageReturn();
         screen.lineFeed();
         break;
-      case "c":
+      case 0x63 /* c */:
         screen.reset();
         break;
-      case "(":
-      case ")":
-      case "*":
-      case "+":
-      case "#":
+      case 0x28 /* ( */:
+      case 0x29 /* ) */:
+      case 0x2a /* * */:
+      case 0x2b /* + */:
+      case 0x23 /* # */:
         // 字符集与行属性：再吃一个字节。
-        return index < characters.length ? index + 1 : undefined;
+        return index < text.length ? index + 1 : undefined;
       default:
         break;
     }

@@ -1,9 +1,66 @@
-import {
-  type PushPayload,
-  pushConfigSchema,
-  pushDeviceResponseSchema,
-  pushPayloadSchema,
-} from "@armadra/shared";
+import type { PushKind, PushPayload } from "@armadra/shared";
+
+/**
+ * 与 `@armadra/shared` 的 `PUSH_KINDS` 保持一致（`satisfies` 由类型检查守住）。
+ * Service worker 打包成独立的 `/sw.js` IIFE，不从 `@armadra/shared` 引入值，
+ * 避免把整套 Zod schema 打进 worker 产物。
+ */
+const PUSH_KIND_LIST = [
+  "approval",
+  "agentDone",
+  "agentError",
+  "agentWaiting",
+  "stalled",
+  "deliveryFailed",
+  "schedule",
+  "resources",
+  "comment",
+  "workflowGate",
+  "result",
+  "attention",
+  "deviceEndorsed",
+  "test",
+] as const satisfies readonly PushKind[];
+const PUSH_KIND_SET: ReadonlySet<string> = new Set(PUSH_KIND_LIST);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isPushPayload(value: unknown): value is PushPayload {
+  if (!isRecord(value)) return false;
+  if (Object.keys(value).length !== 6) return false;
+  return (
+    value.v === 1 &&
+    typeof value.kind === "string" &&
+    PUSH_KIND_SET.has(value.kind) &&
+    typeof value.title === "string" &&
+    value.title.length <= 64 &&
+    typeof value.body === "string" &&
+    value.body.length <= 120 &&
+    typeof value.url === "string" &&
+    value.url.startsWith("armadra://") &&
+    typeof value.tag === "string" &&
+    value.tag.length <= 128
+  );
+}
+
+function parsePushConfig(
+  value: unknown,
+): { webpush: { enabled: boolean; publicKey: string | null } } | null {
+  if (!isRecord(value) || !isRecord(value.webpush)) return null;
+  const { enabled, publicKey } = value.webpush;
+  if (typeof enabled !== "boolean") return null;
+  if (publicKey !== null && typeof publicKey !== "string") return null;
+  return { webpush: { enabled, publicKey } };
+}
+
+function parseDeviceId(value: unknown): string | null {
+  if (!isRecord(value) || !isRecord(value.device)) return null;
+  return typeof value.device.deviceId === "string"
+    ? value.device.deviceId
+    : null;
+}
 
 /**
  * Web Push（契约 §19、外部服务 §5.2 第 1 期）。两半在一个文件里：
@@ -76,8 +133,8 @@ export function parsePushData(
 ): PushPayload | undefined {
   if (data === null) return undefined;
   try {
-    const parsed = pushPayloadSchema.safeParse(data.json());
-    return parsed.success ? parsed.data : undefined;
+    const raw = data.json();
+    return isPushPayload(raw) ? raw : undefined;
   } catch {
     return undefined;
   }
@@ -201,10 +258,15 @@ export async function subscribeToPush(
   if (environment.serviceWorker === undefined) {
     return { ok: false, reason: "unsupported" };
   }
-  let config;
+  let config: {
+    webpush: { enabled: boolean; publicKey: string | null };
+  } | null;
   try {
-    config = pushConfigSchema.parse(await environment.api.config());
+    config = parsePushConfig(await environment.api.config());
   } catch {
+    return { ok: false, reason: "failed" };
+  }
+  if (config === null) {
     return { ok: false, reason: "failed" };
   }
   const publicKey = config.webpush.publicKey;
@@ -226,7 +288,7 @@ export async function subscribeToPush(
       endpoint: string;
       keys: { p256dh: string; auth: string };
     };
-    const answer = pushDeviceResponseSchema.parse(
+    const deviceId = parseDeviceId(
       await environment.api.register({
         platform: "web",
         transport: "webpush",
@@ -234,7 +296,10 @@ export async function subscribeToPush(
         locale,
       }),
     );
-    return { ok: true, deviceId: answer.device.deviceId };
+    if (deviceId === null) {
+      return { ok: false, reason: "failed" };
+    }
+    return { ok: true, deviceId };
   } catch {
     return { ok: false, reason: "failed" };
   }

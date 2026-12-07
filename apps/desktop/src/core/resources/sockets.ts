@@ -16,8 +16,8 @@
  * 读取优先用 `lsof`（macOS 与多数 Linux 都有），没有时在 Linux 上读 `/proc`。
  */
 
-import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, readlinkSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { readFile, readdir, readlink } from "node:fs/promises";
 
 export interface TcpConnection {
   readonly pid: number;
@@ -47,28 +47,31 @@ export function parseLsof(output: string): TcpConnection[] {
   return connections;
 }
 
-function lsof(args: readonly string[]): TcpConnection[] | undefined {
-  try {
-    const output = execFileSync(
+function lsof(args: readonly string[]): Promise<TcpConnection[] | undefined> {
+  return new Promise((resolve) => {
+    execFile(
       "lsof",
       ["-nP", "-a", ...args, "-iTCP", "-sTCP:ESTABLISHED", "-Fpn"],
       {
         encoding: "utf8",
         maxBuffer: 8 * 1024 * 1024,
-        stdio: ["ignore", "pipe", "ignore"],
         timeout: 5_000,
       },
+      (error, stdout) => {
+        if (error === null) {
+          resolve(parseLsof(stdout));
+          return;
+        }
+        // 没有匹配时 lsof 以 1 退出、输出为空；那是「没有连接」，不是读不了。
+        const code = (error as { code?: unknown }).code;
+        if (code === 1) {
+          resolve(parseLsof(typeof stdout === "string" ? stdout : ""));
+          return;
+        }
+        resolve(undefined);
+      },
     );
-    return parseLsof(output);
-  } catch (failure) {
-    // 没有匹配时 lsof 以 1 退出、输出为空；那是「没有连接」，不是读不了。
-    const status = (failure as { status?: unknown }).status;
-    const stdout = (failure as { stdout?: unknown }).stdout;
-    if (status === 1) {
-      return parseLsof(typeof stdout === "string" ? stdout : "");
-    }
-    return undefined;
-  }
+  });
 }
 
 /** `/proc/net/tcp{,6}` 的一行：`sl local rem st … inode`。只要已建立的。 */
@@ -88,16 +91,16 @@ export function parseProcNet(text: string): Map<string, TcpConnection> {
   return byInode;
 }
 
-function procConnections(
+async function procConnections(
   pids: readonly number[] | undefined,
-): TcpConnection[] | undefined {
+): Promise<TcpConnection[] | undefined> {
   if (process.platform !== "linux") return undefined;
   let byInode: Map<string, TcpConnection>;
   try {
-    byInode = parseProcNet(readFileSync("/proc/net/tcp", "utf8"));
+    byInode = parseProcNet(await readFile("/proc/net/tcp", "utf8"));
     try {
       for (const [inode, connection] of parseProcNet(
-        readFileSync("/proc/net/tcp6", "utf8"),
+        await readFile("/proc/net/tcp6", "utf8"),
       )) {
         byInode.set(inode, connection);
       }
@@ -109,14 +112,14 @@ function procConnections(
   }
   const candidates =
     pids ??
-    readdirSync("/proc")
+    (await readdir("/proc"))
       .map((name) => Number.parseInt(name, 10))
       .filter((pid) => Number.isInteger(pid) && pid > 0);
   const connections: TcpConnection[] = [];
   for (const pid of candidates) {
     let descriptors: string[];
     try {
-      descriptors = readdirSync(`/proc/${pid}/fd`);
+      descriptors = await readdir(`/proc/${pid}/fd`);
     } catch {
       // 别的用户的进程读不了 fd 目录，这正是我们要的边界。
       continue;
@@ -124,7 +127,7 @@ function procConnections(
     for (const descriptor of descriptors) {
       let target: string;
       try {
-        target = readlinkSync(`/proc/${pid}/fd/${descriptor}`);
+        target = await readlink(`/proc/${pid}/fd/${descriptor}`);
       } catch {
         continue;
       }
@@ -137,18 +140,20 @@ function procConnections(
 }
 
 /** 这几个进程握着的已建立 TCP 连接；读不了是 `undefined`。 */
-export function connectionsOf(
+export async function connectionsOf(
   pids: readonly number[],
-): TcpConnection[] | undefined {
+): Promise<TcpConnection[] | undefined> {
   if (pids.length === 0) return [];
   if (process.platform === "win32") return undefined;
-  return lsof(["-p", pids.join(",")]) ?? procConnections(pids);
+  return (await lsof(["-p", pids.join(",")])) ?? (await procConnections(pids));
 }
 
 /** 当前用户的全部进程握着的已建立 TCP 连接；读不了是 `undefined`。 */
-export function ownConnections(): TcpConnection[] | undefined {
+export async function ownConnections(): Promise<TcpConnection[] | undefined> {
   if (process.platform === "win32") return undefined;
   const uid = process.getuid?.();
   if (uid === undefined) return undefined;
-  return lsof(["-u", String(uid)]) ?? procConnections(undefined);
+  return (
+    (await lsof(["-u", String(uid)])) ?? (await procConnections(undefined))
+  );
 }

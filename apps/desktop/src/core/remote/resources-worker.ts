@@ -145,11 +145,11 @@ function leaderFor(
   return tops.length === 1 ? tops[0] : undefined;
 }
 
-export function readRemoteResources(
+export async function readRemoteResources(
   session: WorkerSession,
   raw: readonly unknown[],
   languageProcesses: readonly unknown[] = [],
-): RemoteResourceRead {
+): Promise<RemoteResourceRead> {
   const sampler = session.slot("resources.sampler", () => new Sampler());
   const queries = parseQueries(raw);
   const refresh = sampler.refresh();
@@ -172,7 +172,7 @@ export function readRemoteResources(
   });
 
   const wanted = queries.some((query) => query.clientPort !== null);
-  const connections = wanted ? ownConnections() : [];
+  const connections = wanted ? await ownConnections() : [];
   const holders = new Map<number, number[]>();
   for (const connection of connections ?? []) {
     const list = holders.get(connection.remotePort) ?? [];

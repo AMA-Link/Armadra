@@ -1,7 +1,7 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
-import idleAnimalUrl from "./assets/idle-animal.png";
-import logoUrl from "./assets/logo.png";
-import walkerSheetUrl from "./assets/walker-sheet.png";
+import idleAnimalUrl from "./assets/idle-animal.webp";
+import logoUrl from "./assets/logo.webp";
+import walkerSheetUrl from "./assets/walker-sheet.webp";
 import { INK_PATHS, TRACE_PATH } from "./lettering";
 import { splashFrameAt, type SplashFrame } from "./timeline";
 

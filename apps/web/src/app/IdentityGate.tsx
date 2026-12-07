@@ -13,9 +13,17 @@ import {
   hasOAuthFragment,
   hasPasswordResetFragment,
   takePasswordResetToken,
-} from "../api/security";
-import { ResetPassword } from "../session/ResetPassword";
-import { SignIn } from "../session/SignIn";
+} from "../api/security-fragments";
+const ResetPassword = React.lazy(() =>
+  import("../session/ResetPassword").then((module) => ({
+    default: module.ResetPassword,
+  })),
+);
+const SignIn = React.lazy(() =>
+  import("../session/SignIn").then((module) => ({
+    default: module.SignIn,
+  })),
+);
 import { useCanvasStore } from "../store/canvas-store";
 import { ACCESS_QUERY_KEY, accessQueryOptions } from "./use-access";
 import { useSkeletonPhase } from "../loading/use-skeleton-phase";
@@ -157,7 +165,11 @@ function FullPage({ children }: { children: React.ReactNode }) {
       data-slot="identity-page"
       className="flex h-full overflow-y-auto bg-background pt-[var(--safe-top)] pr-[calc(1.5rem+var(--safe-right))] pb-[var(--safe-bottom)] pl-[calc(1.5rem+var(--safe-left))]"
     >
-      <div className="m-auto w-full">{children}</div>
+      <div className="m-auto w-full">
+        <React.Suspense fallback={<AppSkeleton hidden={false} />}>
+          {children}
+        </React.Suspense>
+      </div>
     </div>
   );
 }

@@ -810,23 +810,36 @@ describe("tokens.css", () => {
       expect(appCss).not.toMatch(/letter-spacing:\s*-?\d/);
     });
 
-    it("入口在一切样式表之前引入两款字体的 @font-face（Inter 带光学尺寸轴）", () => {
+    it("入口在一切样式表之前引入两款字体的 @font-face（Inter 带光学尺寸轴，仅拉丁子集）", () => {
       const main = readFileSync(
         fileURLToPath(new URL("../main.tsx", import.meta.url)),
+        "utf8",
+      );
+      const fontsCss = readFileSync(
+        fileURLToPath(new URL("../fonts.css", import.meta.url)),
         "utf8",
       );
       const imports = [
         ...main.matchAll(/^import\s+(?:.*\s+from\s+)?"([^"]+)";/gm),
       ].map((match) => match[1]);
       // zod 配置要求排第一（Trusted Types），字体只需早于任何样式表。
-      const inter = imports.indexOf("@fontsource-variable/inter/opsz.css");
-      const mono = imports.indexOf("@fontsource-variable/geist-mono");
+      const fonts = imports.indexOf("./fonts.css");
       const firstSheet = imports.findIndex((path) =>
         path?.startsWith("./styles/"),
       );
-      expect(inter).toBeGreaterThanOrEqual(0);
-      expect(mono).toBe(inter + 1);
-      expect(firstSheet).toBeGreaterThan(mono);
+      expect(fonts).toBeGreaterThanOrEqual(0);
+      expect(firstSheet).toBeGreaterThan(fonts);
+      expect(fontsCss).toContain('font-family: "Inter Variable"');
+      expect(fontsCss).toContain(
+        "@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2",
+      );
+      expect(fontsCss).toContain('font-family: "Geist Mono Variable"');
+      expect(fontsCss).toContain(
+        "@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2",
+      );
+      expect(fontsCss).not.toMatch(
+        /cyrillic|greek|vietnamese|latin-ext|symbols2|https?:/,
+      );
     });
   });
   /**

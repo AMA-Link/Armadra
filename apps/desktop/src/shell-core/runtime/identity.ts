@@ -34,7 +34,7 @@ export const ANNOUNCE_PREFIX = "armadra-runtime instance ";
 export const READY_TIMEOUT_MS = 10_000;
 /** The backstop for a Runtime that keeps logging but never answers. */
 export const READY_CEILING_MS = 60_000;
-export const PROBE_INTERVAL_MS = 250;
+export const PROBE_INTERVAL_MS = 25;
 
 /**
  * How long a stale Runtime gets to release the address after being asked to
