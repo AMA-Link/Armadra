@@ -7,10 +7,10 @@
     "predev": "pnpm --filter @armadra/shared build",
     "dev": "vite --port 1420",
     "prebuild": "pnpm --filter @armadra/shared build",
-    "build": "tsc -b && vite build",
+    "build": "node --max-old-space-size=4096 ../../node_modules/typescript/bin/tsc -b && vite build",
     "build:vite": "vite build",
     "test": "vitest run",
-    "typecheck": "tsc -b --pretty false"
+    "typecheck": "node --max-old-space-size=4096 ../../node_modules/typescript/bin/tsc -b --pretty false"
   },
   "dependencies": {
     "@armadra/board": "workspace:*",
