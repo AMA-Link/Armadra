@@ -1,6 +1,14 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   terminalAppearance,
@@ -155,6 +163,73 @@ describe("terminalAppearance / 属性 / 监听", () => {
     await Promise.resolve();
     expect(calls).toBe(1);
     document.documentElement.removeAttribute("data-other");
+  });
+
+  it("watchAppTheme：多订阅者共享单个 MutationObserver，全部解除后 disconnect 并在重订阅时重建", async () => {
+    const NativeMutationObserver = globalThis.MutationObserver;
+    let created = 0;
+    let disconnected = 0;
+    class CountingMutationObserver extends NativeMutationObserver {
+      constructor(callback: MutationCallback) {
+        super(callback);
+        created += 1;
+      }
+      override disconnect(): void {
+        disconnected += 1;
+        super.disconnect();
+      }
+    }
+    vi.stubGlobal("MutationObserver", CountingMutationObserver);
+    try {
+      let aCalls = 0;
+      let bCalls = 0;
+      const stopA = watchAppTheme(() => (aCalls += 1));
+      const stopB = watchAppTheme(() => (bCalls += 1));
+      expect(created).toBe(1);
+      expect(disconnected).toBe(0);
+
+      document.documentElement.setAttribute("data-theme", "light");
+      await Promise.resolve();
+      expect(aCalls).toBe(1);
+      expect(bCalls).toBe(1);
+
+      // 解除 A 时 B 仍在听，共享观察器不断开。
+      stopA();
+      expect(disconnected).toBe(0);
+      document.documentElement.setAttribute("data-theme", "dark");
+      await Promise.resolve();
+      expect(aCalls).toBe(1);
+      expect(bCalls).toBe(2);
+
+      // 最后一个解除时断开。
+      stopB();
+      expect(disconnected).toBe(1);
+
+      // 再次订阅时重建观察器并正常工作。
+      let cCalls = 0;
+      const stopC = watchAppTheme(() => (cCalls += 1));
+      expect(created).toBe(2);
+      document.documentElement.setAttribute("data-theme", "light");
+      await Promise.resolve();
+      expect(cCalls).toBe(1);
+      stopC();
+      expect(disconnected).toBe(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("terminalTheme：每次调用只触发一次 getComputedStyle", () => {
+    const container = mount();
+    const spy = vi.spyOn(window, "getComputedStyle");
+    try {
+      const theme = terminalTheme(container);
+      expect(theme).toMatchObject(DARK);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith(container);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

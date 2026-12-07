@@ -191,7 +191,7 @@ describe("IdentityGate", () => {
       await screen.findByRole("heading", { name: "设置新口令" }),
     ).toBeTruthy();
     expect(location.hash).toBe("");
-    expect(mocks.open).toHaveBeenCalledWith(token);
+    await waitFor(() => expect(mocks.open).toHaveBeenCalledWith(token));
     // 页头在 loading 阶段就有，展示名要等 openPasswordReset 落定：等它出现。
     expect(await screen.findByText("同事")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("新口令"), {

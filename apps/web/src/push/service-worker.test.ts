@@ -1,3 +1,4 @@
+import { PUSH_KINDS } from "@armadra/shared";
 import { describe, expect, it, vi } from "vitest";
 import {
   PUSH_OPEN_MESSAGE,
@@ -103,6 +104,64 @@ describe("worker：收推送", () => {
     const scope = fakeScope();
     await scope.fire("push", { data: data({ title: "x" }) });
     expect(scope.shown).toEqual([]);
+  });
+
+  it("零依赖载荷守卫：接受所有已登记的 PushKind 并严格校对边界与畸形输入", () => {
+    for (const kind of PUSH_KINDS) {
+      expect(parsePushData(data({ ...PAYLOAD, kind }))).toEqual({
+        ...PAYLOAD,
+        kind,
+      });
+    }
+    // 边界长度：恰好命中上限通过，超出 1 字符即拒。
+    expect(
+      parsePushData(
+        data({
+          ...PAYLOAD,
+          title: "a".repeat(64),
+          body: "b".repeat(120),
+          tag: "c".repeat(128),
+        }),
+      ),
+    ).toBeDefined();
+    expect(parsePushData(data({ ...PAYLOAD, title: "a".repeat(65) }))).toBe(
+      undefined,
+    );
+    expect(parsePushData(data({ ...PAYLOAD, body: "b".repeat(121) }))).toBe(
+      undefined,
+    );
+    expect(parsePushData(data({ ...PAYLOAD, tag: "c".repeat(129) }))).toBe(
+      undefined,
+    );
+    // 非对象、数组、版本号错、未知类型、缺字段、字段类型错均拒。
+    const malformed: unknown[] = [
+      null,
+      undefined,
+      123,
+      "payload",
+      [PAYLOAD],
+      { ...PAYLOAD, v: 2 },
+      { ...PAYLOAD, v: "1" },
+      { ...PAYLOAD, kind: "unknownKind" },
+      { ...PAYLOAD, kind: 1 },
+      { ...PAYLOAD, title: 42 },
+      { ...PAYLOAD, body: null },
+      { ...PAYLOAD, url: 99 },
+      { ...PAYLOAD, url: "" },
+      { ...PAYLOAD, url: "javascript:alert(1)" },
+      { ...PAYLOAD, tag: [] },
+      // 缺少一个必填键（5 键）
+      {
+        v: 1,
+        kind: "approval",
+        title: "t",
+        body: "b",
+        url: "armadra://w/1",
+      },
+    ];
+    for (const raw of malformed) {
+      expect(parsePushData(data(raw)), JSON.stringify(raw)).toBe(undefined);
+    }
   });
 });
 
@@ -240,5 +299,101 @@ describe("页面：订阅并登记", () => {
       ...disabled.registered,
       ...denied.registered,
     ]).toEqual([]);
+  });
+
+  it("零依赖 config / deviceId 守卫：畸形响应返回 failed，enabled 且公钥为空返回 disabled", async () => {
+    const badConfigs: unknown[] = [
+      null,
+      undefined,
+      [],
+      {},
+      { webpush: null },
+      { webpush: [] },
+      { webpush: { enabled: "true", publicKey: "BAAA" } },
+      { webpush: { enabled: true, publicKey: 123 } },
+    ];
+    for (const bad of badConfigs) {
+      const { env, registered } = environment({
+        api: {
+          config: () => Promise.resolve(bad),
+          register: () => Promise.resolve({ device: { deviceId: "d1" } }),
+        },
+      });
+      expect(
+        await subscribeToPush("/sw.js", "zh-CN", env),
+        JSON.stringify(bad),
+      ).toEqual({ ok: false, reason: "failed" });
+      expect(registered).toEqual([]);
+    }
+
+    const noKey = environment(
+      {},
+      { webpush: { enabled: true, publicKey: null } },
+    );
+    expect(await subscribeToPush("/sw.js", "zh-CN", noKey.env)).toEqual({
+      ok: false,
+      reason: "disabled",
+    });
+
+    const configRejects = environment({
+      api: {
+        config: () => Promise.reject(new Error("network")),
+        register: () => Promise.resolve({}),
+      },
+    });
+    expect(await subscribeToPush("/sw.js", "zh-CN", configRejects.env)).toEqual(
+      { ok: false, reason: "failed" },
+    );
+
+    const badRegisters: unknown[] = [
+      null,
+      [],
+      {},
+      { device: null },
+      { device: [] },
+      { device: {} },
+      { device: { deviceId: 42 } },
+    ];
+    for (const bad of badRegisters) {
+      const { env } = environment({
+        api: {
+          config: () =>
+            Promise.resolve({ webpush: { enabled: true, publicKey: "BAAA" } }),
+          register: () => Promise.resolve(bad),
+        },
+      });
+      expect(
+        await subscribeToPush("/sw.js", "en", env),
+        JSON.stringify(bad),
+      ).toEqual({ ok: false, reason: "failed" });
+    }
+  });
+
+  it("已存在浏览器订阅时直接复用，不重新调用 subscribe", async () => {
+    const subscribe = vi.fn();
+    const { env, registered } = environment({
+      serviceWorker: {
+        register: () =>
+          Promise.resolve({
+            pushManager: {
+              getSubscription: () =>
+                Promise.resolve({
+                  toJSON: () => ({
+                    endpoint: "https://push.example/existing",
+                    keys: { p256dh: "p2", auth: "a2" },
+                  }),
+                  unsubscribe: () => Promise.resolve(true),
+                }),
+              subscribe,
+            },
+          }),
+      },
+    });
+    expect(await subscribeToPush("/sw.js", "zh-CN", env)).toEqual({
+      ok: true,
+      deviceId: "d1",
+    });
+    expect(subscribe).not.toHaveBeenCalled();
+    expect(registered).toHaveLength(1);
   });
 });

@@ -32,6 +32,7 @@ import {
   resumeMethod,
   startAcp,
   startAdapter,
+  withDeadline,
   withSilence,
 } from "./host";
 import { forgetCliVersions } from "./cli-floor";
@@ -142,6 +143,51 @@ describe("withSilence", () => {
     await expect(
       withSilence(Promise.resolve(7), 1000, () => undefined),
     ).resolves.toBe(7);
+  });
+});
+
+describe("withDeadline", () => {
+  it("rejects with acp_resume_timeout when a resumed opener hangs past the deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const never = new Promise<never>(() => undefined);
+      let outcome: unknown = "pending";
+      const pending = withDeadline(
+        never,
+        250,
+        "acp_resume_timeout",
+        "the agent did not resume the session in time",
+      ).catch((error: unknown) => {
+        outcome = error;
+      });
+      await vi.advanceTimersByTimeAsync(249);
+      expect(outcome).toBe("pending");
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(outcome).toBeInstanceOf(AcpError);
+      expect(outcome).toMatchObject({
+        code: "acp_resume_timeout",
+        message: "the agent did not resume the session in time",
+      });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("resolves cleanly and clears its timer when work settles before the deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const result = await withDeadline(
+        Promise.resolve("ok"),
+        1_000,
+        "acp_resume_timeout",
+      );
+      expect(result).toBe("ok");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -854,6 +900,45 @@ describe("startAcp: phases, timings and the session/new deadline (contract §51)
   it("defaults the deadline to 60 s", async () => {
     const { SESSION_NEW_TIMEOUT_MS } = await import("./host");
     expect(SESSION_NEW_TIMEOUT_MS).toBe(60_000);
+  });
+
+  it("times out a hung session/resume opener instead of hanging forever and falls back to session/new", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "armadra-acp-resume-hang-"));
+    cleanup.push(dir);
+    const script = join(dir, "resume-hang.cjs");
+    writeFileSync(
+      script,
+      [
+        'const rl = require("node:readline").createInterface({ input: process.stdin });',
+        "const send = (value) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...value }) + '\\n');",
+        'rl.on("line", (line) => {',
+        "  const message = JSON.parse(line);",
+        '  if (message.method === "initialize") {',
+        "    send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } } } });",
+        '  } else if (message.method === "session/resume") {',
+        "    // Intentionally never answer to simulate a hung resumeSession opener.",
+        '  } else if (message.method === "session/new") {',
+        '    send({ id: message.id, result: { sessionId: "fresh-after-timeout" } });',
+        "  }",
+        "});",
+        'process.stdin.on("end", () => process.exit(0));',
+      ].join("\n"),
+    );
+
+    const session = await start({
+      program: process.execPath,
+      args: [script],
+      cwd: tmpdir(),
+      resume: { sessionId: "stale-id", method: "resume" },
+      sessionTimeoutMs: 200,
+    });
+    expect(session.opened).toBe("new");
+    expect(session.resumed).toBe(false);
+    expect(session.sessionId).toBe("fresh-after-timeout");
+    expect(session.resumeError).toEqual({
+      code: "acp_resume_failed",
+      message: "the agent did not resume the session in time",
+    });
   });
 
   it("opens a session on a prestarted process without spawning or negotiating again", async () => {

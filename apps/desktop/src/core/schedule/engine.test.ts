@@ -15,7 +15,7 @@ import {
   AutomationTargetKind,
   type AutomationPlanConfig,
 } from "./types";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { AUTH, activated, config, harness } from "./fixture";
 import { ScheduleError, configHash, num } from "./plan";
@@ -752,5 +752,88 @@ describe("调度事件（契约 §27.3）", () => {
     await activated(h, "p1");
     await h.engine.tick();
     expect(h.engine.getPlan("ws", "p1").plan.activeRunId).not.toBe("");
+  });
+});
+
+describe("按需武装定时器（空闲零唤醒）", () => {
+  it("零活动计划与仅草稿计划不挂定时器，激活与暂停/到期分别唤醒与撤掉定时器", async () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness({ now: 1_700_000_000_000 });
+      h.dispatcher.outcome = AutomationOutcome.SUCCEEDED;
+      h.engine.start();
+      // 零计划时完全静默：不挂任何定时器。
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(h.dispatcher.dispatched).toHaveLength(0);
+      expect(vi.getTimerCount()).toBe(0);
+
+      // 仅定义草稿计划仍不武装定时器。
+      const defined = await h.engine.define(
+        AUTH,
+        "p-draft",
+        config({ atMs: h.now + 5_000 }),
+        0,
+      );
+      expect(vi.getTimerCount()).toBe(0);
+
+      // 激活后立刻武装定时器；推进到到期时刻自动触发一次投递。
+      const stored = h.engine.getPlan("ws", "p-draft");
+      await h.engine.activate(
+        AUTH,
+        "ws",
+        "p-draft",
+        defined.revision,
+        1,
+        configHash(stored.plan.config as AutomationPlanConfig),
+      );
+      expect(vi.getTimerCount()).toBe(1);
+
+      h.advance(5_000);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(h.dispatcher.dispatched).toHaveLength(1);
+      // 一次性计划跑完过期后无剩余活动计划，定时器随之清零。
+      expect(h.engine.getPlan("ws", "p-draft").plan.state).toBe(
+        AutomationPlanState.EXPIRED,
+      );
+      expect(vi.getTimerCount()).toBe(0);
+
+      h.engine.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("runNow 立刻唤醒待投递队列，pause 在零活动计划时撤掉定时器", async () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness({ now: 1_700_000_000_000 });
+      h.dispatcher.outcome = AutomationOutcome.SUCCEEDED;
+      h.engine.start();
+
+      // 激活一个很远的未来计划。
+      await activated(
+        h,
+        "p-future",
+        config({ schedule: interval(h.now + 3_600_000, 60_000) }),
+      );
+      expect(vi.getTimerCount()).toBe(1);
+
+      // 立即运行不需等待 1 小时：重臂即时定时器并在下一拍内完成投递。
+      const snapshot = h.engine.getPlan("ws", "p-future");
+      await h.engine.runNow(AUTH, "ws", "p-future", snapshot.revision);
+      expect(vi.getTimerCount()).toBe(1);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(h.dispatcher.dispatched).toHaveLength(1);
+
+      // 暂停唯一活动计划后，定时器归零。
+      const latest = h.engine.getPlan("ws", "p-future");
+      await h.engine.pause(AUTH, "ws", "p-future", latest.revision);
+      expect(vi.getTimerCount()).toBe(0);
+
+      h.engine.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

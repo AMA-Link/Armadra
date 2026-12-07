@@ -223,3 +223,73 @@ describe("几何命中", () => {
     expect(hitEdge(router, { x: on.x, y: on.y - 200 }, 1)).toBeNull();
   });
 });
+
+describe("连线表缓存与空画布短路", () => {
+  it("scene.ordered() 引用不变时 edges() 直接命中缓存，场景变更后失效刷新", () => {
+    const board = createBoard<CanvasNode>({ kinds: edgeKinds() });
+    board.scene.transact((draft) => {
+      draft.set({
+        id: "a",
+        kind: "terminal",
+        x: 0,
+        y: 0,
+        w: 200,
+        h: 100,
+        z: 1,
+        data: { type: "terminal" } as unknown as CanvasNode,
+      } as Entity<CanvasNode>);
+      draft.set({
+        id: "b",
+        kind: "terminal",
+        x: 400,
+        y: 0,
+        w: 200,
+        h: 100,
+        z: 1,
+        data: { type: "terminal" } as unknown as CanvasNode,
+      } as Entity<CanvasNode>);
+    });
+    const router = new BoardEdgeRouter(board);
+
+    // 空连线场景：重复调用返回同一个数组引用（不重分配）。
+    const empty1 = router.edges();
+    const empty2 = router.edges();
+    expect(empty1).toEqual([]);
+    expect(empty2).toBe(empty1);
+
+    // 新增连线后 ordered() 换新引用，edges() 缓存随之失效并包含新连线。
+    board.scene.transact((draft) => {
+      draft.set(edgeEntity(link("e1", "a", "b")));
+    });
+    const one1 = router.edges();
+    const one2 = router.edges();
+    expect(one1).not.toBe(empty1);
+    expect(one1.map((edge) => edge.id)).toEqual(["e1"]);
+    expect(one2).toBe(one1);
+
+    // 删除连线后再次刷新为空。
+    board.scene.transact((draft) => {
+      draft.remove("e1");
+    });
+    const afterDelete = router.edges();
+    expect(afterDelete).not.toBe(one1);
+    expect(afterDelete).toEqual([]);
+  });
+
+  it("无连线时 hitEdge 不触发任何路由读操作并直接返回 null", () => {
+    const router = newRouter(
+      [{ id: "a", box: { x: 0, y: 0, width: 200, height: 100 } }],
+      [],
+    );
+    let currentReads = 0;
+    const proxy = {
+      edges: () => router.edges(),
+      current: (id: string) => {
+        currentReads += 1;
+        return router.current(id);
+      },
+    };
+    expect(hitEdge(proxy, { x: 50, y: 50 }, 1)).toBeNull();
+    expect(currentReads).toBe(0);
+  });
+});
