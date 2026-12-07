@@ -485,8 +485,20 @@ export class WorkflowEngine {
     if (this.stopped) return;
     const runs = activeRuns(this.database);
     if (runs.length === 0) return;
-    await Promise.all(runs.map((run) => this.progress(run.id)));
-    if (!this.stopped && activeRuns(this.database).length > 0) {
+    try {
+      await Promise.all(runs.map((run) => this.progress(run.id)));
+    } finally {
+      // 一遍出错也要续上下一拍：失败的原因多半是下一拍会好的那一类。
+      this.rearmIfActive();
+    }
+  }
+
+  private rearmIfActive(): void {
+    if (this.stopped) return;
+    try {
+      if (activeRuns(this.database).length > 0) this.armSweep();
+    } catch {
+      // 库暂时读不了：保守地继续扫。
       this.armSweep();
     }
   }

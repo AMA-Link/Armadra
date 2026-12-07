@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AgentFixture, agentFixture } from "../agent/fixture";
 import { EventBus } from "../bus";
 import { getContextLinks } from "../canvas/context-links";
@@ -995,3 +995,39 @@ describe("workflow v2 injection", () => {
 async function turnBody(runId: string, nodeId: string): Promise<string> {
   return turn(runId, nodeId);
 }
+
+describe("周期扫描", () => {
+  it("一遍扫描抛错之后下一拍照常再扫", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const timed = new WorkflowEngine({
+      database: fixture.database,
+      collab: () => fixture.collab,
+      clock: () => clock,
+      sweepEveryMs: 50,
+      launch: (node) => launched.push(node.nodeId),
+    });
+    try {
+      await timed.startRun({
+        template: template(),
+        params: { scopeA: "src/a" },
+        boardId: fixture.boardId,
+      });
+      const real = timed.progress.bind(timed);
+      let calls = 0;
+      vi.spyOn(timed, "progress").mockImplementation((...args) => {
+        calls += 1;
+        if (calls === 1) return Promise.reject(new Error("transient"));
+        return real(...args);
+      });
+      timed.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls).toBe(1);
+      // 第一遍抛了，定时器仍然续上：下一拍再扫。
+      await vi.advanceTimersByTimeAsync(50);
+      expect(calls).toBeGreaterThan(1);
+    } finally {
+      await timed.stop();
+      vi.useRealTimers();
+    }
+  });
+});
