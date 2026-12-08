@@ -286,7 +286,7 @@ docker compose logs -f armadra                      # 看到「服务器壳已�
 
 回滚：把镜像标签改回上一个版本再 `up -d`。如果新版本已经迁移过库，旧版本会拒绝启动——先按第 6 节恢复升级前的备份。
 
-裸机（systemd）：`upgrade` 先查候选文件（绝对路径、普通文件、权限、可选 sha256、自报版本），没有 `--confirm` 只打印计划：
+裸机（systemd）：`upgrade` 先查候选文件（绝对路径、普通文件、权限、可选 sha256、自报版本），没有 `--confirm` 只打印计划。`.js` 候选由当前 Node 运行来报版本，不需要执行位，但不能对其他账号可写：
 
 ```sh
 node apps/server/out/main.js upgrade --binary /opt/armadra/next/main.js \
