@@ -31,6 +31,7 @@ import {
   candidateChunks,
   UpgradeRefused,
   checkVersion,
+  isScript,
   probe,
   replace,
   rollback,
@@ -116,6 +117,28 @@ describe("升级前的校验", () => {
 
     const failing = script(directory, "failing", "#!/bin/sh\nexit 3\n");
     await expect(probe(failing)).rejects.toThrow(/没有报出/);
+  });
+
+  it("构建产物那样的 main.js（无 shebang、0644）由当前 Node 探测", async () => {
+    const directory = temporary();
+    const candidate = script(
+      directory,
+      "main.js",
+      'globalThis.__armadraShellEntry = "server";\n' +
+        "if (process.argv.slice(2).join(' ') === 'version --output json') {\n" +
+        '  console.log(JSON.stringify({ component: "armadra-server", version: "9.9.9" }));\n' +
+        "} else process.exit(2);\n",
+      0o644,
+    );
+    expect(isScript(candidate)).toBe(true);
+    expect(verifyCandidate(candidate).isFile()).toBe(true);
+    expect((await probe(candidate)).version).toBe("9.9.9");
+    if (posix) {
+      const loose = script(directory, "loose.cjs", "1\n", 0o666);
+      expect(() => verifyCandidate(loose)).toThrow(/可写/);
+      const native = script(directory, "native", "#!/bin/sh\n", 0o644);
+      expect(() => verifyCandidate(native)).toThrow(/执行位/);
+    }
   });
 });
 

@@ -22,7 +22,8 @@ import { basename, dirname, isAbsolute, join } from "node:path";
  * 顺序是这条命令的全部内容，所以写在这里：
  *
  *   1. **查文件本身**（还没有执行它）：绝对路径、真的普通文件（不是符号链接
- *      ——链接的目标可以在检查与拷贝之间被换掉）、非空、Unix 上有执行位、
+ *      ——链接的目标可以在检查与拷贝之间被换掉）、非空、Unix 上原生可执行文件
+ *      有执行位（`.js`/`.cjs`/`.mjs` 脚本由当前 Node 运行，不要求）、
  *      group/other 没有写位（否则别的账号能在检查之后改它）。
  *   2. **查哈希**（给了 `--checksum-file` 就必须对上）。
  *   3. **查它自报的身份**：在一个有超时、无 stdin、输出有上限的子进程里跑
@@ -82,7 +83,11 @@ export function verifyCandidate(path: string): Stats {
   if (info.size === 0) throw new UpgradeRefused("候选是空文件");
   if (process.platform !== "win32") {
     const mode = info.mode & 0o777;
-    if ((mode & 0o111) === 0) throw new UpgradeRefused("候选没有执行位");
+    // 脚本候选由当前 Node 解释执行（见 `probe`），构建产物本来就是 0644；
+    // 只有原生可执行文件才要求执行位。
+    if (!isScript(path) && (mode & 0o111) === 0) {
+      throw new UpgradeRefused("候选没有执行位");
+    }
     if ((mode & 0o022) !== 0) {
       throw new UpgradeRefused("候选对别的账号可写");
     }
@@ -112,12 +117,21 @@ export function verifyChecksum(path: string, checksumFile: string): string {
   return digest;
 }
 
+/** `out/main.js` 这类脚本没有 shebang，只能交给 Node 解释，不能直接执行。 */
+export function isScript(path: string): boolean {
+  return /\.(c|m)?js$/i.test(path);
+}
+
 /** 在一个有边界的子进程里问候选「你是谁」。 */
 export function probe(path: string): Promise<CandidateReport> {
+  const args = ["version", "--output", "json"];
+  const [file, argv] = isScript(path)
+    ? [process.execPath, [path, ...args]]
+    : [path, args];
   return new Promise((done, failed) => {
     execFile(
-      path,
-      ["version", "--output", "json"],
+      file,
+      argv,
       {
         timeout: PROBE_TIMEOUT_MS,
         maxBuffer: MAX_PROBE_OUTPUT,
