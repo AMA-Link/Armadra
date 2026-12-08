@@ -2,6 +2,39 @@
 
 每个版本一节，按发布倒序。括号里是合入的 PR 编号（github.com/AMA-Link/Armadra，2026-10-11 前为 Owlbay/Armadra，旧编号照常跳转）。兼容范围以 `tools/release/compatibility.json` 为准，发布说明里的 `armadra-compatibility` 围栏由它渲染。桌面、服务器与手机 / 平板 App 共用一条版本线和一个标签 `vX.Y.Z`（规则见 `docs/guides/ci-release.md`「版本规则」）；有手机端改动的版本，在「手机与平板」小节里写，其余写在「桌面 / 服务器」下。2026-10-10 之前手机端曾单独编号（1.0.0、1.1.0），内容并入对应的 0.2.5、0.2.6。
 
+## 0.26.1（2026-12-08）
+
+版本统一：Armadra、armadra-cloud、armadra-agent 同为 0.26.1。随包 `@armadra/agent` 0.26.1（单文件包更小、冷启动更快、长会话内存更省）与平台协议包 0.26.1（没有形状变化，云端协议仍是 1.4）；配套镜像 `armadra-cloud` / `armadra-relay` 0.26.1（数据面性能优化）。修复版，主线是性能：桌面渲染产物约减半、服务器壳入口约三分之一、首屏预加载与常驻内存明显下降，空闲时不再定时唤醒；修复一批依赖安全告警；另修 `upgrade --binary` 的两处问题。没有迁移，核心库仍是 0074；核心 JSON API 没有变化。
+
+Version aligned with armadra-cloud and armadra-agent (all three ship 0.26.1), with `@armadra/agent` 0.26.1 (smaller single-file build, faster cold start, leaner long sessions) and platform protocol 0.26.1 (no shape changes, the cloud protocol is still 1.4); matching images `armadra-cloud` / `armadra-relay` 0.26.1 (data-plane performance work). A patch release focused on performance: the desktop renderer bundle is roughly halved, the server shell entry is about a third of its former size, first-load preloads and resident memory drop sharply, and idle timers no longer wake the process; a batch of dependency security alerts is fixed; and two `upgrade --binary` issues are fixed. No migration, the core database stays at 0074; the core JSON API is unchanged.
+
+### 桌面 / 服务器
+
+- 全栈性能优化（#1102）：桌面与 Web 构建开启压缩，桌面渲染产物约 24.7 MB → 12.2 MB；语言包、评论层、设置页、移动端登录页等按需加载，首屏 `modulepreload` 124 → 24；Service Worker 去掉运行期依赖（350 KB → 1.4 KB）；字体裁成 Latin 子集，启动图改 WebP。画布点阵改用平铺图案、缩放时复用位图；tmux 后端的终端回滚降到 500 行；多处秒级定时器与观察器共用一份。SQLite 补 `synchronous=NORMAL` 等 WAL 调优，`resource.sample` 不再落库；调度、运行、终端驱动、在场、依赖、工作流等改为按需唤醒，多处同步子进程改异步；服务器壳入口 12.4 MiB → 4.5 MiB，Sentry、ACME 与邮件按需加载。
+  Full-stack performance work (#1102): desktop and web builds are minified, with the desktop renderer bundle going from about 24.7 MB to 12.2 MB; locale packs, the comment layer, settings pages and the mobile sign-in pages load on demand, cutting first-load `modulepreload` from 124 to 24; the service worker drops its runtime dependencies (350 KB → 1.4 KB); fonts are subset to Latin and the splash image is WebP. The canvas dot grid is drawn with a repeating pattern and zooming reuses a bitmap; terminal scrollback on the tmux backend drops to 500 lines; per-second timers and observers are shared. SQLite gains `synchronous=NORMAL` and related WAL tuning and `resource.sample` is no longer persisted; schedules, runs, terminal drive, presence, dependencies and workflows wake only when needed, and several synchronous child processes become async; the server shell entry goes from 12.4 MiB to 4.5 MiB with Sentry, ACME and mail loaded on demand.
+- 依赖安全告警与常驻内存（#1113）：修复一批依赖安全告警（dompurify、cross-spawn、minimatch、glob 等）；`@armadra/shared` 的 schema 改为用到时才构造，服务器壳冷启 `heapUsed` 约降 38%；Mermaid 去掉不常用的布局与图种（`layout: elk` 与 `mindmap` 退回 dagre 布局，文档列出的 19 种图照常渲染），Web 产物 JS 再减约 3 MB。
+  Dependency security alerts and resident memory (#1113): a batch of dependency security alerts is fixed (dompurify, cross-spawn, minimatch, glob and others); `@armadra/shared` schemas are built on first use, cutting the server shell's cold-start `heapUsed` by about 38%; Mermaid drops rarely used layouts and diagram types (`layout: elk` and `mindmap` fall back to the dagre layout, the 19 documented diagram types render as before), trimming about 3 MB more JS from the web build.
+- 性能回归守护（#1114）：为上述优化补上产物体积、预加载数量、循环导入与空闲定时器的测试；修掉定时任务超时定时器在任务正常完成后不清理的问题。
+  Performance regression guards (#1114): tests for bundle size, preload count, import cycles and idle timers; a schedule timeout timer that was not cleared after the task finished normally is fixed.
+- 性能改动的后续修复（#1116，Closes #1115）：会话时间线在空闲回收后再读会重新加载，刷写失败时不回收；工作流与依赖扫描出错后照常安排下一次；语言包加载失败时退回已加载的语言，验证页不再白屏；服务器壳 `upgrade --binary` 与 `--rollback` 把 `main.js` 与同级 `chunks/` 当成一个整体替换和回滚。
+  Follow-ups to the performance work (#1116, Closes #1115): a session timeline evicted while idle reloads on the next read and is kept when the flush fails; workflow and dependency scans reschedule after an error; a failed locale pack falls back to the loaded language so the challenge page is no longer blank; the server shell's `upgrade --binary` and `--rollback` replace and roll back `main.js` and the sibling `chunks/` as one unit.
+- `upgrade` 识别脚本候选（#1118，Closes #1117）：`upgrade --binary` 的候选是 `.js` / `.cjs` / `.mjs` 时用当前 Node 运行探测，不再要求 shebang 与执行位（仍拒绝组或他人可写）。
+  `upgrade` recognizes script candidates (#1118, Closes #1117): when the `upgrade --binary` candidate is a `.js` / `.cjs` / `.mjs` file it is probed with the running Node and needs neither a shebang nor the execute bit (group- or world-writable files are still refused).
+
+### 随包 Agent
+
+- `@armadra/agent` 0.26.1（AMA-Link/armadra-agent#345）：`ama.cjs` 压缩后约小一半，`quickjs.wasm` 不再内联而放在同目录；`--version` / `--help` 跳过界面与模型目录初始化；长会话恢复与压缩后，大的工具结果按需从会话文件读回。宿主 API 版本不变。
+  `@armadra/agent` 0.26.1 (AMA-Link/armadra-agent#345): `ama.cjs` is minified to about half its size and `quickjs.wasm` ships beside it instead of being inlined; `--version` / `--help` skip the UI and model catalog setup; after resume and compaction, large tool results in long sessions are read back from the session file on demand. The host API version is unchanged.
+
+### 部署说明
+
+- 不需要迁移：核心库仍是 0074；云端协议（1.4）不变。
+  No migration: the core database stays at 0074; the cloud protocol (1.4) is unchanged.
+- 服务器壳的构建产物现在是 `main.js` 加同级 `chunks/`：桌面安装包与容器镜像已经带上；自己拷贝 `out/` 部署的要连 `chunks/` 一起拷，`upgrade --binary` 会一起替换。
+  The server shell build is now `main.js` plus a sibling `chunks/` directory: desktop installers and container images already include it; deployments that copy `out/` by hand must copy `chunks/` too, and `upgrade --binary` replaces both together.
+- 配套镜像 `ghcr.io/ama-link/armadra-cloud:0.26.1`、`ghcr.io/ama-link/armadra-relay:0.26.1` 与协议包 0.26.1 同号（cloud 侧是数据面性能优化与 compose 资源限额；控制台页面取自本版服务器壳镜像）；推送中继镜像 `ghcr.io/ama-link/armadra-push-relay:0.26.1` 与服务器壳镜像同号。发版顺序同 0.26.0：先打 Armadra `v0.26.1` 标签，服务器壳镜像推送完成后再打 armadra-cloud `v0.26.1`。
+  Matching images `ghcr.io/ama-link/armadra-cloud:0.26.1` and `ghcr.io/ama-link/armadra-relay:0.26.1` share the number with protocol package 0.26.1 (the cloud side brings data-plane performance work and compose resource limits; console pages come from this version's server shell image); the push-relay image `ghcr.io/ama-link/armadra-push-relay:0.26.1` shares the number with the server shell image. Release order as in 0.26.0: tag Armadra `v0.26.1` first, then tag armadra-cloud `v0.26.1` once the server shell image has been pushed.
+
 ## 0.26.0（2026-12-06）
 
 版本统一：Armadra、armadra-cloud、armadra-agent 同为 0.26.0。随包 `@armadra/agent` 0.26.0（外部 worker 简报、`report.question` 与结束原因）与平台协议包 0.26.0（没有形状变化，云端协议仍是 1.4）；配套镜像 `armadra-cloud` / `armadra-relay` 0.26.0。本版的主线是画布 worker 协议：派出去的 Agent 第一次投递带标准前缀，可以用 `canvas ask` 向上级提问，上级 `wait` 与子任务完成回流带结束原因；投递后确认目标真的开始了新一轮，没确认就给发送方写 `SUBMIT_UNCONFIRMED` 回执。另有会话页显示终端画面、技能拆成主文件与按需参考、各家 Agent 的特殊处理收进 dialect。没有迁移，核心库仍是 0074；核心 JSON API 只增 procedure 与取值（契约 §130–§132）。
