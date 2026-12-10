@@ -6535,15 +6535,15 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 
 `collab/end-reason.ts::classifyEnd` 从现有事实推出，优先级自上而下：
 
-| `endReason`    | 事实                                                                                             |
-| -------------- | ------------------------------------------------------------------------------------------------ |
-| `reported`     | 有 `task:<id>:result` 的 `post`，或工作项最近一次报告是 `ready`（压过下面所有）                  |
-| `start_failed` | 投递阶段就没成：`launch_failed`、`deliveryCancelled` / `deliveryExpired`、门链的大写拒绝码       |
-| `lost`         | `agent_status.ended_by = 'stale'`（清扫判定这一轮没有信号了；看门狗的 `stalled` 只是提示，不算） |
-| `exited`       | `ended_by = 'terminated'`                                                                        |
-| `error`        | `ended_by = 'modelError'`，或 `errored`、状态 `error`；或 `wait` 失败而没有别的事实              |
-| `stopped`      | `interrupted`、`turnInterrupted`、`stopped`、`nodeDeleted`                                       |
-| `unreported`   | 干净地结束但没有回报                                                                             |
+| `endReason`    | 事实                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `reported`     | 有 `task:<id>:result` 的 `post`，或工作项最近一次报告是 `ready`（压过下面所有）                                                       |
+| `start_failed` | 投递阶段就没成：`launch_failed`、`deliveryCancelled` / `deliveryExpired`、门链的大写拒绝码                                            |
+| `lost`         | `agent_status.ended_by = 'stale'`（清扫判定这一轮没有信号了；看门狗的 `stalled` 只是提示，不算）                                      |
+| `exited`       | `ended_by = 'terminated'`                                                                                                             |
+| `error`        | `ended_by = 'modelError'`，或 `errored`、状态 `error`；或 `wait` 失败而没有别的事实                                                   |
+| `stopped`      | `interrupted`、`turnInterrupted`、`stopped`、`nodeDeleted`                                                                            |
+| `unreported`   | 干净地结束但没有回报；声明了交付要求的成员第一次这样时 `wait` 答 `running` + `unreported`，第二次答 `failed` + `unreported`（§136.5） |
 
 - **`wait`**：结果（`status` 为 `done` / `failed` 时）多 `endReason`；`message` 末尾接固定英文：`error` / `exited` → `You may retry once.`；`lost` → `Not proven to have exited; do not retry automatically — check its output or ask the user.`；其余不加。协调者自己监督的节点（不走回流）就经 `wait` 拿到。
 - **回流**（§129.4）：`notify` 与 `deliver` 两档的正文末尾多一行 `endReason: <值>`，`error` / `exited` / `lost` 在值后接上面同一句说明；`unreported` 只有这一个字段。回流里「有回报」看该节点有没有 `task:*:result*` 的 `post` 或最近任务行的 `ready` 报告。
@@ -6809,3 +6809,54 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 - `workflow_task_runs.model_changes_json` 记最近 10 次 `{by, from, to, reason, at}`；任务行的 `modelChanges` 仅非空时出现。
 - 调用者不是该工作项协调者时，给协调者写一条 `report` 事件（id `model-changed:<工作项>:<版本>`）。成员收到一句「接着做」（来源 `mailbox-wake`，键 `model-switch:<工作项>:<版本>`，幂等）。
 - `limited` 事件的正文与卡片多一句 `canvas model` 的用法；卡片下方对至多 3 个受限成员各一行建议（固定句式，不带提供方原文）。
+
+## 136. 交付校验与未报告（`#1120`，总 Issue `#1126`）
+
+无新迁移（`delivery_json` 列在 §133.1）。拒绝码用 snake_case：`delivery_rejected`（HTTP 409）。校验码与警告码同样 snake_case。
+
+### 136.1 入口
+
+只有两个入口会核对，且只对**声明了交付要求**（`commit` / `files` / `note` 任一）的工作项：
+
+- `report --state ready`（`collab/control/items.ts`，现在是异步）；
+- 键为 `task:<任务 id>:result[:n]` 的 `post`，发送者必须是这个工作项的成员（`collab/mailbox.ts`，先核对再落库）。正文末行是 `STATUS: failed` / `STATUS: blocked` 的不核对，记成「已报告、未通过交付」（`delivery.declared`）；同键同正文的重试不再核对。
+
+`report` 的其余四种状态、`handback`、别的键的 `post` 不核对。没声明要求的工作项一律不核对，行为与之前逐字段相同。
+
+### 136.2 判定（`collab/delivery/checks.ts::checkDelivery`，只读 git 与文件系统）
+
+| 项       | 通过条件                                                                                         | 失败码                                                                            | `skipped`                               |
+| -------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- | --------------------------------------- |
+| `commit` | ① `git status --porcelain` 为空；② `git rev-list --count <基线>..HEAD` > 0                       | `dirty`（`paths` 前 10 个）、`no_new_commit`、`baseline_missing`、`check_timeout` | `not_git`、`remote_host`、`no_baseline` |
+| `files`  | 每条路径解析（含符号链接）后仍在成员 cwd 内，且是普通文件                                        | `file_missing`、`file_outside`                                                    | `remote_host`                           |
+| `note`   | 正文去掉末尾 `STATUS:` 行与空白后不少于 10 个字符（`report` 看 `--summary`，`post` 看 `--body`） | `note_missing`                                                                    | —                                       |
+
+① 的范围：成员有自己的 worktree 时是整个检出；同目录且声明了 `owns` 时只看这些 pathspec；同目录无 `owns` 时看整个检出并加警告 `shared_dir`。单条 git 命令超时 15 秒，超时按该项 `failed`、码 `check_timeout`。全部 `skipped` 也算通过，`delivery.checks` 如实记录。
+
+警告（不影响通过）：`touches_others`（`baseline..HEAD` 改了同一运行里别的工作项 `owns` 命中的文件，`paths` 列文件）、`branch_changed`（当前分支不是 `expect.branch`）、`shared_dir`。
+
+### 136.3 拒收
+
+HTTP 409，`code: "delivery_rejected"`，`detail`：`{ item, accepted: false, checks[], warnings[] }`；`message` 逐项一行，末尾「修好后再报一次」。**拒收什么都不写进报告、收件箱与 PR 绑定**，只把这次结果记进 `delivery_json`（`accepted: false`，`attempts` +1）并推 `workflow.task`。通过时 `report` 的答复体多 `delivery: { accepted: true, checks, warnings }`，`delivery_json` 记 `accepted: true` 与通过时的 `headOid`。
+
+### 136.4 `delivery_json`
+
+形状见共享层 `workItemDeliverySchema`（§133.1 已定）。B2 起写入：`accepted`、`at`、`via`、`headOid`（通过时成员分支的提交，汇合用它核对「通过之后没再变」）、`attempts`、`checks`、`warnings`、`declared`、`unreported`。重试（§15.7）与换绑清空它。
+
+### 136.5 未报告状态机（只对声明了要求的工作项）
+
+事实来源不变：`wait` 的 `observe` 判出这一轮干净结束。库里**没有回报**（没有结果 `post`、最近报告不是 `ready`）时：
+
+1. 第一次：`wait` 答 `running` + `endReason: "unreported"`；core 往成员的投递队列投一条提醒（`origin: delivery-nudge`，键 `delivery-nudge:<开始时刻>:<任务 id>`，来源是协调者，正文固定英文，说明要求并指向 `armadra-hook canvas report`），并条件更新 `delivery.unreported.remindedAt`（原来为空才写，所以只投一条）。协调者节点已不在则直接升级。
+2. 再次干净结束仍没有回报：行落 `failed`，`reason = "unreported"`、`endReason = "unreported"`；core 代写一条 `blocked` 报告（`summary` 为「未报告：成员两次结束都没有交付报告。」）并记 `unreported.escalatedAt`，阶段是 `person/blocked`（§90.2 第 4 条，不改阶段函数）；协调者事件 `task-done` 的摘要带「未报告」。
+3. 最近报告是 `blocked` / `failed` / `waiting`、有待决问题或有未答的 `ask` 时不提醒也不升级，按旧方式答（`done`）。额度 / 限流停下（§134）时节点是 `blocked` 而不是干净结束，不进这条状态机。
+4. 调用点：`wait` 的轮询循环与 `TaskWatch.sweep()`（没有人在等时）。`observe` 仍不写库：它在答案里带内部字段 `pending`（`remind` / `escalate`），由调用方执行后去掉，不出现在答复里。
+5. `wait` 的句子：`running` + `unreported` 是「成员这一轮结束了但没有报告，已提醒一次。」；升级后是「成员两次结束都没有报告，已转给人。」。`WAIT_STATUSES` 不加值；`endReason: "unreported"` 现在也可能出现在 `running` 上（补 §130.3）。
+
+### 136.6 依赖边
+
+`dependencies/service.ts::judge` 的 `satisfied` 分支在放行前加一道：上游节点最近一个工作项声明了交付要求时，要 `delivery.accepted === true` 才放行；还没通过继续等（不改基准，`--after` 的 TTL 照旧兜底）；`delivery.declared` 有值或已升级时，`current` 条件按失败落（原因 `upstreamUndelivered`），`next` 条件继续等。没声明要求的不变；`dependencies/evaluate.ts` 与工作流引擎共用的判定不动。
+
+### 136.7 文本
+
+`SKILLS_REVISION` 加一：主技能「工作项与报告」加「先提交，再报告；被拒后按逐项结果修好再报；`STATUS: failed` 不核对」，「成员怎么结束的」加 `unreported` 的新含义；`wait`、`report` 的动词说明各加一句。
