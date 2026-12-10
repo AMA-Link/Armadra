@@ -127,6 +127,13 @@ export const CANVAS_USAGE = `CANVAS:
                                       (your checkout is never touched, nothing is
                                       pushed); a conflict goes back to the member,
                                       call again after it reports ready
+  agents [--agent ID]                  what each agent you may dispatch can do now:
+                                      installed, per-driver availability, login,
+                                      limits, models (read-only; look before
+                                      open-agent / team, which refuse an agent
+                                      that cannot take the task and list
+                                      alternatives; --ignore-limit skips only
+                                      the quota refusal)
   model --to ID --list                 what it could switch to: other models of
                                       the same CLI, other installed CLIs
   events [--limit N]                   read the coordinator's unacknowledged events
