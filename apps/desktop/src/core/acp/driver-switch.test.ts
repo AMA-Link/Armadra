@@ -1,3 +1,4 @@
+import { AGENT_CATALOG, type CatalogAgent } from "@armadra/shared";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { collab } from "../agent";
@@ -46,6 +47,50 @@ async function firstTurn(core: AcpCore, nodeId: string) {
   );
   return created.body as { id: string; generation: number };
 }
+
+describeUnix("switching a catalog agent's driver", () => {
+  it("answers driver_unsupported for the terminal and leaves acp as a no-op request", async () => {
+    const entry = {
+      id: "acp:switch-fixture",
+      label: "Switch",
+      mark: "Sw",
+      color: "#123456",
+      stage: "verified",
+      launch: { program: "armadra-switch-fixture", args: [] },
+      protocol: 1,
+      cli: {},
+      install: [{ kind: "detect" }],
+      docs: { install: "https://example.com/install" },
+      modes: { default: {}, "auto-edit": null, "full-auto": null, plan: null },
+      verified: {
+        load: false,
+        mcp: false,
+        modes: false,
+        models: false,
+        login: false,
+        limits: false,
+        source: "fixture",
+      },
+    } as CatalogAgent;
+    (AGENT_CATALOG as CatalogAgent[]).push(entry);
+    try {
+      open = await acpCore();
+      const nodeId = await open.node({ agentId: entry.id });
+      const response = await open.core.call(
+        "POST",
+        `/api/acp/nodes/${nodeId}/driver`,
+        { driver: "terminal" },
+      );
+      expect(response.status).toBe(400);
+      expect(JSON.stringify(response.body)).toContain("driver_unsupported");
+    } finally {
+      (AGENT_CATALOG as CatalogAgent[]).splice(
+        (AGENT_CATALOG as CatalogAgent[]).indexOf(entry),
+        1,
+      );
+    }
+  });
+});
 
 describeUnix("switching a node's driver", () => {
   it("ends one driver and resumes the same CLI session under the other, on the same row", async () => {
