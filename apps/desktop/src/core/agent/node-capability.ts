@@ -8,6 +8,7 @@ import {
   customAgent,
   definition,
   hasCapability,
+  isAcpCustom,
 } from "./registry";
 import {
   type NodeChannelFacts,
@@ -59,6 +60,8 @@ export function capabilityOn(
 ): CapabilityDenial | undefined {
   if (!hasCapability(settings, facts.agentId, capability)) {
     const custom = customAgent(settings, facts.agentId);
+    // 自己说 ACP 的条目没有可继承的声明：没打开的位就是用户没开。
+    if (isAcpCustom(custom)) return "disabled";
     if (
       custom !== undefined &&
       declared(settings, facts.agentId) &&

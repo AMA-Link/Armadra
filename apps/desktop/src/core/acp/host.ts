@@ -33,7 +33,13 @@ import {
 } from "@armadra/shared";
 
 import type { PermissionMode } from "../agent/launch";
-import { rememberAuth, rememberDegraded, storedProbe } from "../agent/probe";
+import {
+  UNVERSIONED,
+  acpOnlyAgent,
+  rememberAuth,
+  rememberDegraded,
+  storedProbe,
+} from "../agent/probe";
 import { launchTargetOf, resolveCommand } from "../agent/registry";
 import {
   agentPath,
@@ -497,8 +503,11 @@ export function forgetAcpVersions(): void {
  * 失败记录只收紧，不放宽；写不进设置不影响这一次会话。
  */
 function noteDegraded(agentId: string | undefined, bit: "load" | "mcp") {
-  if (agentId === undefined || catalogAgent(agentId) === undefined) return;
-  const version = storedProbe(agentId)?.version;
+  if (agentId === undefined || !acpOnlyAgent(agentId)) return;
+  // 目录家读不出版本就不记；自定义条目的程序常常不报版本，记在占位版本上。
+  const version =
+    storedProbe(agentId)?.version ??
+    (catalogAgent(agentId) === undefined ? UNVERSIONED : undefined);
   if (version === null || version === undefined) return;
   try {
     rememberDegraded(agentId, version, bit);
@@ -508,7 +517,7 @@ function noteDegraded(agentId: string | undefined, bit: "load" | "mcp") {
 }
 
 function noteAuth(agentId: string | undefined, required: boolean) {
-  if (agentId === undefined || catalogAgent(agentId) === undefined) return;
+  if (agentId === undefined || !acpOnlyAgent(agentId)) return;
   try {
     rememberAuth(agentId, required, new Date());
   } catch {
@@ -726,7 +735,7 @@ export async function startAcp(
             opener.mcpInjected !== true ||
             rpcCode(first) !== INVALID_PARAMS ||
             options.agentId === undefined ||
-            catalogAgent(options.agentId) === undefined
+            !acpOnlyAgent(options.agentId)
           ) {
             throw first;
           }
@@ -1038,7 +1047,7 @@ export async function negotiate(
     const message = messageOf(error);
     if (message.includes("incompatible ACP protocol version")) {
       // 目录家（设计 §3.1）：只说 v1，对端答别的版本时给结构化的拒绝。
-      if (options.agentId !== undefined && catalogAgent(options.agentId)) {
+      if (options.agentId !== undefined && acpOnlyAgent(options.agentId)) {
         const offered = /agent (\S+?),/.exec(message)?.[1];
         throw new AcpError(
           "acp_protocol_unsupported",
