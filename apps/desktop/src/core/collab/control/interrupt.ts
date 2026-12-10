@@ -54,18 +54,23 @@ export async function interrupt(
   // permission answer, not as "not found".
   const links = getContextLinks(context.database, caller.node.id).links;
   const handles = loadHandles(context.database, links);
-  let link;
+  let link: { id: string; role?: string | null };
   try {
     link = resolveLink(links, handles, wanted);
   } catch (error) {
-    if (error instanceof AddressError) {
+    // 主从链下游的帮手（契约 §140）：协调者与帮手之间没有连线，也能停它。
+    const below = helperBelow(context, caller.node.id, wanted);
+    if (below !== undefined) {
+      link = { id: below, role: "sub" };
+    } else if (error instanceof AddressError) {
       throw new Refused(
         error.status,
         error.code,
         error.refusal("--to").message,
       );
+    } else {
+      throw error;
     }
-    throw error;
   }
 
   const target = loadNode(context.database, link.id);
@@ -169,4 +174,24 @@ export async function interrupt(
     title: target.title,
     traced,
   });
+}
+
+/**
+ * 调用者作为根协调者派出的、还在跑的帮手里，按节点 id 或标题认出 `wanted`。
+ * 只认帮手：别的成员不在这条放行里。
+ */
+function helperBelow(
+  context: CollabContext,
+  rootNodeId: string,
+  wanted: string,
+): string | undefined {
+  const rows = context.database
+    .prepare(
+      "SELECT r.node_id AS id, n.title AS title FROM workflow_task_runs r " +
+        "JOIN nodes n ON n.id = r.node_id WHERE r.root_node_id = ? AND r.helper_role IS NOT NULL " +
+        "AND r.status = 'running'",
+    )
+    .all(rootNodeId) as { id: string; title: string }[];
+  const hits = rows.filter((row) => row.id === wanted || row.title === wanted);
+  return hits.length === 1 ? hits[0]?.id : undefined;
 }

@@ -351,12 +351,11 @@ describe("worker 前缀（Armadra#1091）", () => {
   it("派活的第一任务在投递时带前缀，库里存的仍是原始任务", async () => {
     const { created, written } = await deliverFirstTask("复查 src/api");
     expect(written).toContain("You are a worker dispatched by planner");
-    expect(written).toContain(`(node ${me})`);
+    // 每个 --task 都有工作项（契约 §140）：前缀带它的任务 id。
+    expect(written).toMatch(new RegExp(`\\(node ${me}, task item-`));
     expect(written).toContain("do not dispatch further agents");
     expect(written).toContain("armadra-hook canvas ask --question");
     expect(written).toContain("`STATUS: succeeded`");
-    // 没有任务 id、正文也没有结果键：不编造键。
-    expect(written).not.toContain("task:");
     expect(written.indexOf("---\n\n复查 src/api")).toBeGreaterThan(
       written.indexOf("You are a worker"),
     );
@@ -368,13 +367,12 @@ describe("worker 前缀（Armadra#1091）", () => {
 
   it("知道任务 id 就写出结果键", async () => {
     const created = result(
-      await run(me, "open-agent", { agent: "codex", task: "做这件事" }),
+      await run(me, "open-agent", {
+        agent: "codex",
+        task: "做这件事",
+        "task-id": "t-7",
+      }),
     ).id as string;
-    fixture.database
-      .prepare(
-        "INSERT INTO workflow_task_runs (task_id, coordinator_node_id, runner_id, node_id, status, started_at) VALUES (?, ?, 'r', ?, 'running', 1)",
-      )
-      .run("t-7", me, created);
     bring(created, "idle");
     await new SendPump(() => fixture.collab).drain(created);
     const written = fixture.terminal.submits[0]?.data ?? "";

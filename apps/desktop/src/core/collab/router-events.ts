@@ -364,9 +364,11 @@ export function composeCard(
   total: number,
   /** `limited` 行之后的模型建议（每个受限成员一行，`models/suggest.ts`）。 */
   suggestions: readonly string[] = [],
+  /** 收卡的是被派出的成员：这是它的帮手的事件（契约 §140）。 */
+  helperCard = false,
 ): string {
   const lines = [
-    `协调者事件：未确认 ${total} 条` +
+    `${helperCard ? "你的帮手的事件" : "协调者事件"}：未确认 ${total} 条` +
       (total > events.length ? `，本卡列出 ${events.length} 条` : "") +
       "。",
     ...events.map(eventLine),

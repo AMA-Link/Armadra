@@ -154,6 +154,11 @@ export class RouterCards {
       events,
       countOpen(database, coordinatorNodeId),
       await suggestionsFor(context, events),
+      database
+        .prepare(
+          "SELECT 1 FROM workflow_task_runs WHERE node_id = ? AND status = 'running' LIMIT 1",
+        )
+        .get(coordinatorNodeId) !== undefined,
     );
     const inserted = enqueue(database, {
       id: uuidV7(nowMs),

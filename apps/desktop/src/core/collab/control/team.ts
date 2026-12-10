@@ -64,6 +64,7 @@ import {
   warningNotes,
 } from "./delivery-args";
 import { checkRefs, grantRefs } from "../refs";
+import { readHelpers, refuseTeamForMember } from "../helpers";
 import { checkBody } from "./send";
 import {
   checkCwdText,
@@ -127,6 +128,8 @@ interface TeamRole {
   readonly expect: ParsedExpect;
   readonly owns: readonly string[];
   readonly access: "write" | "read" | undefined;
+  /** `helpers=`：这个成员允许加的帮手上限（契约 §140）。 */
+  readonly helpers: string | undefined;
 }
 
 /** 角色末尾可以追加的几段，顺序不限，除 `expect=` 外每种最多一次。 */
@@ -137,6 +140,7 @@ const ROLE_OPTIONS = [
   "expect",
   "owns",
   "access",
+  "helpers",
 ] as const;
 type RoleOption = (typeof ROLE_OPTIONS)[number];
 
@@ -218,6 +222,7 @@ function parseRole(
       `${flag} 的 owns=`,
     ),
     access: parseAccess(options.access, `${flag} 的 access=`),
+    helpers: options.helpers,
   };
 }
 
@@ -257,6 +262,8 @@ async function teamHeld(
   args: Args,
   intake: CandidateLoad | undefined,
 ): Promise<Outcome> {
+  // 被派出的成员不能用 team 开节点（契约 §140）。
+  refuseTeamForMember(context, caller);
   const specs = args.all("member");
   if (specs.length === 0) {
     throw Refusal.badRequest(
@@ -368,6 +375,9 @@ async function teamHeld(
       });
     }
   }
+  const helperModes = roster.map((role) =>
+    readHelpers(caller, role.helpers ?? args.text("helpers"), "helpers"),
+  );
   // 节点 id 先铸好：缺省 worktree 的目录与分支取工作项 id（`team-<节点 id>`）。
   const nodeIds = roster.map(() => uuidV7());
   const itemIds = nodeIds.map((id) => `team-${id}`);
@@ -678,6 +688,8 @@ async function teamHeld(
         ? originOf(caller, args)
         : { origin: pickup.origin, mandate: pickup.mandate }),
       runId: run,
+      helpers: helperModes[index] ?? "off",
+      rootNodeId: caller.node.id,
       expect: buildExpect({
         expect: effectives[index] as {
           commit: boolean;
