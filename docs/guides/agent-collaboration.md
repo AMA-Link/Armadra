@@ -259,7 +259,7 @@ ACP 是同一个 Agent 节点的另一种驱动方式，不是第二条 Agent �
 并行的写者各自在自己的 worktree 里交付通过后，协调者用 `armadra-hook canvas integrate --run <运行>`（`team` 的答复里有 `run`）把它们的分支按依赖顺序合进集成分支 `armadra/<运行>`（契约 §138）。
 
 - 合并发生在 core 自己的检出 `.worktrees/_integrate-<运行>` 里：协调者的检出、分支与工作区不会被碰，也不推送、不开 PR。要把结果带回自己的分支，由人决定。
-- 只合交付通过、有自己分支、通过之后没再变的项；其余跳过并写明原因：`NOT_ACCEPTED`、`NO_BRANCH`、`CHANGED_SINCE_ACCEPT`（让成员再报一次）、`UPSTREAM_PENDING`。动词可以重复调，已合的跳过，跳过的重新判定。
+- 只合交付通过、有自己分支、通过之后没再变的项；其余跳过并写明原因：`not_accepted`、`no_branch`、`changed_since_accept`（让成员再报一次）、`upstream_pending`。动词可以重复调，已合的跳过，跳过的重新判定。
 - 冲突时停下，把冲突交回成员：成员在自己的检出里 `git merge <集成分支>`、解决、提交、再 `report --state ready`；协调者收到事件后再调一次同一条命令续上。core 不读也不改冲突内容。
 - 集成分支包含派发时的未提交改动（快照提交）。合回自己的分支之前先提交或暂存，否则 Git 会因为本地改动将被覆盖而拒绝。
 - 合并后的检查命令只取人写在设置 `collab.integrateChecks`（`{ "<工作区 id>": "<命令>" }`）里的值，`--check` 才跑，只记退出码与耗时，不存输出；失败不回滚。

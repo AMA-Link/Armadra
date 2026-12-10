@@ -11,7 +11,7 @@
 //   * `custom:intgd`：只结束、不交付。
 //
 // 断言：
-//   * 第一次汇合：a、b 合入，c 冲突（status conflicted），d 跳过 NOT_ACCEPTED；集成分支沿第一父提交
+//   * 第一次汇合：a、b 合入，c 冲突（status conflicted），d 跳过 not_accepted；集成分支沿第一父提交
 //     是两个 merge commit；主检出的 HEAD、分支与 `git status` 前后不变；c 的任务行被交回、收到恰好
 //     一条 integrate-conflict；
 //   * c 解决并重新交付后再汇合：c 合入，集成分支三个 merge commit，d 仍 skipped，status partial；
@@ -394,11 +394,11 @@ export default async function run() {
       );
     const first = ledger();
     s.check(
-      "a、b 合入，c 冲突，d 跳过 NOT_ACCEPTED",
+      "a、b 合入，c 冲突，d 跳过 not_accepted",
       first["T-A"] === "merged" &&
         first["T-B"] === "merged" &&
         first["T-C"] === "conflicted" &&
-        first["T-D"] === "skipped:NOT_ACCEPTED",
+        first["T-D"] === "skipped:not_accepted",
       { first, out: readFileSync(go + "out1", "utf8").slice(0, 600) },
     );
     const merges = () =>
@@ -459,7 +459,7 @@ export default async function run() {
     const second = ledger();
     s.check(
       "续上后 c 合入，d 仍 skipped",
-      second["T-C"] === "merged" && second["T-D"] === "skipped:NOT_ACCEPTED",
+      second["T-C"] === "merged" && second["T-D"] === "skipped:not_accepted",
       { second, out: readFileSync(go + "out2", "utf8").slice(0, 600) },
     );
     s.check("集成分支三个 merge commit", merges().length === 3, merges());

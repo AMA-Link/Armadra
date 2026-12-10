@@ -1159,7 +1159,7 @@ describe("汇合摘要与成员汇合状态（契约 §138）", () => {
         taskId: "sess:other",
         branch: null,
         state: "skipped" as const,
-        reason: "NO_BRANCH",
+        reason: "no_branch",
         mergeOid: null,
         files: [],
       },
@@ -1226,7 +1226,7 @@ describe("汇合摘要与成员汇合状态（契约 §138）", () => {
       runId: "run1",
       branch: "armadra/a",
       state: "skipped" as const,
-      reason: "NO_BRANCH",
+      reason: "no_branch",
     };
     const skipped = build([RUN], { expect: WORK_EXPECT_X, integration: mine });
     const badge = skipped.container.querySelector(

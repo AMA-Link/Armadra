@@ -313,9 +313,9 @@ describe("integrate", () => {
       ),
     );
     expect(reasons).toEqual({
-      [a.item]: "CHANGED_SINCE_ACCEPT",
+      [a.item]: "changed_since_accept",
       [b.item]: "merged",
-      [c.item]: "NOT_ACCEPTED",
+      [c.item]: "not_accepted",
     });
     expect(answer.status).toBe("partial");
   });

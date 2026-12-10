@@ -754,28 +754,28 @@ async function integrateLocked(
     };
 
     if (!accepted) {
-      skip("NOT_ACCEPTED");
+      skip("not_accepted");
       continue;
     }
     if (!mergeable(item) || itemBranch === undefined) {
-      skip("NO_BRANCH");
+      skip("no_branch");
       continue;
     }
     const tip = await resolveBranch(git, place.root, itemBranch);
     if (tip === undefined) {
-      skip("BRANCH_MISSING");
+      skip("branch_missing");
       continue;
     }
     if (delivery?.headOid !== tip) {
       write(item, position, {
         tipOid: tip,
         state: "skipped",
-        reason: "CHANGED_SINCE_ACCEPT",
+        reason: "changed_since_accept",
       });
       answers.push({
         ...base,
         state: "skipped",
-        reason: "CHANGED_SINCE_ACCEPT",
+        reason: "changed_since_accept",
       });
       continue;
     }
@@ -792,9 +792,9 @@ async function integrateLocked(
       write(item, position, {
         tipOid: tip,
         state: "skipped",
-        reason: "UPSTREAM_PENDING",
+        reason: "upstream_pending",
       });
-      answers.push({ ...base, state: "skipped", reason: "UPSTREAM_PENDING" });
+      answers.push({ ...base, state: "skipped", reason: "upstream_pending" });
       continue;
     }
     if (dryRun || checkout === undefined) {
@@ -807,7 +807,7 @@ async function integrateLocked(
     try {
       outcome = await mergeInto(place, checkout, itemBranch, tip);
     } catch (error) {
-      const reason = "GIT_ERROR";
+      const reason = "git_error";
       write(item, position, { tipOid: tip, state: "skipped", reason });
       answers.push({ ...base, state: "skipped", reason });
       warnings.push({
@@ -824,7 +824,7 @@ async function integrateLocked(
       write(item, position, {
         tipOid: tip,
         state: "merged",
-        reason: outcome.contained ? "ALREADY_CONTAINED" : null,
+        reason: outcome.contained ? "already_contained" : null,
         mergeOid: outcome.mergeOid,
       });
       updateIntegrationRun(database, input.runId, { headOid }, nowMs());
@@ -832,7 +832,7 @@ async function integrateLocked(
         ...base,
         state: "merged",
         ...(outcome.mergeOid === null ? {} : { mergeOid: outcome.mergeOid }),
-        ...(outcome.contained ? { reason: "ALREADY_CONTAINED" } : {}),
+        ...(outcome.contained ? { reason: "already_contained" } : {}),
       });
       continue;
     }

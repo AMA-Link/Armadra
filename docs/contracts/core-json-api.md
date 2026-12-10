@@ -6968,15 +6968,15 @@ HTTP 409，`code: "delivery_rejected"`，`detail`：`{ item, accepted: false, ch
 
 | 判定                                                                                          | 结果                                                 |
 | --------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `delivery.accepted` 不为真（或成员自己报了 `failed` / `blocked`；没声明交付要求的项也在此列） | `skipped`，`NOT_ACCEPTED`                            |
-| 没有自己的 worktree 分支                                                                      | `skipped`，`NO_BRANCH`                               |
-| 分支不存在                                                                                    | `skipped`，`BRANCH_MISSING`                          |
-| 分支顶端 ≠ `delivery.headOid`                                                                 | `skipped`，`CHANGED_SINCE_ACCEPT`（要成员再报一次）  |
-| 上游项（有自己分支的）不是 `merged`                                                           | `skipped`，`UPSTREAM_PENDING`                        |
-| 顶端已是集成分支的祖先                                                                        | `merged`，`reason: ALREADY_CONTAINED`，无 `mergeOid` |
+| `delivery.accepted` 不为真（或成员自己报了 `failed` / `blocked`；没声明交付要求的项也在此列） | `skipped`，`not_accepted`                            |
+| 没有自己的 worktree 分支                                                                      | `skipped`，`no_branch`                               |
+| 分支不存在                                                                                    | `skipped`，`branch_missing`                          |
+| 分支顶端 ≠ `delivery.headOid`                                                                 | `skipped`，`changed_since_accept`（要成员再报一次）  |
+| 上游项（有自己分支的）不是 `merged`                                                           | `skipped`，`upstream_pending`                        |
+| 顶端已是集成分支的祖先                                                                        | `merged`，`reason: already_contained`，无 `mergeOid` |
 | 其余                                                                                          | 合并                                                 |
 
-`skipped` 的项下一次调用重新判定。合并由 Git 队列动作 `mergeBranch`（core 内部，不进 HTTP schema）在集成检出里一个动作做完：`merge --no-ff --no-edit -m "Merge <分支>"`；有冲突时收集冲突文件（最多 50 条）并 `merge --abort`，核对 HEAD 回到合并之前。进入时先自愈：残留的 `MERGE_HEAD` 就 abort，工作区不干净就 `reset --hard` 并清未跟踪文件（这条检出里没有人的东西）。Git 报错的项 `skipped`，`GIT_ERROR`，停。合并提交的作者是 `Armadra <armadra@localhost>`。
+`skipped` 的项下一次调用重新判定。合并由 Git 队列动作 `mergeBranch`（core 内部，不进 HTTP schema）在集成检出里一个动作做完：`merge --no-ff --no-edit -m "Merge <分支>"`；有冲突时收集冲突文件（最多 50 条）并 `merge --abort`，核对 HEAD 回到合并之前。进入时先自愈：残留的 `MERGE_HEAD` 就 abort，工作区不干净就 `reset --hard` 并清未跟踪文件（这条检出里没有人的东西）。Git 报错的项 `skipped`，`git_error`，停。合并提交的作者是 `Armadra <armadra@localhost>`。
 
 ### 138.4 冲突交回成员
 
