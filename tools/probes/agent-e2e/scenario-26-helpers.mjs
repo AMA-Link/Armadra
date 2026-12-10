@@ -7,7 +7,9 @@
 //   * 帮手再加帮手被拒（helpers_off）；成员不带 `--helper` 被拒；
 //   * 成员还有帮手在跑时 `report --state ready` 被拒（helpers_running）；
 //   * 帮手 `report` 之后事件落在成员名下、协调者名下没有；
-//   * `--helpers off` 派出的成员 `open-agent` 被拒（helpers_off）。
+//   * `--helpers off` 派出的成员 `open-agent` 被拒（helpers_off）；
+//   * `--fork self`（#1124，契约 §141）：lead 的假 CLI 报过会话 id，同一家有 fork 行，
+//     新节点记 `agent.fork`；与 `--resume` 同给被拒。
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -456,6 +458,41 @@ export default async function run() {
       refused.code !== 0 && /helpers_off/.test(out(refused)),
       SAY(refused),
     );
+
+    // 7. 分叉：lead 的假 CLI 报过会话 id，`--fork self` 原生分叉（同一家、有 fork 行）。
+    const forked = await hookNode(
+      lead,
+      "canvas",
+      "open-agent",
+      "--agent",
+      "custom:refsnode",
+      "--fork",
+      "self",
+      "--task",
+      "continue from here",
+    );
+    const forkedRows = query(
+      "SELECT json_extract(data_json, '$.agent.fork') AS fork FROM nodes WHERE json_extract(data_json, '$.agent.fork') IS NOT NULL",
+    );
+    s.check(
+      "--fork self 原生分叉：新节点记着源会话 id",
+      forked.code === 0 &&
+        forkedRows.length === 1 &&
+        String(forkedRows[0].fork).length > 0,
+      { out: SAY(forked), forkedRows },
+    );
+    const both = await hookNode(
+      lead,
+      "canvas",
+      "open-agent",
+      "--agent",
+      "custom:refsnode",
+      "--fork",
+      "self",
+      "--resume",
+      "x",
+    );
+    s.check("--fork 与 --resume 同给被拒", both.code !== 0, SAY(both));
   } catch (error) {
     s.fail(error);
   } finally {
