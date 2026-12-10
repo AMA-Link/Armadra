@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { isLimitBlock } from "@armadra/shared";
 
 import { canResume, canSelectModel } from "../../agent/launch";
-import { hasCapability } from "../../agent/registry";
+import { nodeCapability, nodeDriver } from "../../agent/node-capability";
 import { getAgentStatus, isAwaitingHuman } from "../../agent/status";
 import { getContextLinks } from "../../canvas/context-links";
 import { loadBoard, saveBoard } from "../../canvas/documents";
@@ -99,15 +99,6 @@ export function readReason(value: string | undefined): string | null {
     throw fail(400, "bad_request", "--reason 最多 100 个字。");
   }
   return reason;
-}
-
-function driverOf(database: DatabaseSync, nodeId: string): "terminal" | "acp" {
-  const sessionId = loadSession(database, nodeId)?.sessionId;
-  if (sessionId === undefined) return "terminal";
-  const row = database
-    .prepare("SELECT backend_kind FROM terminal_sessions WHERE id = ?")
-    .get(sessionId) as { backend_kind?: string } | undefined;
-  return row?.backend_kind === "acp" ? "acp" : "terminal";
 }
 
 export function modelOf(data: Record<string, unknown>): string | null {
@@ -276,7 +267,7 @@ export async function switchModel(
       `「${target.title}」不是带 Agent 的终端节点，没有可以换的模型。`,
     );
   }
-  const driver = driverOf(database, target.id);
+  const driver = nodeDriver(database, target);
   const from = modelOf(target.data);
   const terminals = context.terminals;
   if (driver === "terminal") {
@@ -465,7 +456,7 @@ export async function model(
   }
   if (
     caller.node.agentId !== null &&
-    !hasCapability(context.settings, caller.node.agentId, "contextLink")
+    nodeCapability(context, caller.node, "contextLink") !== undefined
   ) {
     throw fail(403, "forbidden", "这个 Agent 的节点连线能力被关掉了。");
   }

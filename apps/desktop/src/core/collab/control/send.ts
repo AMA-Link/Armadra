@@ -5,12 +5,15 @@ import { askVia, briefedBody } from "../worker-brief";
 import { expectedProcesses, paneRunsAgent } from "../../agent/launch";
 import {
   baseAgent,
-  channelUnbound,
-  hasCapability,
   startsSilently,
-  nodeStateChannel,
   refreshNodeState,
 } from "../../agent/registry";
+import {
+  linkDeniedText,
+  nodeCapability,
+  nodeFacts,
+  stateChannelOn,
+} from "../../agent/node-capability";
 import {
   OBSERVED_QUIET,
   type TargetState,
@@ -560,7 +563,7 @@ export async function attempt(
       state = "idle";
       targetStateLabel = OBSERVED_QUIET;
       firstDelivery = true;
-    } else if (hasStateChannel(context, target, live.session.sessionId)) {
+    } else if (hasStateChannel(context, target)) {
       return queueOrRefuse(
         context,
         item,
@@ -1042,17 +1045,18 @@ function authorize(
   }
   // 能力位：双方的 `contextLink` 都得开着。自定义 Agent 可以关掉它，而关掉的
   // 意思是「别人读不到我，也别往我这儿写」。
-  if (
-    source.agentId !== null &&
-    !hasCapability(context.settings, source.agentId, "contextLink")
-  ) {
-    throw refuse("DRIVE_DENIED", "这个 Agent 的节点连线能力被关掉了。");
-  }
-  if (
-    target.agentId !== null &&
-    !hasCapability(context.settings, target.agentId, "contextLink")
-  ) {
-    throw refuse("DRIVE_DENIED", `「${target.title}」的节点连线能力被关掉了。`);
+  // 按节点此刻的驱动判（契约「按驱动判能力」）：终端里的 agy 没有注入，连线不成立。
+  for (const [node, who] of [
+    [source, "这个 Agent"],
+    [target, `「${target.title}」`],
+  ] as const) {
+    const reason =
+      node.agentId === null
+        ? undefined
+        : nodeCapability(context, node, "contextLink");
+    if (reason !== undefined) {
+      throw refuse("DRIVE_DENIED", linkDeniedText(reason, who), { reason });
+    }
   }
   // scope。今天本机只有 owner，判定恒真；入口现在就放上去，理由与
   // `server-accounts-and-sharing.md` §4.4 相同——等到有第二个 principal 再找
@@ -1086,7 +1090,7 @@ async function gate(
     if (
       target.nodeType !== "terminal" ||
       target.agentId === null ||
-      !hasCapability(context.settings, target.agentId, "contextLink")
+      nodeCapability(context, target, "contextLink") !== undefined
     )
       throw refuse("DRIVE_DENIED", "Target no longer permits Agent execution");
   } else {
@@ -1176,22 +1180,10 @@ export function acceptsFromSubs(target: NodeRef): boolean {
  * 自定义 Agent 按 base 问，与门链上其它几条一致；没有 agent 的裸终端没有通道，
  * 它永远走 §4.3 的 `--unverified` 那条路。
  */
-function hasStateChannel(
-  context: CollabContext,
-  target: NodeRef,
-  sessionId?: string,
-): boolean {
-  if (target.agentId === null) return false;
-  // 按节点判，不只按 provider：SSH 节点、版本不够的节点上，这家 CLI 的通道可能
-  // 不成立，一直排队等一条不会来的首报只会等到过期（审查 P1-6）。
+function hasStateChannel(context: CollabContext, target: NodeRef): boolean {
+  const facts = nodeFacts(context, target);
   return (
-    nodeStateChannel(baseAgent(context.settings, target.agentId), {
-      remote:
-        sessionId === undefined
-          ? false
-          : (context.terminals?.remote?.(sessionId) ?? false),
-      unbound: channelUnbound(target.id),
-    }) !== undefined
+    facts !== undefined && stateChannelOn(context.settings, facts) !== undefined
   );
 }
 

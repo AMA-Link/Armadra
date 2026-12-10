@@ -7,7 +7,8 @@ import {
   definition,
   resolveCommand,
 } from "../agent/registry";
-import { loadNode, loadSession } from "../collab/nodes";
+import { loadNode } from "../collab/nodes";
+import { nodeDriver } from "../agent/node-capability";
 import { type AgentModel, menuFor } from "./agents";
 import { emptyCatalog } from "./catalog";
 import { modelsDomain } from "./index";
@@ -74,15 +75,6 @@ function limitedAgents(database: DatabaseSync): Set<string> {
   return new Set(rows.map((row) => row.agent_id));
 }
 
-function driverOf(database: DatabaseSync, nodeId: string): "terminal" | "acp" {
-  const sessionId = loadSession(database, nodeId)?.sessionId;
-  if (sessionId === undefined) return "terminal";
-  const row = database
-    .prepare("SELECT backend_kind FROM terminal_sessions WHERE id = ?")
-    .get(sessionId) as { backend_kind?: string } | undefined;
-  return row?.backend_kind === "acp" ? "acp" : "terminal";
-}
-
 function currentOf(data: Record<string, unknown>): string | null {
   const agent = data.agent;
   if (agent === null || typeof agent !== "object") return null;
@@ -100,7 +92,7 @@ export async function suggestFor(
   if (node === undefined || node.nodeType !== "terminal") return undefined;
   const agentId = node.agentId;
   if (agentId === null) return undefined;
-  const driver = driverOf(database, nodeId);
+  const driver = nodeDriver(database, node);
   const acp = driver === "acp" ? deps.acpModels(nodeId) : undefined;
   const current = currentOf(node.data) ?? acp?.currentModelId ?? null;
 

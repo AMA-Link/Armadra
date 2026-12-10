@@ -1,5 +1,5 @@
 import { adapterFor } from "../acp/adapters";
-import { baseAgent, hasCapability } from "../agent/registry";
+import { capabilityOn } from "../agent/node-capability";
 import { acpSurfaceAvailable } from "../collab/control/agent-driver";
 import {
   readModel,
@@ -10,7 +10,6 @@ import { cleanTitle } from "../collab/control/board";
 import { Args, Refusal, Refused } from "../collab/refusals";
 import type { CollabContext } from "../collab/service";
 import { CoreFailure } from "../http/errors";
-import { isInjected } from "../hook/install/inject";
 import type { NewTargetSpec } from "./bundle";
 
 /**
@@ -84,23 +83,26 @@ export function validateNewTarget(
   try {
     const agentIdRaw = text(raw, "agentId");
     const agentId = requireAgent(context, agentIdRaw, "target.agentId 必填");
-    if (!hasCapability(context.settings, agentId, "contextLink")) {
+    const surface = text(raw, "surface");
+    if (surface !== "terminal" && surface !== "acp") {
+      throw Refusal.badRequest("target.surface 只能是 terminal 或 acp。");
+    }
+    // 按形态判连线能力（契约「按驱动判能力」）。没有画布注入的内置 CLI（契约
+    // §120）：终端里没有技能、没有 MCP，读不到交接，目标也报不出「已读」，只能开成
+    // ACP（那里 `canvas_handoff_read` 走 MCP）。
+    const denied = capabilityOn(
+      context.settings,
+      { agentId, driver: surface },
+      "contextLink",
+    );
+    if (denied === "undeclared" || denied === "disabled") {
       throw new Refused(
         400,
         "target_agent_unsupported",
         `${agentId} 不支持上下文连线，不能作为交接目标。`,
       );
     }
-    const surface = text(raw, "surface");
-    if (surface !== "terminal" && surface !== "acp") {
-      throw Refusal.badRequest("target.surface 只能是 terminal 或 acp。");
-    }
-    // 没有画布注入的内置 CLI（契约 §120）：终端里没有技能、没有 MCP，读不到交接，
-    // 目标也报不出「已读」。只能开成 ACP（那里 `canvas_handoff_read` 走 MCP）。
-    if (
-      surface === "terminal" &&
-      !isInjected(baseAgent(context.settings, agentId))
-    ) {
+    if (denied === "no_injection") {
       throw new Refused(
         400,
         "target_surface_unsupported",

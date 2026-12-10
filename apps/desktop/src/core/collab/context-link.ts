@@ -1,6 +1,6 @@
 import { closeSync, openSync, readSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { hasCapability } from "../agent/registry";
+import { nodeCapability } from "../agent/node-capability";
 import { getAgentStatus } from "../agent/status";
 import { hasOpenApproval } from "../agent/approvals";
 import { type TargetState, targetState } from "../agent/target-state";
@@ -134,7 +134,7 @@ export async function runContextLink(
 ): Promise<string> {
   if (
     caller.node.agentId?.startsWith("custom:") === true &&
-    !hasCapability(context.settings, caller.node.agentId, "contextLink")
+    nodeCapability(context, caller.node, "contextLink") !== undefined
   ) {
     throw Refusal.forbidden(
       "Node context links are disabled for this custom Agent",

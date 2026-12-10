@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { hasCapability } from "../agent/registry";
+import {
+  type CapabilityDenial,
+  nodeCapability,
+} from "../agent/node-capability";
 import type { ContextLink } from "../canvas/context-links";
 import { getContextLinks } from "../canvas/context-links";
 import { type Caller, type NodeRef, loadNode } from "../collab/nodes";
@@ -62,9 +65,12 @@ export async function runBrowserVerb(
       `\`${verb}\` 需要本运行时签发的节点令牌；这个终端没有，已拒绝。`,
     );
   }
-  if (!capabilityAllowed(context, caller.node.agentId)) {
+  const denied = capabilityDenied(context, caller.node);
+  if (denied !== undefined) {
     throw Refusal.forbidden(
-      "这个 Agent 的 `browser` 能力已被禁用，浏览器动词不可用。",
+      denied === "no_injection"
+        ? "这个 Agent 的终端里没有画布注入，浏览器动词不可用。"
+        : "这个 Agent 的 `browser` 能力已被禁用，浏览器动词不可用。",
     );
   }
 
@@ -243,14 +249,14 @@ function activity(
   };
 }
 
-function capabilityAllowed(
+function capabilityDenied(
   context: BrowserContext,
-  agentId: string | null,
-): boolean {
+  node: NodeRef,
+): CapabilityDenial | undefined {
   // A plain terminal is a person at a shell, not an agent with a capability
   // list; the human half of "人与 Agent 共用会话".
-  if (agentId === null) return true;
-  return hasCapability(context.settings, agentId, "browser");
+  if (node.agentId === null) return undefined;
+  return nodeCapability(context, node, "browser");
 }
 
 /** The linked browser node this verb should act on. */

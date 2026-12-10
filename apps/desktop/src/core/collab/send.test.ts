@@ -196,11 +196,11 @@ describe("the gate chain", () => {
     });
   });
 
-  // 无注入的内置 CLI（`NON_INJECTED_AGENT_IDS` 里的每一家）：它在 ACP 下跑完一轮、被切到终端之后，门链看到的是
-  // 「没报过」（`driveTarget` 不把 ACP 留下的行算数），而这个 CLI 的注册表里没有
-  // 状态通道——只剩显式的 `--unverified`，不会因为旧行写着「空闲」就放行。
+  // 无注入的内置 CLI（`NON_INJECTED_AGENT_IDS` 里的每一家）：它在 ACP 下跑完一轮、被切到
+  // 终端之后，连线能力位按**现在**的驱动判（契约「按驱动判能力」，#1010）：终端里没有
+  // 注入，第一道门就拒，不靠后面的状态通道门兜底；旧行写着「空闲」也不会放行。
   it.each([...NON_INJECTED_AGENT_IDS])(
-    "refuses a terminal %s that was just switched over from ACP",
+    "refuses a terminal %s that was just switched over from ACP with DRIVE_DENIED / no_injection",
     async (id) => {
       const agy = fixture.agentNode("Peer", id);
       const agySession = fixture.session(agy, id);
@@ -215,12 +215,27 @@ describe("the gate chain", () => {
         driveGeneration: 0,
       } as never);
       const refused = refusal(await run(me, "send", { to: agy, body: "做" }));
-      expect(refused.code).toBe("TARGET_STATE_UNVERIFIED");
+      expect(refused.code).toBe("DRIVE_DENIED");
+      expect(refused.message).toContain("没有画布注入");
+      expect(refused.detail).toMatchObject({ reason: "no_injection" });
       expect(fixture.terminal.submits).toHaveLength(0);
-      // 同一个节点只在 ACP 驱动下才有状态来源，终端里等不到第一条上报——所以也不
-      // 是「排队等」。
     },
   );
+
+  it("a terminal agy as the caller is refused too, and the same agy over ACP passes the link gate", async () => {
+    const agy = fixture.agentNode("Agy", "agy");
+    const agySession = fixture.session(agy, "agy");
+    fixture.link(agy, peer);
+    const refused = refusal(await run(agy, "send", { to: peer, body: "做" }));
+    expect(refused.code).toBe("DRIVE_DENIED");
+    expect(refused.detail).toMatchObject({ reason: "no_injection" });
+    // 同一个节点切成 ACP 会话之后，能力位成立（后面的门另说）。
+    fixture.database
+      .prepare("UPDATE terminal_sessions SET backend_kind = 'acp' WHERE id = ?")
+      .run(agySession);
+    const second = await run(agy, "send", { to: peer, body: "做" });
+    expect(second.ok || refusal(second).code !== "DRIVE_DENIED").toBe(true);
+  });
 
   // grok 有状态通道（会话文件，契约 §123）：ACP 切到终端之后，门链同样看到「没报
   // 过」，但这是「等第一条」，不是「没有通道」——排队，不当成无适配拒绝。

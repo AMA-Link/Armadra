@@ -1,4 +1,4 @@
-import { hasCapability } from "../agent/registry";
+import { nodeCapability } from "../agent/node-capability";
 import { getContextLinks } from "../canvas/context-links";
 import { uuidV7 } from "../workspaces/support";
 import {
@@ -98,11 +98,13 @@ export async function runMailbox(
       "Mailbox requires an agent terminal node.",
     );
   }
-  if (!hasCapability(context.settings, caller.node.agentId, "contextLink")) {
-    throw refuse(
+  const callerDenied = nodeCapability(context, caller.node, "contextLink");
+  if (callerDenied !== undefined) {
+    throw new Refused(
       403,
       "context_link_disabled",
       "Context links are disabled for this Agent.",
+      { reason: callerDenied },
     );
   }
   const now = nowSeconds(context);
@@ -191,11 +193,13 @@ function resolveRecipient(
       "Target must be another agent terminal.",
     );
   }
-  if (!hasCapability(context.settings, target.agentId, "contextLink")) {
-    throw refuse(
+  const targetDenied = nodeCapability(context, target, "contextLink");
+  if (targetDenied !== undefined) {
+    throw new Refused(
       403,
       "target_context_link_disabled",
       "Context links are disabled for the target Agent.",
+      { reason: targetDenied },
     );
   }
   return target;
