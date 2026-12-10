@@ -53,9 +53,9 @@ function report(event, extra) {
     timeout: 10000,
   });
 }
-function canvas(args) {
+function canvas(args, cap) {
   const out = spawnSync(hook, ["canvas", ...args], { encoding: "utf8", timeout: 20000 });
-  fs.appendFileSync(trace, __NAME__ + " canvas " + args[0] + " -> " + JSON.stringify((out.stdout || out.stderr || "").slice(0, 300)) + "\n");
+  fs.appendFileSync(trace, __NAME__ + " canvas " + args[0] + " -> " + JSON.stringify((out.stdout || out.stderr || "").slice(0, cap || 300)) + "\n");
   return out;
 }
 report("SessionStart");
@@ -86,12 +86,22 @@ setTimeout(() => {
   canvas(["open-agent", "--agent", "custom:limlimit", "--title", "limit", "--task-id", "T-LIMIT", "--task", "TASK-LIMIT do the thing"]);
   canvas(["open-agent", "--agent", "custom:limready", "--title", "ready1", "--task-id", "T-READY1", "--task", "TASK-READY do the thing"]);
   canvas(["open-agent", "--agent", "custom:limready", "--title", "ready2", "--task-id", "T-READY2", "--task", "TASK-READY do the thing"]);
+  canvas(["open-agent", "--agent", "custom:limquota", "--title", "quota", "--task-id", "T-QUOTA", "--task", "TASK-QUOTA do the thing"]);
 }, 3000);
+// 场景 22 续（契约「canvas agents 与选前预检」）：一个成员停在 quota（state 档）上之后，
+// 协调者看得到这家带 limit，再向同一家 open-agent 被拒并拿到替代；--ignore-limit 只跳过这一条。
+let preflightDone = false;
 // 场景 22 续（契约 §135）：被限流之后协调者看能换什么、演练一次就地换模型。
 let modelTries = 0;
 const modelTimer = setInterval(() => {
   // 被限流之前不碰：先放行信号文件出现（场景在看到 limited 事件后写）。
   if (!fs.existsSync(trace + ".go")) return;
+  if (!preflightDone && fs.existsSync(trace + ".quota")) {
+    preflightDone = true;
+    canvas(["agents", "--agent", "custom:limquota"], 2000);
+    canvas(["open-agent", "--agent", "custom:limquota", "--title", "quota2", "--task", "TASK-QUOTA-2"], 2000);
+    canvas(["open-agent", "--agent", "custom:limquota", "--title", "quota3", "--task", "TASK-QUOTA-3", "--ignore-limit", "--dry-run"], 2000);
+  }
   modelTries += 1;
   const dry = canvas(["model", "--to", "limit", "--model", "probe-model", "--dry-run"]);
   if ((dry.stdout || "").includes("演练") || modelTries >= 40) {
@@ -116,6 +126,18 @@ messages((line) => {
   report("UserPromptSubmit", { prompt: line });
   setTimeout(() => {
     report("StopFailure", { error: "rate_limit" });
+    process.stdout.write("❯ \n");
+  }, 500);
+});
+`;
+
+const QUOTA = String.raw`#!/usr/bin/env node
+${COMMON}
+messages((line) => {
+  fs.appendFileSync(trace, "quota got " + JSON.stringify(line.slice(0, 120)) + "\n");
+  report("UserPromptSubmit", { prompt: line });
+  setTimeout(() => {
+    report("StopFailure", { error: "billing_error" });
     process.stdout.write("❯ \n");
   }, 500);
 });
@@ -163,6 +185,7 @@ export default async function run() {
     const boss = write("limboss", BOSS);
     const limit = write("limlimit", LIMIT);
     const ready = write("limready", READY);
+    const quota = write("limquota", QUOTA);
     const environment = {
       ...process.env,
       HOME: home,
@@ -205,6 +228,7 @@ export default async function run() {
             custom("custom:limboss", boss),
             custom("custom:limlimit", limit),
             custom("custom:limready", ready),
+            custom("custom:limquota", quota),
           ],
         },
       },
@@ -282,9 +306,11 @@ export default async function run() {
     const limitNode = await nodeTitled("limit");
     const ready1 = await nodeTitled("ready1");
     const ready2 = await nodeTitled("ready2");
+    const quotaNode = await nodeTitled("quota");
     await start(limitNode, limit);
     await start(ready1, ready);
     await start(ready2, ready);
+    await start(quotaNode, quota);
 
     const traceText = () =>
       existsSync(trace) ? readFileSync(trace, "utf8") : "";
@@ -348,11 +374,19 @@ export default async function run() {
       note("事件表", query("SELECT id, kind, item_id FROM router_events"));
       throw error;
     });
+    await waitFor(
+      "停在 quota 上的成员记成 blocked / quota",
+      () =>
+        statusOf(quotaNode.id)?.block_reason === "quota" ? true : undefined,
+      { timeout: 90_000, interval: 1000 },
+    );
+    writeFileSync(trace + ".quota", "quota");
     writeFileSync(trace + ".go", "go");
+    const rateLimited = () =>
+      limitedEvents().filter((event) => event.id.includes(":rate_limited:"));
     s.check(
-      "恰好一条 limited 事件，id 带原因",
-      limitedEvents().length === 1 &&
-        limitedEvents()[0].id.includes(":rate_limited:"),
+      "限流成员恰好一条 limited 事件，id 带原因",
+      rateLimited().length === 1,
       limitedEvents(),
     );
 
@@ -384,6 +418,53 @@ export default async function run() {
         (line) => line.includes("演练") && line.includes("probe-model"),
       ),
       modelLines,
+    );
+    await waitFor(
+      "协调者的 canvas agents 与选前预检有结果",
+      () =>
+        traceText().includes("limboss canvas open-agent") &&
+        traceText()
+          .split("\n")
+          .filter((line) => line.startsWith("limboss canvas open-agent"))
+          .length >= 5
+          ? true
+          : undefined,
+      { timeout: 120_000, interval: 1000 },
+    ).catch(() => undefined);
+    const bossLines = traceText()
+      .split("\n")
+      .filter((line) => line.startsWith("limboss canvas "));
+    s.check(
+      "canvas agents 里这家带 limit.quota",
+      bossLines.some(
+        (line) =>
+          line.startsWith("limboss canvas agents") &&
+          line.includes("custom:limquota") &&
+          line.includes("quota"),
+      ),
+      bossLines,
+    );
+    s.check(
+      "再向同一家 open-agent 被拒：agent_unavailable / limited，带替代",
+      bossLines.some(
+        (line) =>
+          line.startsWith("limboss canvas open-agent") &&
+          line.includes("agent_unavailable") &&
+          line.includes("limited") &&
+          line.includes("alternatives"),
+      ),
+      bossLines,
+    );
+    s.check(
+      "被拒没有建节点；--ignore-limit 只跳过这一条（演练通过）",
+      !(await document()).nodes.some((node) => node.title === "quota2") &&
+        bossLines.some(
+          (line) =>
+            line.startsWith("limboss canvas open-agent") &&
+            line.includes("演练") &&
+            line.includes("custom:limquota"),
+        ),
+      bossLines,
     );
     s.check(
       "演练没有改节点的模型",
