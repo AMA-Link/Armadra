@@ -27,6 +27,7 @@ import {
   i64,
   msg,
   oneof,
+  optionalString,
   str,
   strings,
   u32,
@@ -169,6 +170,11 @@ export interface AgentLaunchSpec {
   permissionMode: string;
   modelId: string;
   accountId: string;
+  /**
+   * 建计划时节点的驱动：`"acp"`；缺席是终端。`optional` 标量缺席不进线上，所以终端
+   * 计划的 JSON 与摘要同加这个字段之前逐字节相同。
+   */
+  driver?: string | undefined;
 }
 
 /**
@@ -356,6 +362,7 @@ export const AgentLaunchSpecSchema = describe<AgentLaunchSpec>(
     permissionMode: str,
     modelId: str,
     accountId: str,
+    driver: optionalString,
   },
 );
 

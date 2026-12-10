@@ -1,4 +1,5 @@
-import { hasCapability, baseAgent } from "../agent/registry";
+import { nodeCapability, nodeDriver } from "../agent/node-capability";
+import { baseAgent } from "../agent/registry";
 import { getAgentStatus } from "../agent/status";
 import { getContextLinks } from "../canvas/context-links";
 import {
@@ -279,7 +280,7 @@ function identity(
     typeof node.data.ssh === "object"
       ? String((node.data.ssh as { hostId?: unknown }).hostId ?? "")
       : undefined;
-  if (!hasCapability(context.settings, agent, "contextLink")) {
+  if (nodeCapability(context, node, "contextLink") !== undefined) {
     throw forbidden("Context links are disabled for this Agent");
   }
   const status = getAgentStatus(context.database, nodeId);
@@ -334,7 +335,8 @@ function refuseUnreachableAcpTarget(
   agentId: string,
 ): void {
   const node = loadNode(context.database, nodeId);
-  if (node === undefined || driverOf(node.data) !== "acp") return;
+  if (node === undefined || nodeDriver(context.database, node) !== "acp")
+    return;
   if (!acpReadsCanvas(context, agentId)) {
     throw new CoreFailure(
       400,
@@ -348,14 +350,6 @@ function refuseUnreachableAcpTarget(
  * 新开目标在包里的占位身份：节点与会话还不存在（空 id、代次 0），其余照规格
  * 写——Agent、模型、标题，以及它将在工作空间所在的主机与根目录里起来。
  */
-/** 节点现在的驱动（`data.agent.driver`）：`acp` 或没写（终端）。 */
-function driverOf(data: Record<string, unknown>): string | undefined {
-  const agent = data.agent;
-  if (agent === null || typeof agent !== "object") return undefined;
-  const driver = (agent as { driver?: unknown }).driver;
-  return typeof driver === "string" ? driver : undefined;
-}
-
 /** 目标节点读交接走的通道：按它**现在**的驱动，ACP 与终端在 accept 之后可能换过。 */
 function channelFor(
   context: CollabContext,
@@ -366,7 +360,7 @@ function channelFor(
   return handoffChannel(
     context.settings,
     agentId,
-    node === undefined ? undefined : driverOf(node.data),
+    node === undefined ? undefined : nodeDriver(context.database, node),
   );
 }
 
@@ -967,7 +961,7 @@ export function accept(
   if (node === undefined) throw badRequest("Source node was removed");
   if (
     node.agentId !== source.agentId ||
-    !hasCapability(context.settings, source.agentId, "contextLink")
+    nodeCapability(context, node, "contextLink") !== undefined
   ) {
     throw forbidden("Source context capability changed");
   }
@@ -1110,7 +1104,7 @@ async function acceptNewTarget(
     if (node === undefined) throw badRequest("Source node was removed");
     if (
       node.agentId !== source.agentId ||
-      !hasCapability(context.settings, source.agentId, "contextLink")
+      nodeCapability(context, node, "contextLink") !== undefined
     ) {
       throw forbidden("Source context capability changed");
     }
@@ -1318,7 +1312,7 @@ export async function readForCaller(
   if (source === undefined) throw forbidden("Source access was removed");
   if (
     source.agentId !== view.bundle.source.agentId ||
-    !hasCapability(context.settings, view.bundle.source.agentId, "contextLink")
+    nodeCapability(context, source, "contextLink") !== undefined
   ) {
     throw forbidden("Source context access was removed");
   }

@@ -267,6 +267,13 @@ function normalizeTarget(target: AutomationTarget): void {
   for (const argument of launch.args) {
     if (!validText(argument, 4096, true)) throw invalid("参数不合法");
   }
+  // 冻结的驱动只有 `acp` 与缺省（终端）；`terminal` 归一成缺省，终端计划的字节不变。
+  if (launch.driver === "" || launch.driver === "terminal") {
+    delete launch.driver;
+  }
+  if (launch.driver !== undefined && launch.driver !== "acp") {
+    throw invalid("Agent 启动定义的驱动只能是 acp 或缺省");
+  }
   launch.accountId = "default";
   if (target.coldStartPolicy === AutomationColdStartPolicy.UNSPECIFIED) {
     target.coldStartPolicy = AutomationColdStartPolicy.SKIP;

@@ -1,4 +1,4 @@
-import { hasCapability } from "../../agent/registry";
+import { nodeCapability } from "../../agent/node-capability";
 import { getContextLinks } from "../../canvas/context-links";
 import { uuidV7 } from "../../workspaces/support";
 import { ASK_KEY_PREFIX, TTL_SECONDS } from "../mailbox";
@@ -36,11 +36,13 @@ function requireAgent(context: CollabContext, caller: Caller): void {
   if (caller.node.nodeType !== "terminal" || caller.node.agentId === null) {
     throw refuse(403, "caller_not_agent", "只有终端 Agent 节点能用这个动词。");
   }
-  if (!hasCapability(context.settings, caller.node.agentId, "contextLink")) {
-    throw refuse(
+  const denied = nodeCapability(context, caller.node, "contextLink");
+  if (denied !== undefined) {
+    throw new Refused(
       403,
       "context_link_disabled",
       "这个 Agent 的节点连线能力被关掉了。",
+      { reason: denied },
     );
   }
 }

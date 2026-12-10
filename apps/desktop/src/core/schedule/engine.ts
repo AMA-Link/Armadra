@@ -315,7 +315,12 @@ export class ScheduleEngine {
       config.target as AutomationTarget,
     );
     if (status.state === "unsupported") {
-      throw new ScheduleError("unsupported", "这个目标现在用不了");
+      throw new ScheduleError(
+        "unsupported",
+        status.reason === undefined
+          ? "这个目标现在用不了"
+          : `这个目标现在用不了（${status.reason}）`,
+      );
     }
     if (
       plan.state === AutomationPlanState.ACTIVE &&

@@ -317,6 +317,7 @@ describe("Agent 目标的探测", () => {
         expect(await dispatcher.supports(agentTargetOf())).toEqual({
           state: "unsupported",
           generation: 0,
+          reason: "no_state_channel",
         });
       }
       expect(written).toEqual([]);
@@ -785,6 +786,256 @@ describe("冷启动", () => {
       "busy",
     );
     expect(launches).toHaveLength(2);
+  });
+});
+
+/* ------------------- 按驱动判通道（#1016，契约「按驱动判能力」） ------------------- */
+
+/**
+ * 把 node-1 摆成 `agentId` 以 `driver` 驱动；`session` 为真时带一个活着的会话
+ * （后端随驱动）与一行该驱动会写的状态。
+ */
+function driven(
+  database: DatabaseSync,
+  agentId: string,
+  driver: "terminal" | "acp",
+  session: boolean,
+): void {
+  database.prepare("UPDATE nodes SET data_json = ? WHERE id = 'node-1'").run(
+    JSON.stringify({
+      agent: { id: agentId, ...(driver === "acp" ? { driver } : {}) },
+    }),
+  );
+  database.prepare("DELETE FROM terminal_sessions").run();
+  database.prepare("DELETE FROM agent_status").run();
+  if (!session) return;
+  database
+    .prepare(
+      "INSERT INTO terminal_sessions (id, owner_node_id, generation, status, created_at, backend_kind) " +
+        "VALUES ('session-1', 'node-1', 7, 'running', '2026-09-20T00:00:00Z', ?)",
+    )
+    .run(driver === "acp" ? "acp" : "tmux");
+  database
+    .prepare(
+      "INSERT INTO agent_status (node_id, workspace_id, agent_id, state, state_source, updated_at) " +
+        "VALUES ('node-1', 'ws', ?, 'idle', ?, '2026-09-20T00:00:00Z')",
+    )
+    .run(agentId, driver === "acp" ? "acp" : "transcript");
+}
+
+function frozenFor(
+  agentId: string,
+  driver: "terminal" | "acp",
+  cold: boolean,
+): AutomationTarget {
+  const target = agentTargetOf();
+  target.coldStartPolicy = cold
+    ? AutomationColdStartPolicy.LAUNCH_FROZEN
+    : AutomationColdStartPolicy.SKIP;
+  target.agentLaunch = {
+    agentId,
+    workingDirectory: "/tmp/ws",
+    args: [],
+    permissionMode: "",
+    modelId: "",
+    accountId: "default",
+    ...(driver === "acp" ? { driver: "acp" } : {}),
+  };
+  return target;
+}
+
+describe("按驱动判通道：有活着的会话（grok / agy × 终端 / ACP）", () => {
+  const cases: [string, "terminal" | "acp", string][] = [
+    ["grok", "terminal", "ready"],
+    ["grok", "acp", "ready"],
+    ["agy", "terminal", "unsupported"],
+    ["agy", "acp", "ready"],
+  ];
+  for (const [agentId, driver, expected] of cases) {
+    it(`${agentId} / ${driver} / 有会话 → ${expected}`, async () => {
+      const { database, dispatcher } = setUp();
+      driven(database, agentId, driver, true);
+      const status = await dispatcher.supports(
+        frozenFor(agentId, driver, false),
+      );
+      expect(status.state).toBe(expected);
+      if (expected === "unsupported") {
+        expect(status.reason).toBe("no_state_channel");
+      }
+    });
+  }
+
+  it("只看当前驱动：冻结的是 ACP、节点现在是终端的 agy → 不支持；冻结的是终端、现在是 ACP → 放行", async () => {
+    const { database, dispatcher } = setUp();
+    driven(database, "agy", "terminal", true);
+    expect(
+      (await dispatcher.supports(frozenFor("agy", "acp", false))).state,
+    ).toBe("unsupported");
+    driven(database, "agy", "acp", true);
+    expect(
+      (await dispatcher.supports(frozenFor("agy", "terminal", false))).state,
+    ).toBe("ready");
+  });
+
+  it("目录式 ACP 节点（自定义条目借 ACP 适配器）也放行", async () => {
+    const { database, store } = openStore();
+    canvasTables(database);
+    const settings = {
+      customAgents: () => [
+        {
+          id: "custom:acp-only",
+          label: "X",
+          launchCmd: "opencode",
+          baseAgent: "opencode",
+        },
+      ],
+    };
+    const dispatcher = new TerminalDispatcher({
+      database,
+      store,
+      hostId: HOST_ID,
+      terminals: () => bridge([]),
+      clock: () => 1_700_000_000_000,
+      settings: () => settings,
+    });
+    driven(database, "custom:acp-only", "acp", true);
+    expect(
+      (await dispatcher.supports(frozenFor("custom:acp-only", "acp", false)))
+        .state,
+    ).toBe("ready");
+  });
+
+  it("ACP 驱动的会话不看半截输入与画面：终端域报有半行、画面停在对话框上也放行", async () => {
+    const { database, store } = openStore();
+    canvasTables(database);
+    const terminals: TerminalBridge = {
+      ...bridge([]),
+      observed: () => ({
+        pending: true,
+        lastInputAt: undefined,
+        lastOutputAt: undefined,
+      }),
+    };
+    const dispatcher = new TerminalDispatcher({
+      database,
+      store,
+      hostId: HOST_ID,
+      terminals: () => terminals,
+      clock: () => 1_700_000_000_000,
+    });
+    screen.current = AUTO_MODE_DIALOG;
+    driven(database, "grok", "acp", true);
+    expect(
+      (await dispatcher.supports(frozenFor("grok", "acp", false))).state,
+    ).toBe("ready");
+    driven(database, "claude", "terminal", true);
+    database.prepare("UPDATE agent_status SET state_source = 'hook'").run();
+    expect(
+      (await dispatcher.supports(frozenFor("claude", "terminal", false))).state,
+    ).toBe("busy");
+  });
+
+  it("stateChannels 按节点此刻的驱动答：ACP 的 agy 答 acp，终端的 agy 答 null", async () => {
+    const { database, dispatcher } = setUp();
+    driven(database, "agy", "acp", true);
+    expect(dispatcher.stateChannels("ws", ["node-1"])).toEqual({
+      "node-1": "acp",
+    });
+    driven(database, "agy", "terminal", true);
+    expect(dispatcher.stateChannels("ws", ["node-1"])).toEqual({
+      "node-1": null,
+    });
+  });
+});
+
+describe("按驱动判通道：冷启动（grok / agy × 终端 / ACP）", () => {
+  function coldSetUp() {
+    const { database, store } = openStore();
+    canvasTables(database);
+    const launches: AgentLaunchRequest[] = [];
+    const sessions = new Map<string, number>();
+    const terminals: TerminalBridge = {
+      ...bridge([]),
+      generation: (sessionId) => sessions.get(sessionId),
+    };
+    const dispatcher = new TerminalDispatcher({
+      database,
+      store,
+      hostId: HOST_ID,
+      terminals: () => terminals,
+      clock: () => 1_700_000_000_000,
+      settings: () => NO_CUSTOM_AGENTS,
+      launcher: () => async (request) => {
+        launches.push(request);
+        sessions.set("cold-1", 1);
+        return { sessionId: "cold-1", generation: 1 };
+      },
+    });
+    return { database, dispatcher, launches };
+  }
+
+  const cases: [string, "terminal" | "acp", string][] = [
+    ["grok", "terminal", "busy"],
+    ["grok", "acp", "busy"],
+    ["agy", "terminal", "unsupported"],
+    ["agy", "acp", "busy"],
+  ];
+  for (const [agentId, driver, expected] of cases) {
+    it(`${agentId} / ${driver} / 冷启动 → ${expected}`, async () => {
+      const { database, dispatcher, launches } = coldSetUp();
+      driven(database, agentId, driver, false);
+      const status = await dispatcher.supports(
+        frozenFor(agentId, driver, true),
+        { coldStart: true },
+      );
+      expect(status.state).toBe(expected);
+      if (expected === "busy") {
+        expect(launches).toHaveLength(1);
+        // ACP 不拼启动行：终端域按节点的驱动起适配器。
+        if (driver === "acp") expect(launches[0]?.line).toBe("");
+        else expect(launches[0]?.line).toContain(agentId);
+      } else {
+        expect(status.reason).toBe("no_state_channel");
+        expect(launches).toHaveLength(0);
+      }
+    });
+  }
+
+  it("冻结的驱动与节点现在的不一致：冷启动拒绝（driver_changed），不起会话", async () => {
+    const { database, dispatcher, launches } = coldSetUp();
+    driven(database, "grok", "terminal", false);
+    expect(
+      await dispatcher.supports(frozenFor("grok", "acp", true), {
+        coldStart: true,
+      }),
+    ).toEqual({
+      state: "unsupported",
+      generation: 0,
+      reason: "driver_changed",
+    });
+    driven(database, "grok", "acp", false);
+    expect(
+      await dispatcher.supports(frozenFor("grok", "terminal", true), {
+        coldStart: true,
+      }),
+    ).toEqual({
+      state: "unsupported",
+      generation: 0,
+      reason: "driver_changed",
+    });
+    expect(launches).toHaveLength(0);
+  });
+
+  it("没授权冷启动的计划不看冻结的驱动：空节点照常是离线", async () => {
+    const { database, dispatcher } = coldSetUp();
+    driven(database, "grok", "terminal", false);
+    expect(
+      (
+        await dispatcher.supports(frozenFor("grok", "acp", false), {
+          coldStart: true,
+        })
+      ).state,
+    ).toBe("offline");
   });
 });
 

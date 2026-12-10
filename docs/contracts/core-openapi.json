@@ -17964,6 +17964,13 @@
                         "enum": ["direct", "tmux", "sessionHost", "acp"],
                         "type": "string"
                       },
+                      "link": {
+                        "const": false
+                      },
+                      "linkReason": {
+                        "type": "string",
+                        "maxLength": 40
+                      },
                       "programStatus": {
                         "type": "object",
                         "properties": {

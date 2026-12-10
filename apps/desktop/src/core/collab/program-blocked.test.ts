@@ -242,20 +242,24 @@ describe("a program that reports blocked", () => {
     expect(programBlocks.nodes()).toEqual([]);
   });
 
-  it("agy waiting for plan approval (blocked / permission, ReviewAvailable) is held even though its footer looks idle", async () => {
-    // 阶段 ReviewAvailable：回合已结束、页脚空闲，agy 的 OSC 7501 报 blocked（Approve plan）。
+  it("a terminal agy is no longer a send target at all (no injection, #1010): the OSC veto is covered by the bare-terminal cases above", async () => {
+    // 以前终端里的 agy 过了连线能力位、只靠后面的状态通道门兜底；现在能力位按驱动判，
+    // 终端驱动的 agy 在第一道门就被拒（见 node-capability.test.ts）。
     const agy = node("agy", { state: "idle", stateSource: undefined });
     quiet(agy.sessionId);
     fixture.terminal.foreground = { command: "agy" };
     fixture.terminal.programs.set(agy.sessionId, { state: "blocked" });
-    expect(
-      ok(await run("send", { to: agy.id, body: "做", unverified: true })),
-    ).toMatchObject({ outcome: "queued", reason: "TARGET_AWAITING_APPROVAL" });
+    const outcome = await run("send", {
+      to: agy.id,
+      body: "做",
+      unverified: true,
+    });
+    expect(outcome).toMatchObject({
+      ok: false,
+      code: "DRIVE_DENIED",
+      detail: { reason: "no_injection" },
+    });
     expect(fixture.terminal.submits).toHaveLength(0);
-    fixture.terminal.programs.delete(agy.sessionId);
-    expect(
-      ok(await run("send", { to: agy.id, body: "做", unverified: true })),
-    ).toMatchObject({ outcome: "delivered" });
   });
 
   it("the first delivery to a CLI that starts silently is vetoed too", async () => {

@@ -113,6 +113,8 @@ Host 未连接、未配对、没有执行 Worker 或设备没有该工作空间�
 
 Agent 目标冻结的是**节点** + 一份 `AgentLaunchSpec`（agentId、目录、argv、权限模式、模型，只支持 `default` 账号）。这份定义**不能命名可执行文件**：程序由执行侧按 `agentId` 从自己的注册表和本机启动覆盖解析，一份存下来的计划因此永远变不成「运行这个二进制」。计划里的 `generation` 是定义时看到的那一代，只作记录：会话寿命归 Runtime，人重启 Agent 或授权的冷启动都会合法地换掉它，所以身份是节点加冻结定义，两者在每次探测和写入时各查一遍，收据里写明真正写进了哪个会话与代次。命令目标仍然严格按代次比对——那里的另一个代次就是另一个进程。
 
+**驱动**（Armadra#1016，契约 §147）：Agent 目标的探测按节点**此刻的驱动**判状态通道，不再只按 provider。终端驱动没有状态通道的节点（`agy`；远程、Windows、`grok` 绑不上的节点）仍不能做目标；ACP 驱动的节点放行——协议自己报每个回合与审批（`state_source = acp`），且 ACP 没有画面与半截输入，画面门与「输入框里有半行」的判断对它们跳过。冻结的 `AgentLaunchSpec` 多一个可省字段 `driver`（`"acp"`，缺省终端），建计划时取节点当时的驱动：有活着的会话只看当前驱动（冻结的是 ACP、现在是终端而这家没有终端通道 → 不支持；反过来照常放行）。向导按 core 的 `target-channels` 置灰，页面不按注册表猜。
+
 投递门：同一个节点的多份计划共用一道门（门按节点键，不按会话，否则冷启动一换会话就不再串行）。写入前要求前台确实是那个 Agent、上一回合已结束、期间没有别的输入；这三项由 Runtime 的 `paste_handoff` 同一段临界区判断。
 
 传输复用的是 hook 客户端已经在用的那道门——同一份 `hook-endpoint.env`、同一个 Unix socket（或它发布的回环端口）、同一个 app bearer，不新开监听、不新造凭据（这条路径定于 Rust Runtime 与 Go Host 尚分进程的年代：当时选它是为了不让 Host 再对 Runtime 开一条新的认证通道，避免自己的配对、轮换与可达性；合并为 core 后投递与执行同在一个进程内，仍沿用同一套复用逻辑）。够不到目标会话时整条能力报 UNSUPPORTED，这是 core 已经会画的状态。
@@ -120,6 +122,8 @@ Agent 目标冻结的是**节点** + 一份 `AgentLaunchSpec`（agentId、目录
 收据由 Runtime 持久化在 `agent_prompt_deliveries`，按 operationId 幂等，且**先写后投**：同一个 operationId 再来一次从表里回答，不会第二次粘贴；进程死在写入中途的行读回来是 unknown。阶段映射到自动化结果：`notWritten`（预检拒绝，唯一带「无副作用」证明的，可安全重试）→ NOT_DISPATCHED，`submitted` → DELIVERED（写进输入框不等于做完），`completed`（结束的那一回合期间没有别的输入，可归因）→ SUCCEEDED，`abandoned`（会话先结束了）→ FAILED，其余（包括「有人在我们之后打过字」）→ UNKNOWN，永不自动重发。
 
 冷启动只在**目标探测**里发生，不在写入里：那时 run 已认领、授权刚复查过。会话不在时按冻结定义起一个新的（程序由 Runtime 解析，argv 逐个 shell 引用后写进去，所以计划里加不了 shell 操作符），把新会话写回节点的 `sessionId`，然后报 busy——刚起来的 Agent 还没启动完，更没有回合结束——于是真正碰 PTY 的那一步只对着 ready 的目标发生。同一节点 60 秒内不做第二次冷启动，起不来的 shell 不会变成起进程的循环。没开冷启动的计划遇到会话不在就 skip，不起任何进程。
+
+冷启动与驱动：节点数据的 `agent.driver` 必须等于冻结的 `driver`，否则探测答 `unsupported`（`reason: "driver_changed"`）——冷启动是替人起一个会话，起成人没选过的形态不合适。相等且是 ACP 时不拼启动行，走终端域按节点驱动起适配器的那条路（与依赖编排起 ACP 节点同一个入口），起来之后同样要等一条晚于冷启动的上报才算就绪。
 
 验收：core 自动化模块的集成测试（设 `ARMADRA_TEST_REAL_WORKER` 与 `ARMADRA_TEST_REAL_HOOK` 后运行）跑真的 Once 计划 → 真的 core 自动化引擎 → 真的执行子进程 → 真的 PTY，断言的是那个伪 Agent 自己读到了提示词，以及运行记录写的是「已投递」而不是「已完成」。伪 Agent 的 idle 是它自己用真的 hook 客户端报的，测试里没有手写观测。
 

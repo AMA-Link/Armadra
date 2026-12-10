@@ -1,4 +1,5 @@
-import { availableAgentIds, hasCapability } from "../../agent/registry";
+import { nodeCapability } from "../../agent/node-capability";
+import { availableAgentIds } from "../../agent/registry";
 import type { Caller } from "../nodes";
 import { HELP, PROTOCOL, runMailbox } from "../mailbox";
 import { SKILL_TOPICS, isSkillTopic, skillReference } from "../skill";
@@ -208,7 +209,7 @@ export async function run(
   if (
     verb === "link" &&
     caller.node.agentId?.startsWith("custom:") === true &&
-    !hasCapability(context.settings, caller.node.agentId, "contextLink")
+    nodeCapability(context, caller.node, "contextLink") !== undefined
   ) {
     throw Refusal.forbidden(
       "Node context links are disabled for this custom Agent",
