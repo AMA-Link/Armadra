@@ -19,6 +19,8 @@ import { DeferredSkeleton } from "@/loading/DeferredSkeleton";
 import { SkeletonTurns } from "@/ui/skeletons";
 import { ActivityGroup } from "./ActivityGroup";
 import { ActivityLine } from "./ActivityLine";
+import { ChangesSummary } from "./ChangesSummary";
+import { turnChanges } from "./changes";
 import { ENTRY_ROW, TIMELINE_COLUMN } from "./entry";
 import { planProgress } from "./PlanBar";
 import { AssistantRow } from "./rows/AssistantRow";
@@ -136,8 +138,14 @@ export const TurnSection = React.memo(function TurnSection({
       )
       .filter((text) => text.trim() !== "")
       .join("\n\n");
-    return { entries, approvals, footer, prompt, copyText };
-  }, [block]);
+    // 回合改动卡：回合结束后才算、才出（进行中不统计，流式时不反复重排）。
+    const ended =
+      last !== true ||
+      (footer !== undefined &&
+        (footer.endedAt !== undefined || footer.stopReason !== undefined));
+    const changes = ended ? turnChanges(flow) : null;
+    return { entries, approvals, footer, prompt, copyText, changes };
+  }, [block, last]);
   // 重新生成只在最后一回合的回合尾上。
   const regenerate = React.useMemo(
     () =>
@@ -265,6 +273,11 @@ export const TurnSection = React.memo(function TurnSection({
           {node}
         </div>
       ))}
+      {view.changes !== null && (
+        <div className="mt-2">
+          <ChangesSummary changes={view.changes} defaultOpen={last === true} />
+        </div>
+      )}
       {view.footer !== undefined && (
         <div className="mt-2 empty:hidden">
           <TurnFooter

@@ -125,6 +125,43 @@ describe("VirtualTurnList", () => {
 });
 
 describe("TimelineView", () => {
+  it("回合结束后出改动卡（按文件归并，最后一回合默认展开）；进行中不出", () => {
+    const edit = (turn: number, id: string, path: string, after: string) =>
+      toolItem(turn, id, {
+        toolKind: "edit",
+        title: `Edit ${path}`,
+        content: [{ type: "diff", path, oldText: "a\n", newText: after }],
+      });
+    const done = [
+      userItem(1, "go"),
+      edit(1, "e1", "/repo/a.ts", "b\nc\n"),
+      edit(1, "e2", "/repo/a.ts", "b\n"),
+      edit(1, "e3", "/repo/b.ts", "x\n"),
+      turnItem(1),
+    ];
+    const view = render(<TimelineView items={done} initialRect={RECT} />);
+    const card = document.querySelector("[data-slot=turn-changes]");
+    expect(card).not.toBeNull();
+    expect(card?.getAttribute("data-state")).toBe("open");
+    expect(card?.textContent).toContain("2 个文件");
+    expect(document.querySelectorAll("[data-slot=changes-file]").length).toBe(
+      2,
+    );
+    view.unmount();
+    // 最后一个回合还在跑（没有 endedAt）：不出卡。
+    render(
+      <TimelineView
+        items={[
+          userItem(1, "go"),
+          edit(1, "e1", "/repo/a.ts", "b\n"),
+          turnItem(1, { endedAt: undefined, stopReason: undefined }),
+        ]}
+        initialRect={RECT}
+      />,
+    );
+    expect(document.querySelector("[data-slot=turn-changes]")).toBeNull();
+  });
+
   it("renders the showcase session through every row kind", () => {
     render(<TimelineView items={showcaseSession()} initialRect={RECT} />);
     const text = document.body.textContent ?? "";
