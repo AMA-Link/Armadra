@@ -54,6 +54,15 @@ const zh = {
   "workflow.gate.reject": "拒绝",
   "workflow.gate.reason.verifyFailed": "验证没有通过，重试已用完",
   "workflow.gate.reason.verdictMissing": "没有收到验证结论",
+  "workflow.gate.reason.integrateConflict": "合并冲突，等待重新交付",
+  "workflow.gate.reason.integrateBlocked": "有交付项被拦住，未能汇合",
+  "workflow.gate.reason.integrateSkipped": "有交付项被跳过，未能汇合",
+  "workflow.gate.reason.integrateCheckFailed": "汇合后的检查没有通过",
+  "workflow.step.reason.deliveryUnreported": "交付没有上报",
+  "workflow.step.reason.deliveryDeclined": "交付被拒绝",
+  "workflow.step.reason.deliveryFailed": "交付校验没有通过",
+  "workflow.step.reason.integrateFailed": "汇合失败",
+  "workflow.step.reason.anchorMissing": "找不到锚点便签",
   "workflow.verdict.pass": "验证通过",
   "workflow.verdict.fail": "验证未通过",
   "workflow.step.round": "第 {round} 轮",
@@ -168,6 +177,19 @@ const en: Record<keyof typeof zh, string> = {
   "workflow.gate.reason.verifyFailed":
     "Verification failed and retries are used up",
   "workflow.gate.reason.verdictMissing": "No verification verdict received",
+  "workflow.gate.reason.integrateConflict":
+    "Merge conflict, waiting for a new delivery",
+  "workflow.gate.reason.integrateBlocked":
+    "A delivery is blocked and could not be integrated",
+  "workflow.gate.reason.integrateSkipped":
+    "A delivery was skipped and could not be integrated",
+  "workflow.gate.reason.integrateCheckFailed":
+    "The check after integration failed",
+  "workflow.step.reason.deliveryUnreported": "Delivery was not reported",
+  "workflow.step.reason.deliveryDeclined": "Delivery was declined",
+  "workflow.step.reason.deliveryFailed": "Delivery check failed",
+  "workflow.step.reason.integrateFailed": "Integration failed",
+  "workflow.step.reason.anchorMissing": "Anchor sticky not found",
   "workflow.verdict.pass": "Verification passed",
   "workflow.verdict.fail": "Verification failed",
   "workflow.step.round": "Round {round}",

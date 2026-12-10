@@ -56,6 +56,14 @@ function clock(iso: string, locale: string): string {
  * 工作面板只有一栏宽，所以按手机的形态用 Item 列表；点一行展开看每一步的
  * 节点、产出（`post` 正文）与关卡答复。
  */
+const STEP_REASONS: ReadonlySet<string> = new Set([
+  "deliveryUnreported",
+  "deliveryDeclined",
+  "deliveryFailed",
+  "integrateFailed",
+  "anchorMissing",
+]);
+
 export function RunPanel({
   runs,
   templates = [],
@@ -318,7 +326,11 @@ function StepLine({ step }: { step: WorkflowRunStepJson }) {
         </div>
       ) : null}
       {step.reason && step.status !== "done" ? (
-        <p className="text-caption text-muted-foreground">{step.reason}</p>
+        <p className="text-caption text-muted-foreground">
+          {STEP_REASONS.has(step.reason)
+            ? t(`workflow.step.reason.${step.reason}`)
+            : step.reason}
+        </p>
       ) : null}
       {step.outputs.map((output) => (
         <pre
