@@ -16,7 +16,7 @@
 //   * 缺省 worktree（#1121）：`team` 里两个写者不写 `worktree=` 也各自落在
 //     `armadra/<工作项>`；派发前在主检出放已暂存、未暂存与未跟踪的改动，两个成员
 //     的检出里都看得到，主检出的 `git status` 与索引前后一致；只读成员不在任何
-//     Frame 里；同一运行里归属重叠的派发，答复带 `OWNS_OVERLAP` 警告；
+//     Frame 里；同一运行里归属重叠的派发，答复带 `owns_overlap` 警告；
 //     `--dry-run` 不拍快照。
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";

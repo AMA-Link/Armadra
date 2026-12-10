@@ -76,7 +76,7 @@ export interface WorktreeOptions {
   readonly branch?: string;
 }
 
-/** 缺省 worktree 建不了时的原因（答复里的 `WORKTREE_SKIPPED`）。 */
+/** 缺省 worktree 建不了时的原因（答复里的 `worktree_skipped`）。 */
 export type WorktreeSkip = "REMOTE_HOST" | "NOT_GIT" | "NO_WRITE_PERMISSION";
 
 /** 工作项 id → 目录名与分支名里用的一段（设计稿 §3.2）。 */

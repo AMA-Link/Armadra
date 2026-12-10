@@ -92,14 +92,14 @@ export function parseExpectValues(
         const path = cleanPath(
           part,
           MAX_FILE_CHARS,
-          "EXPECT_INVALID",
+          "expect_invalid",
           `${flag} files=`,
         );
         if (!files.includes(path)) files.push(path);
       }
     } else {
       throw invalid(
-        "EXPECT_INVALID",
+        "expect_invalid",
         `${flag} 只认 ${kinds}，不认 \`${stripControl(text).slice(0, 40)}\`。`,
       );
     }
@@ -110,12 +110,12 @@ export function parseExpectValues(
   }
   if (files.length > MAX_EXPECT_FILES) {
     throw invalid(
-      "EXPECT_INVALID",
+      "expect_invalid",
       `${flag} files= 最多 ${MAX_EXPECT_FILES} 条。`,
     );
   }
   if (none && (commit || note || files.length > 0)) {
-    throw invalid("EXPECT_INVALID", `${flag} none 不能和别的项一起写。`);
+    throw invalid("expect_invalid", `${flag} none 不能和别的项一起写。`);
   }
   return { commit, files, note, none, given };
 }
@@ -133,12 +133,12 @@ export function parseOwnsValues(
   for (const value of values) {
     for (const part of value.split(",")) {
       if (part.trim() === "") continue;
-      const glob = cleanPath(part, MAX_OWNS_CHARS, "OWNS_INVALID", flag);
+      const glob = cleanPath(part, MAX_OWNS_CHARS, "owns_invalid", flag);
       if (!out.includes(glob)) out.push(glob);
     }
   }
   if (out.length > MAX_OWNS) {
-    throw invalid("OWNS_INVALID", `${flag} 最多 ${MAX_OWNS} 条。`);
+    throw invalid("owns_invalid", `${flag} 最多 ${MAX_OWNS} 条。`);
   }
   return out;
 }

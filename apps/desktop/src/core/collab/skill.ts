@@ -295,8 +295,8 @@ The \`wait\` result and a sub-agent's completion note carry \`endReason\` (repor
 
 ## 拆分与交付 / Splitting and delivery
 
-- 几个成员要同时改代码时，按文件或目标拆开，不要让两个成员改同一个文件。并行的写者不用自己建 worktree：\`team\`（非 \`--chain\`）里有两个以上会改文件的成员，或 \`open-agent\` 带 \`--run <运行 id>\`，每个写者缺省在自己的 \`.worktrees/<工作项>\`（分支 \`armadra/<工作项>\`）里，从带着你当前未提交改动的快照起；成员放进绑着那条检出的 Frame，终端开在检出里。只读成员（审查、调查、验证）写 \`access=read\`（\`open-agent\` 用 \`--access read\`，\`--permission-mode plan\` 也算只读），不建；单个成员同目录。\`worktree=none\` / \`--no-worktree\` 强制同目录，\`worktree=auto\` 强制建，\`worktree=名字\`（\`--worktree 名字\`）指定名字：先找分支名或目录名是它的现有 worktree，没有就在 \`.worktrees/名字\` 新建同名分支，也可以写工作区内的路径。\`--no-carry\` 让新检出从 HEAD 起、不带你的未提交改动。工作区在远端或不是 git 仓库时不建，答复的 \`warnings\` 里是 \`WORKTREE_SKIPPED\` 与原因；显式写名字时仍整队拒绝。Git 拒绝（分支已存在、目录被占）时整队不建。
-- 派发时写明各自负责什么：\`owns=src/auth/**\`（\`--owns\`，路径或 glob，逗号分隔）；同一运行里两个成员的归属重叠，答复的 \`warnings\` 里有 \`OWNS_OVERLAP\`，不拒绝，改一下再派。\`expect=commit\`、\`expect=files=a.md,b.md\`、\`expect=note\`（\`--expect\`，可重复；\`none\` 关掉）写下做完是什么样；缺省 worktree 里的成员缺省带 \`commit\`。这些记在工作项上（\`canvas items\` 看得到），简报里会写成「你负责什么、不要碰什么、做完是什么样」。
+- 几个成员要同时改代码时，按文件或目标拆开，不要让两个成员改同一个文件。并行的写者不用自己建 worktree：\`team\`（非 \`--chain\`）里有两个以上会改文件的成员，或 \`open-agent\` 带 \`--run <运行 id>\`，每个写者缺省在自己的 \`.worktrees/<工作项>\`（分支 \`armadra/<工作项>\`）里，从带着你当前未提交改动的快照起；成员放进绑着那条检出的 Frame，终端开在检出里。只读成员（审查、调查、验证）写 \`access=read\`（\`open-agent\` 用 \`--access read\`，\`--permission-mode plan\` 也算只读），不建；单个成员同目录。\`worktree=none\` / \`--no-worktree\` 强制同目录，\`worktree=auto\` 强制建，\`worktree=名字\`（\`--worktree 名字\`）指定名字：先找分支名或目录名是它的现有 worktree，没有就在 \`.worktrees/名字\` 新建同名分支，也可以写工作区内的路径。\`--no-carry\` 让新检出从 HEAD 起、不带你的未提交改动。工作区在远端或不是 git 仓库时不建，答复的 \`warnings\` 里是 \`worktree_skipped\` 与原因；显式写名字时仍整队拒绝。Git 拒绝（分支已存在、目录被占）时整队不建。
+- 派发时写明各自负责什么：\`owns=src/auth/**\`（\`--owns\`，路径或 glob，逗号分隔）；同一运行里两个成员的归属重叠，答复的 \`warnings\` 里有 \`owns_overlap\`，不拒绝，改一下再派。\`expect=commit\`、\`expect=files=a.md,b.md\`、\`expect=note\`（\`--expect\`，可重复；\`none\` 关掉）写下做完是什么样；缺省 worktree 里的成员缺省带 \`commit\`。这些记在工作项上（\`canvas items\` 看得到），简报里会写成「你负责什么、不要碰什么、做完是什么样」。
 
 ## 协调者的事件 / Coordinator events
 

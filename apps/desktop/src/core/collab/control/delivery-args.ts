@@ -86,11 +86,11 @@ export function unverifiableReason(
 export function warningNotes(warnings: readonly DispatchWarning[]): string[] {
   return warnings.map((warning) => {
     switch (warning.code) {
-      case "WORKTREE_SKIPPED":
+      case "worktree_skipped":
         return `没有建独立 worktree（${String(warning.reason)}），成员在原目录里。`;
-      case "OWNS_OVERLAP":
+      case "owns_overlap":
         return `警告：归属与 ${String(warning.with)} 重叠（${(warning.mine as string[]).join("、")}）。`;
-      case "EXPECT_UNVERIFIABLE":
+      case "expect_unverifiable":
         return `警告：这里核对不了 commit / files（${String(warning.reason)}）。`;
       default:
         return `警告：${warning.code}。`;

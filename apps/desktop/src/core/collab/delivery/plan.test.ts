@@ -169,7 +169,7 @@ describe("ownership warnings", () => {
       ),
     ).toEqual([
       {
-        code: "OWNS_OVERLAP",
+        code: "owns_overlap",
         with: "x",
         mine: ["src/a/**"],
         theirs: ["src/a/b.ts"],

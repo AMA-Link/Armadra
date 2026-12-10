@@ -6637,7 +6637,7 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 
 `team` 的成员段多三种末尾选项：`|expect=…`（可重复）、`|owns=…`、`|access=read|write`；`worktree=` 同样认 `auto` / `none`。`cwd=` 只与名字、`auto` 互斥，与 `none` 不互斥。
 
-拒绝（400，建任何节点之前）：`EXPECT_INVALID`、`OWNS_INVALID`；`--access`、`--run`、`--worktree` 与 `--no-worktree` 并用的形状错误为 `BAD_REQUEST`。
+拒绝（400，建任何节点之前）：`expect_invalid`、`owns_invalid`；`--access`、`--run`、`--worktree` 与 `--no-worktree` 并用的形状错误为 `BAD_REQUEST`。
 
 ### 133.3 缺省 worktree（自上而下取第一条）
 
@@ -6654,7 +6654,7 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 
 - 目录 `.worktrees/<名字>`、分支 `armadra/<名字>`，`名字` 由工作项 id 规范化（非 `[A-Za-z0-9._-]` 换成 `-`，去掉开头的 `.` `-`，至多 64 字）；撞名加 `-2`…`-9`。`open-agent` 没给 `--task-id` 而要建时 core 铸 `item-<uuid 前 13 位>`；`team` 的工作项 id 仍是 `team-<节点 id>`（节点 id 先于 worktree 铸好）。Frame 绑定沿用 §15.5。
 - 走缺省 worktree 的成员，没写任何 `--expect` 时缺省带 `commit`；`--expect none` 关掉。
-- 缺省建不了时不拒绝，退回同目录，答复 `warnings[]` 带 `{ code: "WORKTREE_SKIPPED", reason }`，`reason` 是 `REMOTE_HOST`（工作区在远端执行主机）、`NOT_GIT`（不是 git 仓库或还没有提交）、`NO_WRITE_PERMISSION`，该成员 `worktree: null`。显式写名字时这些情形仍整队拒绝（原有行为）。
+- 缺省建不了时不拒绝，退回同目录，答复 `warnings[]` 带 `{ code: "worktree_skipped", reason }`，`reason` 是 `REMOTE_HOST`（工作区在远端执行主机）、`NOT_GIT`（不是 git 仓库或还没有提交）、`NO_WRITE_PERMISSION`，该成员 `worktree: null`。显式写名字时这些情形仍整队拒绝（原有行为）。
 - 运行后检出保留，本批不自动清理。
 
 ### 133.4 带上派发者未提交的改动（快照提交与基线）
@@ -6677,7 +6677,7 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 
 ### 133.5 文件归属
 
-- `expect.owns` 存 `--owns`。同一运行里还在 `running` 的别的工作项与这一个两两比，`team` 一次调用里的成员之间也比；重叠只警告，不拒绝：`{ code: "OWNS_OVERLAP", with: <工作项 id>, mine: [...], theirs: [...] }`。
+- `expect.owns` 存 `--owns`。同一运行里还在 `running` 的别的工作项与这一个两两比，`team` 一次调用里的成员之间也比；重叠只警告，不拒绝：`{ code: "owns_overlap", with: <工作项 id>, mine: [...], theirs: [...] }`。
 - 重叠判定取保守的前缀法：每条 glob 取第一个通配符之前的目录部分（不带通配符的取整条），一条是另一条的路径前缀或两条相同即重叠；`**` 这类根为空的与一切重叠。
 - 「提交时改了别人归属的文件」的警告属于交付校验，在后续批次。
 
@@ -6685,7 +6685,7 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 
 `open-agent` 的 `result` 多 `item`（有账本行时）、`run`、`access`、`expect`（`{ commit, files, note, owns }`，只在声明或缺省带了才有）、`warnings[]`（有才有）；`worktree` 在原有的 `{ path, branch, created, frameId, frameCreated }` 上多 `baseOid`、`carried`、`carryReason?`，缺省建不了时是 `null`。`team` 的每个成员行同样多 `access`、`expect`、`warnings`、`worktree`，顶层多 `run`。`--dry-run` 给出会建哪些 worktree（`"auto"` / 名字 / `null`）、谁是写者与最终的 `expect`，**不拍快照、不建检出**。`message` 里每条警告有一句中文。
 
-声明了 `commit` 或 `files` 却核对不了（远端工作区、非 git 目录）时不拒绝，`warnings[]` 带 `{ code: "EXPECT_UNVERIFIABLE", reason: "REMOTE_HOST" | "NOT_GIT" }`。
+声明了 `commit` 或 `files` 却核对不了（远端工作区、非 git 目录）时不拒绝，`warnings[]` 带 `{ code: "expect_unverifiable", reason: "REMOTE_HOST" | "NOT_GIT" }`。
 
 ### 133.7 简报
 

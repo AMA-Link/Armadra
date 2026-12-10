@@ -360,7 +360,7 @@ async function openAgentHeld(
     const skip = await worktreeUnavailable(context, caller);
     if (skip !== undefined) {
       decision = { kind: "none" };
-      warnings.push({ code: "WORKTREE_SKIPPED", reason: skip });
+      warnings.push({ code: "worktree_skipped", reason: skip });
     }
   }
   const auto = decision.kind === "auto";
@@ -491,7 +491,7 @@ async function openAgentHeld(
     target === undefined && sameDir.baseline === null,
   );
   if (unverifiable !== undefined) {
-    warnings.push({ code: "EXPECT_UNVERIFIABLE", reason: unverifiable });
+    warnings.push({ code: "expect_unverifiable", reason: unverifiable });
   }
   if (run !== undefined && owns.length > 0) {
     warnings.push(
@@ -654,7 +654,7 @@ async function openAgentHeld(
       ? { expect: publicExpect(effective, owns) }
       : {}),
     ...(target === undefined
-      ? warnings.some((warning) => warning.code === "WORKTREE_SKIPPED")
+      ? warnings.some((warning) => warning.code === "worktree_skipped")
         ? { worktree: null }
         : {}
       : {

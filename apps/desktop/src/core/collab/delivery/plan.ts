@@ -155,7 +155,7 @@ export function ownsOverlapWarnings(
     const hit = overlapping(mine, other.owns);
     if (hit.mine.length === 0) continue;
     out.push({
-      code: "OWNS_OVERLAP",
+      code: "owns_overlap",
       with: other.item,
       mine: hit.mine,
       theirs: hit.theirs,

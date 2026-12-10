@@ -361,7 +361,7 @@ async function teamHeld(
         if (decision.kind !== "auto") return;
         decisions[index] = { kind: "none" };
         (warnings[index] as DispatchWarning[]).push({
-          code: "WORKTREE_SKIPPED",
+          code: "worktree_skipped",
           reason: skip,
         });
       });
@@ -517,7 +517,7 @@ async function teamHeld(
     );
     if (unverifiable !== undefined) {
       (warnings[index] as DispatchWarning[]).push({
-        code: "EXPECT_UNVERIFIABLE",
+        code: "expect_unverifiable",
         reason: unverifiable,
       });
     }
@@ -713,7 +713,7 @@ async function teamHeld(
       ...(resume === undefined ? {} : { resume }),
       ...(target === undefined
         ? (warnings[index] as DispatchWarning[]).some(
-            (warning) => warning.code === "WORKTREE_SKIPPED",
+            (warning) => warning.code === "worktree_skipped",
           )
           ? { worktree: null }
           : {}

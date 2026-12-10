@@ -722,8 +722,8 @@ describe("team", () => {
     expect(lone.result).toMatchObject({
       worktree: null,
       warnings: [
-        { code: "WORKTREE_SKIPPED", reason: "NOT_GIT" },
-        { code: "EXPECT_UNVERIFIABLE", reason: "NOT_GIT" },
+        { code: "worktree_skipped", reason: "NOT_GIT" },
+        { code: "expect_unverifiable", reason: "NOT_GIT" },
       ],
     });
     expect(String(lone.message)).toContain("NOT_GIT");
@@ -735,7 +735,7 @@ describe("team", () => {
     for (const row of rows) {
       expect(row).toMatchObject({
         worktree: null,
-        warnings: [{ code: "WORKTREE_SKIPPED", reason: "NOT_GIT" }],
+        warnings: [{ code: "worktree_skipped", reason: "NOT_GIT" }],
       });
     }
     // Nothing was refused and the nodes are on the board, outside any Frame.
@@ -984,7 +984,7 @@ describe("team", () => {
       );
       expect((second.result as { warnings: unknown[] }).warnings).toEqual([
         {
-          code: "OWNS_OVERLAP",
+          code: "owns_overlap",
           with: "first",
           mine: ["src/api/users/**"],
           theirs: ["src/api/**"],
@@ -1007,7 +1007,7 @@ describe("team", () => {
         }),
       );
       expect(members(team)[1]!.warnings).toMatchObject([
-        { code: "OWNS_OVERLAP" },
+        { code: "owns_overlap" },
       ]);
     });
 
@@ -1053,11 +1053,11 @@ describe("team", () => {
       expect(
         refusal(await run(me, "open-agent", { agent: "claude", expect: "x" }))
           .code,
-      ).toBe("EXPECT_INVALID");
+      ).toBe("expect_invalid");
       expect(
         refusal(await run(me, "open-agent", { agent: "claude", owns: "../x" }))
           .code,
-      ).toBe("OWNS_INVALID");
+      ).toBe("owns_invalid");
       for (const member of [
         "claude|a|x|expect=nope",
         "claude|a|x|owns=/abs",

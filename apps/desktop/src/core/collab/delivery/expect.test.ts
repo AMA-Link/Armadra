@@ -55,7 +55,7 @@ describe("--expect", () => {
       given: true,
     });
     expect(refusal(() => parseExpectValues(["none", "commit"])).code).toBe(
-      "EXPECT_INVALID",
+      "expect_invalid",
     );
   });
 
@@ -70,7 +70,7 @@ describe("--expect", () => {
     ]) {
       const error = refusal(() => parseExpectValues(bad));
       expect(error.status).toBe(400);
-      expect(error.code).toBe("EXPECT_INVALID");
+      expect(error.code).toBe("expect_invalid");
     }
     const many = Array.from(
       { length: MAX_EXPECT_FILES + 1 },
@@ -78,7 +78,7 @@ describe("--expect", () => {
     );
     expect(
       refusal(() => parseExpectValues([`files=${many.join(",")}`])).code,
-    ).toBe("EXPECT_INVALID");
+    ).toBe("expect_invalid");
   });
 });
 
@@ -92,13 +92,13 @@ describe("--owns and --access", () => {
   it("refuses escaping, absolute, long and too many", () => {
     for (const bad of ["../x", "/abs", "a/../b", "a".repeat(201)]) {
       expect(refusal(() => parseOwns(new Args({ owns: bad }))).code).toBe(
-        "OWNS_INVALID",
+        "owns_invalid",
       );
     }
     const many = Array.from({ length: MAX_OWNS + 1 }, (_, i) => `d${i}`);
     expect(
       refusal(() => parseOwns(new Args({ owns: many.join(",") }))).code,
-    ).toBe("OWNS_INVALID");
+    ).toBe("owns_invalid");
   });
 
   it("access is write or read", () => {
