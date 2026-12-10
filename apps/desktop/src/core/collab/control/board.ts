@@ -158,10 +158,12 @@ export function newNode(
   title: string,
   position: Position,
   data: unknown,
+  /** 先铸好的节点 id（建 worktree 要用工作项 id，而它由节点 id 来）。 */
+  id: string = uuidV7(),
 ): CanvasNode {
   const now = rfc3339();
   return {
-    id: uuidV7(),
+    id,
     boardId,
     type: nodeType,
     title,
