@@ -24,6 +24,7 @@ import {
   rejection,
 } from "../delivery/checks";
 import { type Caller, loadNode } from "../nodes";
+import { readItemRef, recordNumberedReport } from "../refs";
 import {
   nodeName,
   oneLine,
@@ -229,6 +230,14 @@ export async function report(
   if (delivery !== undefined) {
     recordDelivery(context.database, item.taskId, delivery);
   }
+  // 落库的这一条才有编号 `r<n>`（契约 §137.1）；被交付校验拒收的上面已经抛了。
+  const number = recordNumberedReport(context.database, item.taskId, {
+    state,
+    summary,
+    at:
+      updated.report?.at ?? new Date(nowDate(context).getTime()).toISOString(),
+  });
+  const ref = `${item.taskId}:r${number}`;
   const stage = stageOf(context.database, updated, nowSeconds(context));
   const loud =
     LOUD_STATES.has(state as WorkItemReportState) || action !== undefined;
@@ -244,11 +253,12 @@ export async function report(
         action === undefined ? "report" : "attention",
         versionOf(Date.parse(updated.report?.at ?? "") || 0),
         `${state}：${clip(oneLine(summary), NOTICE_CHARS)}` +
-          (action === undefined ? "" : ` ? ${oneLine(action)}`),
+          (action === undefined ? "" : ` ? ${oneLine(action)}`) +
+          ` #${ref}`,
       )
     : false;
   return result(
-    `已记下工作项 ${item.taskId} 的报告（${state}），阶段 ${stage}。` +
+    `已记下工作项 ${item.taskId} 的报告（${state}），编号 #${ref}，阶段 ${stage}。` +
       (pull === undefined
         ? ""
         : `已绑定 PR ${threadKey(pull)}，core 会把它的评审、评论、CI 与合并情况转给你。`) +
@@ -259,6 +269,7 @@ export async function report(
         : ""),
     {
       item: item.taskId,
+      ref,
       state,
       stage,
       attention: updated.attention,
@@ -432,6 +443,51 @@ function bindOthersPull(
   );
 }
 
+/** `canvas items --id <编号>`（契约 §137.3）：工作项、报告或交回，看得到或有许可。 */
+function readById(
+  context: CollabContext,
+  caller: Caller,
+  id: string,
+  rows: readonly Row[],
+): Outcome {
+  const found = readItemRef(
+    context.database,
+    caller.node.id,
+    id,
+    nowSeconds(context),
+  );
+  const run = found.run;
+  if (found.kind === "item") {
+    const own = rows.find((row) => row.run.taskId === run.taskId);
+    return detail(
+      own ?? {
+        run,
+        stage: stageOf(context.database, run, nowSeconds(context)),
+        nodeTitle: nodeTitleOf(context.database, run.nodeId),
+      },
+      new Args({}),
+    );
+  }
+  const base = {
+    item: run.taskId,
+    title: run.title,
+    node: run.nodeId,
+    nodeTitle: nodeTitleOf(context.database, run.nodeId),
+  };
+  if (found.kind === "handback") {
+    const ref = `${run.taskId}:h`;
+    return result(
+      `#${ref} · ${run.title ?? run.taskId} · ${base.nodeTitle} 交回：${found.reason}（${found.at}）`,
+      { ref, ...base, reason: found.reason, at: found.at },
+    );
+  }
+  const ref = `${run.taskId}:r${found.n}`;
+  return result(
+    `#${ref} · ${run.title ?? run.taskId} · ${base.nodeTitle} ${found.state}（${found.at}）：${found.summary}`,
+    { ref, ...base, state: found.state, summary: found.summary, at: found.at },
+  );
+}
+
 /** `canvas items` */
 export function items(
   context: CollabContext,
@@ -448,6 +504,8 @@ export function items(
     stage: stageOf(database, run, now),
     nodeTitle: nodeTitleOf(database, run.nodeId),
   }));
+  const byRef = args.text("id");
+  if (byRef !== undefined) return readById(context, caller, byRef, rows);
   const wanted = args.text("item");
   if (wanted !== undefined) {
     const row = rows.find((candidate) => candidate.run.taskId === wanted);

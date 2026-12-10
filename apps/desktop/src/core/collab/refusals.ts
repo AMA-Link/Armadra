@@ -117,6 +117,11 @@ export class Args {
     private readonly source: Readonly<Record<string, unknown>> = {},
   ) {}
 
+  /** A copy with one flag replaced (the body after `--ref` was folded in). */
+  with(name: string, value: unknown): Args {
+    return new Args({ ...this.source, [name]: value });
+  }
+
   /**
    * A flag's string value. A bare flag (`true`) is deliberately not a string:
    * `--title` with no value must not silently become "true".

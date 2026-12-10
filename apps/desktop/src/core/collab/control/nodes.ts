@@ -32,6 +32,7 @@ import {
 } from "../refusals";
 import { MAX_HOPS, sendLimits } from "../send-limits";
 import { nameFor, withHandle } from "./preset-names";
+import { checkRefs, grantRefs, withExtraRefs } from "../refs";
 import { enqueue } from "../send-queue";
 import { type CollabContext, nowDate, nowSeconds } from "../service";
 import { tierLaunch } from "./open-agent-tier";
@@ -296,10 +297,21 @@ async function openAgentHeld(
   const rawTask = args.text("task") ?? legacyPrompt;
   const collapsed =
     rawTask === undefined ? undefined : (collapseNewlines(rawTask) ?? "");
-  const task =
+  // 引用编号（契约 §137.2）：先校验，`--ref` 补进任务正文，建节点后给它写读取许可。
+  const taskRefs =
     collapsed === undefined || collapsed.trim() === ""
       ? undefined
-      : checkBody(collapsed, "--task");
+      : checkRefs(
+          context.database,
+          caller.node.id,
+          collapsed,
+          args.all("ref"),
+          nowSeconds(context),
+        );
+  const task =
+    collapsed === undefined || taskRefs === undefined
+      ? undefined
+      : checkBody(withExtraRefs(collapsed, taskRefs.extra), "--task");
   // `--name`（runner 起节点用，补全架构 §5.3）与 `--title` 同义；都没给用预设名（#969）。
   const explicitTitle = args.text("title") ?? args.text("name");
   const permissionMode = readPermissionMode(context, agentId, args);
@@ -571,6 +583,15 @@ async function openAgentHeld(
           task,
           trail: delayedTrail,
         });
+  if (taskRefs !== undefined) {
+    grantRefs(
+      context.database,
+      taskRefs.refs,
+      node.id,
+      caller.node.id,
+      nowSeconds(context),
+    );
+  }
   const queued =
     task === undefined || waits !== undefined
       ? undefined
