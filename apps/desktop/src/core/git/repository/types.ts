@@ -302,6 +302,29 @@ export type RepositoryAction =
       readonly reuse: readonly string[];
     }
   /**
+   * Core-internal (never in the HTTP schema): reclaim a checkout Armadra created
+   * (and, when `branch` is set, its branch), re-checking under the repository
+   * lock that nothing would be lost. The result is on `Operation.outcome`
+   * (`reclaim.ts`).
+   */
+  | {
+      readonly kind: "reclaimWorktree";
+      readonly path: string;
+      /** The checkout's HEAD the caller saw; `null` skips the comparison. */
+      readonly expectedOid: string | null;
+      /** The branch the checkout must be on; `null` skips the comparison. */
+      readonly expectedBranch: string | null;
+      /** Delete this branch too once the checkout is gone. */
+      readonly branch: string | null;
+      /** A commit that needs no other copy (the dispatch snapshot). */
+      readonly anchorOid: string | null;
+    }
+  /**
+   * Core-internal (never in the HTTP schema): delete dispatch baseline refs
+   * (`refs/armadra/baseline/<name>`). The result is on `Operation.outcome`.
+   */
+  | { readonly kind: "dropBaseline"; readonly slugs: readonly string[] }
+  /**
    * Core-internal (never in the HTTP schema): merge one member branch's tip into
    * the integration checkout in a single action — `merge --no-ff`, and on
    * conflict collect the files and `merge --abort` — so the integration branch is

@@ -8,6 +8,7 @@ import {
 } from "../support";
 import { captureBaseline } from "./baseline";
 import { mergeBranch } from "./merge-branch";
+import { dropBaseline, reclaimWorktree } from "./reclaim";
 import { tagRecord } from "./branches";
 import { startCherryPick } from "./cherrypick";
 import { ensureIntegrationIdle } from "./integration";
@@ -67,6 +68,8 @@ export async function execute(
   if (
     !integrationVerbs.includes(action.kind) &&
     action.kind !== "captureBaseline" &&
+    action.kind !== "reclaimWorktree" &&
+    action.kind !== "dropBaseline" &&
     action.kind !== "mergeBranch"
   ) {
     await ensureIntegrationIdle(service, context, signal);
@@ -310,6 +313,10 @@ export async function execute(
     }
     case "captureBaseline":
       return captureBaseline(service, context, action, operation);
+    case "reclaimWorktree":
+      return reclaimWorktree(service, context, action, operation);
+    case "dropBaseline":
+      return dropBaseline(service, context, action, operation);
     case "mergeBranch":
       return mergeBranch(service, context, action, operation);
     case "createWorktree": {
