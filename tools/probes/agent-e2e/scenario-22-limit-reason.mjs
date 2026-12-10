@@ -90,6 +90,8 @@ setTimeout(() => {
 // 场景 22 续（契约 §135）：被限流之后协调者看能换什么、演练一次就地换模型。
 let modelTries = 0;
 const modelTimer = setInterval(() => {
+  // 被限流之前不碰：先放行信号文件出现（场景在看到 limited 事件后写）。
+  if (!fs.existsSync(trace + ".go")) return;
   modelTries += 1;
   const dry = canvas(["model", "--to", "limit", "--model", "probe-model", "--dry-run"]);
   if ((dry.stdout || "").includes("演练") || modelTries >= 40) {
@@ -346,6 +348,7 @@ export default async function run() {
       note("事件表", query("SELECT id, kind, item_id FROM router_events"));
       throw error;
     });
+    writeFileSync(trace + ".go", "go");
     s.check(
       "恰好一条 limited 事件，id 带原因",
       limitedEvents().length === 1 &&
@@ -374,7 +377,7 @@ export default async function run() {
     ).catch(() => undefined);
     const modelLines = traceText()
       .split("\n")
-      .filter((line) => line.startsWith('"limboss" canvas model'));
+      .filter((line) => line.startsWith("limboss canvas model"));
     s.check(
       "对被限流的成员演练通过（演练，不真换）",
       modelLines.some(
