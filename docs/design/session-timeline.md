@@ -195,7 +195,7 @@ sessionDisplay(input: {
 
 | 来源                                          | 条目 / 部件                                  | 渲染                                                                                                                                                                   |
 | --------------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 我方提示、`user_message_chunk`                | `user`                                       | 右侧气泡，纯文本加附件缩略图                                                                                                                                           |
+| 我方提示、`user_message_chunk`                | `user`                                       | 右对齐气泡（`--hover` 着色），附件缩略图在文字上方                                                                                                                     |
 | `agent_message_chunk` 文本                    | `assistant.parts.text`                       | Markdown（GFM）。已完成的块逐块 memo，只重解析最后一块；代码块带复制按钮                                                                                               |
 | `agent_message_chunk` 图片                    | `parts.image`                                | 缩略图，点开大图；数据存成 blob，事件里只带 `blobId`                                                                                                                   |
 | `resource_link`                               | `parts.resource_link`                        | 一行：按 MIME 选图标、名称、打开                                                                                                                                       |
@@ -214,7 +214,7 @@ sessionDisplay(input: {
 | `current_mode_update`、`config_option_update` | `notice`                                     | 居中一行小字                                                                                                                                                           |
 | `usage_update`、`available_commands_update`   | 头部值                                       | 输入框旁用量环；`/` 命令选择                                                                                                                                           |
 | `session_info_update`                         | 头部 `title`                                 | 见「已决定事项」Q5                                                                                                                                                     |
-| stopReason、错误                              | `turn`                                       | refusal 用 Alert，cancelled / max\_\* 居中一行；出错显示 Alert 加重试                                                                                                  |
+| stopReason、错误                              | `turn`                                       | 正常结束一行用时（悬停出复制、重新生成、用量）；refusal 用 Alert，cancelled / max\_\* 左对齐一行；出错显示 Alert 加重试                                                |
 | 子代理                                        | `tool(kind=subagent)`                        | 嵌套的活动组，默认折叠                                                                                                                                                 |
 | 压缩、重试、驱动切换、休眠                    | `notice`                                     | 居中一行                                                                                                                                                               |
 
