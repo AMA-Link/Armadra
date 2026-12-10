@@ -190,6 +190,8 @@ describe.skipIf(process.platform === "win32")(
           await executeRemote(hostId, operation, "/", args),
         hookBundle: () => bundle,
         hookEndpoint: () => ({ socket, token: "control-bearer" }),
+        // 假 CLI 的节点分派在这台主机上；归属核对见 integration-win32.test.ts。
+        nodeHost: () => HOST.id,
         reconnectMs: 50,
       });
       unlisten = listenRemote(integration);
@@ -470,6 +472,7 @@ describe("Codex's configuration on an execution host", () => {
             ? capabilities.get(hostId)
             : true,
         hookBundle: () => "// hook client\n",
+        nodeHost: () => undefined,
       });
       const env = [
         ["ARMADRA_NODE_ID", NODE_ID],
