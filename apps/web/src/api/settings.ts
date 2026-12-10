@@ -230,6 +230,12 @@ export const runtimeSettingsSchema = z.looseObject({
   host: z
     .looseObject({ name: z.string().optional().catch(undefined) })
     .optional(),
+  /** 汇合检查命令（`integrateChecks[工作区 id]`，契约 §138.7）；不合格的条目 core 已丢掉。 */
+  collab: z
+    .looseObject({
+      integrateChecks: z.record(z.string(), z.string()).catch({}).optional(),
+    })
+    .optional(),
   /** 命令面板的会话索引扫多大一片。 */
   conversations: z
     .looseObject({ scope: conversationScopeSchema.optional() })
@@ -338,7 +344,11 @@ export interface RuntimeSettingsPatch {
   /** 主机名称（契约 §61）；空串恢复成系统主机名。 */
   host?: { name?: string };
   /** 实时协同（契约 §16.2）：关掉就回到租约 + CAS。 */
-  collab?: { realtime?: boolean };
+  collab?: {
+    realtime?: boolean;
+    /** 汇合后的检查命令（契约 §138.7）：`{ [工作区 id]: 命令 }`，`null` 删掉一条。 */
+    integrateChecks?: Record<string, string | null>;
+  };
   /** 资源面板采样间隔；Runtime 侧会夹回 500ms–60s。 */
   resources?: { intervalMs?: number; memoryWarnBytes?: number };
   /**

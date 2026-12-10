@@ -65,6 +65,11 @@ const zh = {
   "contextReads.empty": "还没有记录。",
   "contextReads.entry": "{name} · {verb} · {bytes}",
 
+  /* 汇合检查命令（设置 → 工作区；契约 §138.7） */
+  "integrateCheck.label": "检查命令",
+  "integrateCheck.tooLong": "命令最多 {max} 个字符",
+  "integrateCheck.multiline": "命令只能有一行",
+
   /* 节点的 Agent 设置（§10「节点设置」） */
   "agentSettings.title": "Agent 设置",
   "agentSettings.inboxWake": "收件箱唤醒",
@@ -142,6 +147,10 @@ const en: Record<keyof typeof zh, string> = {
   "contextReads.title": "Recently read this node",
   "contextReads.empty": "Nothing recorded yet.",
   "contextReads.entry": "{name} · {verb} · {bytes}",
+
+  "integrateCheck.label": "Check command",
+  "integrateCheck.tooLong": "At most {max} characters",
+  "integrateCheck.multiline": "The command must be a single line",
 
   "agentSettings.title": "Agent settings",
   "agentSettings.inboxWake": "Inbox wake",
