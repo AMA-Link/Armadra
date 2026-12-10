@@ -454,7 +454,7 @@ await h.run(async () => {
       userSelect: root ? getComputedStyle(root).userSelect : null,
       nopan: root?.classList.contains("nopan") ?? false,
       plan: !!document.querySelector(${JSON.stringify(`${node(A)} [data-slot="timeline-plan-bar"]`)}),
-      tone: document.querySelector(${JSON.stringify(`${tool} [data-slot="status-pill"]`)})?.dataset.tone ?? null,
+      tone: document.querySelector(${JSON.stringify(`${tool} [data-slot="timeline-approval-outcome"]`)})?.dataset.tone ?? null,
     };
   `);
   report.sessionSurface = { ...surface, copied };
@@ -465,7 +465,7 @@ await h.run(async () => {
   );
   check(
     surface.tone === "failed",
-    "被拒的工具调用是 failed 胶囊",
+    "被拒的工具调用的审批结局是 failed",
     String(surface.tone),
   );
   await page.capture("04b-tool-expanded-copied");

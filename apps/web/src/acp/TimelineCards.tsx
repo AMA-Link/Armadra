@@ -184,7 +184,9 @@ function OutcomeLine({
   return (
     <div
       data-slot={slot}
-      data-tone={tone}
+      data-tone={
+        tone === "allow" ? "done" : tone === "reject" ? "failed" : undefined
+      }
       className="flex h-(--row-h) items-center gap-2 px-1.5 text-meta text-muted-foreground @min-[640px]/timeline:text-body"
     >
       <Icon
