@@ -7,7 +7,7 @@ import {
   agentFixture,
   callerFor,
 } from "../../agent/fixture";
-import { taskRun } from "../../workflow/task-runs";
+import { recordTaskStart, taskRun } from "../../workflow/task-runs";
 import { type ControlOutcome, controlDispatcher } from "../control";
 import { resetSendLimits } from "../send-limits";
 import { resetInboxWake } from "../wake";
@@ -356,6 +356,90 @@ describe("integrate", () => {
       integrationItems(fixture.database, runId).map((i) => i.unitId),
     ).toEqual([a.item]);
     expect(b.item).toBeDefined();
+  });
+
+  it("merges an already merged item again when the member delivers a newer, accepted tip", async () => {
+    const { runId, members } = await team(2);
+    const [a, b] = members as [Member, Member];
+    commitIn(a, "a.txt", "a\n");
+    commitIn(b, "b.txt", "b\n");
+    await deliver(a, 1);
+    await deliver(b, 2);
+    expect(result(await run(lead, "integrate", { run: runId })).status).toBe(
+      "merged",
+    );
+    const checkout = join(
+      fixture.directory,
+      ".worktrees",
+      `_integrate-${runId}`,
+    );
+    const merges = (): number =>
+      git(checkout, "log", "--first-parent", "--merges", "--format=%s")
+        .split("\n")
+        .filter(Boolean).length;
+    expect(merges()).toBe(2);
+    // 没有新交付：幂等，什么也不合。
+    expect(result(await run(lead, "integrate", { run: runId })).status).toBe(
+      "merged",
+    );
+    expect(merges()).toBe(2);
+    // a 合入之后又补了一个提交并重新报告：新的顶端再合一次。
+    commitIn(a, "a2.txt", "more\n");
+    await deliver(a, 3);
+    const again = result(await run(lead, "integrate", { run: runId }));
+    expect(again.status).toBe("merged");
+    expect(merges()).toBe(3);
+    expect(existsSync(join(checkout, "a2.txt"))).toBe(true);
+    expect(
+      integrationItems(fixture.database, runId).map((i) => i.state),
+    ).toEqual(["merged", "merged"]);
+  });
+
+  it("reserves the wf- run ids for the workflow engine", async () => {
+    const dispatchWith = (verb: string, args: Record<string, unknown>) =>
+      run(lead, verb, args);
+    for (const outcome of [
+      await dispatchWith("open-agent", {
+        agent: "codex",
+        task: "x",
+        run: "wf-abc",
+      }),
+      await dispatchWith("team", {
+        member: ["claude|写|t0"],
+        run: "wf-abc",
+      }),
+    ]) {
+      expect(refused(outcome)).toMatchObject({
+        status: 400,
+        code: "bad_request",
+      });
+    }
+  });
+
+  it("lets only the run's coordinator integrate: a workflow run's items belong to its sticky", async () => {
+    const sticky = fixture.stickyNode("anchor", "workflow run");
+    const member = fixture.agentNode("api", "claude");
+    recordTaskStart(fixture.database, {
+      taskId: "wf-r1-a",
+      coordinatorNodeId: sticky,
+      runnerId: "workflow",
+      nodeId: member,
+      now: Date.now(),
+      runId: "wf-r1",
+    });
+    expect(
+      refused(await run(lead, "integrate", { run: "wf-r1" })),
+    ).toMatchObject({
+      status: 404,
+      code: "run_not_found",
+    });
+    // 便签自己（引擎用的身份）过了身份核对，才轮到后面的前置检查。
+    await expect(
+      integrateRun(fixture.collab, {
+        coordinatorNodeId: sticky,
+        runId: "wf-r1",
+      }),
+    ).rejects.toMatchObject({ code: "integrate_no_baseline" });
   });
 
   it("refuses a second call while one is running", async () => {
