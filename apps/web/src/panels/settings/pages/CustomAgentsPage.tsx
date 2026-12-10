@@ -33,6 +33,7 @@ import {
 } from "@/panels/ResponsiveDialog";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
+import { Switch } from "@/ui/switch";
 import {
   Select,
   SelectContent,
@@ -145,7 +146,9 @@ export function CustomAgentsPage() {
                     </Button>
                   </TableCell>
                   <TableCell className="text-muted-foreground">
-                    {agentLabel(agent.baseAgent)}
+                    {agent.kind === "acp"
+                      ? t("settings.customAgent.kind.acp")
+                      : agentLabel(agent.baseAgent)}
                   </TableCell>
                   <TableCell
                     className="max-w-[320px] truncate font-mono text-meta text-muted-foreground"
@@ -194,6 +197,9 @@ export function CustomAgentsPage() {
 /* -------------------------------- 自定义 Agent ---------------------------- */
 
 interface AgentForm {
+  kind: "cli" | "acp";
+  mcp: boolean;
+  load: boolean;
   label: string;
   launchCmd: string;
   args: string;
@@ -203,6 +209,9 @@ interface AgentForm {
 }
 
 const EMPTY_FORM: AgentForm = {
+  kind: "cli",
+  mcp: false,
+  load: false,
   label: "",
   launchCmd: "",
   args: "",
@@ -213,6 +222,9 @@ const EMPTY_FORM: AgentForm = {
 function toForm(agent: CustomAgent | undefined): AgentForm {
   if (!agent) return EMPTY_FORM;
   return {
+    kind: agent.kind === "acp" ? "acp" : "cli",
+    mcp: agent.acp?.mcp === true,
+    load: agent.acp?.load === true,
     label: agent.label,
     launchCmd: agent.launchCmd,
     args: agent.args.join(" "),
@@ -251,15 +263,22 @@ export function parseAgentForm(
 ): CustomAgent | null {
   const args = form.args.trim().split(/\s+/).filter(Boolean);
   const env = parseEnvText(form.env);
+  // ACP 条目不借内置家：不带基础 Agent 与能力继承，只带人声明的两位。
+  const own =
+    form.kind === "acp"
+      ? { kind: "acp" as const, acp: { mcp: form.mcp, load: form.load } }
+      : {
+          baseAgent: form.baseAgent,
+          ...(form.disabledCapabilities
+            ? { disabledCapabilities: form.disabledCapabilities }
+            : {}),
+        };
   const parsed = customAgentSchema.safeParse({
     id,
     label: form.label.trim(),
     launchCmd: form.launchCmd.trim(),
     args,
-    baseAgent: form.baseAgent,
-    ...(form.disabledCapabilities
-      ? { disabledCapabilities: form.disabledCapabilities }
-      : {}),
+    ...own,
     ...(Object.keys(env).length > 0 ? { env } : {}),
   });
   return parsed.success ? parsed.data : null;
@@ -302,6 +321,33 @@ function CustomAgentForm({
     <>
       <SettingsPageHeader />
       <SettingsGroup>
+        <SettingsRow label={t("settings.customAgent.kind")}>
+          <Select
+            value={form.kind}
+            onValueChange={(value) =>
+              setForm((current) => ({
+                ...current,
+                kind: value as AgentForm["kind"],
+              }))
+            }
+          >
+            <SelectTrigger
+              aria-label={t("settings.customAgent.kind")}
+              size="sm"
+              className={CONTROL_WIDTH}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="z-[var(--z-dialog)]">
+              <SelectItem value="cli">
+                {t("settings.customAgent.kind.cli")}
+              </SelectItem>
+              <SelectItem value="acp">
+                {t("settings.customAgent.kind.acp")}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </SettingsRow>
         {fields.map((field) => (
           <SettingsRow key={field.key} label={field.label}>
             <Input
@@ -323,43 +369,70 @@ function CustomAgentForm({
           />
         </SettingsRow>
 
-        <SettingsRow label={t("settings.customAgent.base")}>
-          <Select
-            value={form.baseAgent}
-            onValueChange={(value) =>
-              setForm((current) => ({
-                ...current,
-                baseAgent: value as BuiltinAgentId,
-              }))
-            }
-          >
-            <SelectTrigger
-              aria-label={t("settings.customAgent.base")}
-              size="sm"
-              className={CONTROL_WIDTH}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="z-[var(--z-dialog)]">
-              {AGENT_IDS.map((id) => (
-                <SelectItem key={id} value={id}>
-                  {id}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </SettingsRow>
-        <div className="px-3 py-2">
-          <CapabilityInheritance
-            baseAgent={form.baseAgent}
-            disabledCapabilities={form.disabledCapabilities ?? []}
-            disabled={disabled}
-            probe={probe}
-            onChange={(disabledCapabilities) =>
-              setForm((current) => ({ ...current, disabledCapabilities }))
-            }
-          />
-        </div>
+        {form.kind === "acp" ? (
+          <>
+            <SettingsRow label={t("settings.customAgent.acpMcp")}>
+              <Switch
+                size="sm"
+                checked={form.mcp}
+                aria-label={t("settings.customAgent.acpMcp")}
+                onCheckedChange={(mcp) =>
+                  setForm((current) => ({ ...current, mcp }))
+                }
+              />
+            </SettingsRow>
+            <SettingsRow label={t("settings.customAgent.acpLoad")}>
+              <Switch
+                size="sm"
+                checked={form.load}
+                aria-label={t("settings.customAgent.acpLoad")}
+                onCheckedChange={(load) =>
+                  setForm((current) => ({ ...current, load }))
+                }
+              />
+            </SettingsRow>
+          </>
+        ) : (
+          <>
+            <SettingsRow label={t("settings.customAgent.base")}>
+              <Select
+                value={form.baseAgent}
+                onValueChange={(value) =>
+                  setForm((current) => ({
+                    ...current,
+                    baseAgent: value as BuiltinAgentId,
+                  }))
+                }
+              >
+                <SelectTrigger
+                  aria-label={t("settings.customAgent.base")}
+                  size="sm"
+                  className={CONTROL_WIDTH}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="z-[var(--z-dialog)]">
+                  {AGENT_IDS.map((id) => (
+                    <SelectItem key={id} value={id}>
+                      {id}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </SettingsRow>
+            <div className="px-3 py-2">
+              <CapabilityInheritance
+                baseAgent={form.baseAgent}
+                disabledCapabilities={form.disabledCapabilities ?? []}
+                disabled={disabled}
+                probe={probe}
+                onChange={(disabledCapabilities) =>
+                  setForm((current) => ({ ...current, disabledCapabilities }))
+                }
+              />
+            </div>
+          </>
+        )}
       </SettingsGroup>
 
       <div className="sticky bottom-0 z-10 -mb-(--space-section) flex items-center justify-between gap-2 bg-card py-3">

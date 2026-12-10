@@ -155,4 +155,77 @@ describe("设置 → 自定义 Agent", () => {
     );
     expect(screen.getByRole("button", { name: "删除" })).toBeTruthy();
   });
+
+  it("ACP 条目：行里写 ACP，子页没有基础 Agent，多两个开关，保存带上声明的两位", () => {
+    runtime.custom = [
+      {
+        id: "custom:acp1",
+        label: "我的 ACP",
+        launchCmd: "/opt/fx/bin/fx",
+        args: ["--acp"],
+        baseAgent: "claude",
+        kind: "acp",
+        acp: { mcp: true, load: false },
+      },
+    ];
+    draw();
+    const row = document.querySelector("tbody tr");
+    expect(row?.textContent).toContain("ACP");
+    expect(row?.textContent).not.toContain("Claude");
+
+    usePreferencesStore.setState({ settingsSubpage: "agent:custom:acp1" });
+    cleanup();
+    draw();
+    expect(screen.queryByLabelText("基础 Agent")).toBeNull();
+    const mcp = screen.getByRole("switch", { name: "画布工具" });
+    const load = screen.getByRole("switch", { name: "恢复会话" });
+    expect(mcp.getAttribute("aria-checked")).toBe("true");
+    expect(load.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(load);
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    const saved = runtime.mutate.mock.calls[0]?.[0] as {
+      agents: { custom: Record<string, unknown>[] };
+    };
+    expect(saved.agents.custom[0]).toMatchObject({
+      id: "custom:acp1",
+      kind: "acp",
+      launchCmd: "/opt/fx/bin/fx",
+      args: ["--acp"],
+      acp: { mcp: true, load: true },
+    });
+  });
+
+  it("ACP 条目的命令不收 shell 拼接，保存被拒", () => {
+    runtime.custom = [
+      {
+        id: "custom:acp1",
+        label: "我的 ACP",
+        launchCmd: "fx; rm -rf /",
+        args: [],
+        baseAgent: "claude",
+        kind: "acp",
+        acp: { mcp: false, load: false },
+      },
+    ];
+    usePreferencesStore.setState({ settingsSubpage: "agent:custom:acp1" });
+    draw();
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(runtime.mutate).not.toHaveBeenCalled();
+  });
+
+  it("没有 kind 的老条目：仍显示基础 Agent，没有 ACP 开关", () => {
+    runtime.custom = [
+      {
+        id: "custom:abc",
+        label: "我的 Agent",
+        launchCmd: "my-agent",
+        args: [],
+        baseAgent: "claude",
+      },
+    ];
+    usePreferencesStore.setState({ settingsSubpage: "agent:custom:abc" });
+    draw();
+    expect(screen.getByLabelText("基础 Agent")).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: "画布工具" })).toBeNull();
+  });
 });

@@ -302,7 +302,10 @@ export function AgentsPage() {
   const modes = usePreferencesStore((state) => state.agentModes);
   const open = useSubpage().open;
   const builtins = React.useMemo(
-    () => (agents.data ?? []).filter((agent) => !agent.baseAgent),
+    () =>
+      (agents.data ?? []).filter(
+        (agent) => !agent.baseAgent && agent.kind !== "custom",
+      ),
     [agents.data],
   );
   // 与导航徽标、行内动作同一份缓存：键一致，一家一次请求。
