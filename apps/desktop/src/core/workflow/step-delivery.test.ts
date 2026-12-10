@@ -33,7 +33,9 @@ describe("ids", () => {
   });
 });
 
-function item(partial: Partial<TaskRun> & { delivery?: unknown }): TaskRun {
+function item(
+  partial: Omit<Partial<TaskRun>, "delivery"> & { delivery?: unknown },
+): TaskRun {
   return {
     taskId: "wf-r-a",
     coordinatorNodeId: "anchor",

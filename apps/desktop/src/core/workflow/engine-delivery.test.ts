@@ -560,7 +560,7 @@ describe("collect.integrate with the real merge", () => {
       .prepare(
         "SELECT body FROM agent_send_queue WHERE target_node_id = ? AND origin = 'integrate-conflict'",
       )
-      .get(run.roles.ui) as { body: string };
+      .get(run.roles.ui!) as { body: string };
     expect(note.body).toContain("shared.txt");
     // 怎么扫都不动。
     await engine.sweep();

@@ -1,10 +1,9 @@
 import { globsOverlap, validateOwnsGlob } from "@armadra/agent/workflow";
 import { DomainError } from "../workspaces/support";
 import { STEP_NOTE_RESERVE } from "./contract";
-import { effectiveExpect, integratedSteps } from "./step-spec";
+import { integratedSteps } from "./step-spec";
 import {
   type CollectIntegrate,
-  type PromptStep,
   type StepExpect,
   WORKFLOW_WORKTREE_AUTO,
   WORKFLOW_TIERS,
