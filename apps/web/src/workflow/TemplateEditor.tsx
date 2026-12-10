@@ -65,6 +65,8 @@ import {
 import { Textarea } from "@/ui/textarea";
 import { useCanvasStore } from "@/store/canvas-store";
 import { useAccess } from "@/app/use-access";
+import { FlowChart } from "@/flow/FlowChart";
+import { workflowGraph } from "@/flow/from-workflow";
 import { useRuntimeSettings } from "@/panels/settings/use-runtime-settings";
 import { StepDeliveryFields } from "./StepDeliveryFields";
 import { workflowErrorKey, workflowsApi } from "./api";
@@ -287,6 +289,10 @@ export function TemplateEditor({
     }),
   );
 
+  const graph = React.useMemo(
+    () => (draft ? workflowGraph(draft) : null),
+    [draft],
+  );
   const step = draft?.steps.find((item) => item.id === selected) ?? null;
   const patch = (value: Partial<WorkflowStep>) =>
     setDraft((current) =>
@@ -324,6 +330,18 @@ export function TemplateEditor({
   const title = t("workflow.editor.title", { name: template?.name ?? "" });
   const content = (
     <>
+      {graph ? (
+        <FlowChart
+          graph={graph}
+          label={t("flow.chart")}
+          maxHeight={160}
+          className="shrink-0 rounded-control bg-sunken"
+          selectedId={selected}
+          onSelect={(id) => {
+            if (id) setSelected(id.replace(/:integrate$/, ""));
+          }}
+        />
+      ) : null}
       {draft ? (
         <div className="grid min-h-0 flex-1 gap-4 max-sm:overflow-y-auto sm:grid-cols-[240px_minmax(0,1fr)]">
           <div className="flex min-h-0 flex-col gap-2">
