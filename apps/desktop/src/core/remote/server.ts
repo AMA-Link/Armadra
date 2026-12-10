@@ -48,6 +48,7 @@ import {
   type OperationContext,
 } from "./operations";
 import { WorkerSession } from "./session";
+import type { WorkerMode } from "../args";
 
 /** 这个构建的 Worker（控制连接）声明的能力；定义在 `capabilities.ts`。 */
 export { WORKER_CAPABILITIES };
@@ -81,6 +82,7 @@ export interface WorkerServerOptions {
   readonly capabilities?: readonly string[];
   /** `--state-dir`；缺省是 `~/.armadra-worker`。 */
   readonly stateDir?: string | undefined;
+  readonly mode?: WorkerMode | undefined;
 }
 
 /** 起一个 Worker 会话；返回的 Promise 在输入结束、所有在途请求答完后兑现。 */
@@ -118,6 +120,7 @@ export async function serveWorker(options: WorkerServerOptions): Promise<void> {
     freshDiscovery: false,
     session,
     stateDir: options.stateDir,
+    workerMode: options.mode,
   };
   // 连接结束时还在排队或在跑的 Git 长操作一并取消：控制端已经听不到它们的结局，
   // 让它们在没有人看的地方继续推送或改仓库，比取消更糟。
@@ -271,6 +274,8 @@ export interface WorkerArguments {
   readonly stdio: boolean;
   readonly stateDir: string | undefined;
   readonly languageLink: boolean;
+  /** `--mode`；缺省时 `term.*` 一律拒绝。 */
+  readonly mode?: WorkerMode | undefined;
 }
 
 /**
@@ -302,6 +307,7 @@ export async function runWorker(args: WorkerArguments): Promise<number> {
     input: process.stdin,
     output: process.stdout,
     stateDir,
+    mode: args.mode,
     ...(args.languageLink
       ? {
           operations: LANGUAGE_OPERATIONS,

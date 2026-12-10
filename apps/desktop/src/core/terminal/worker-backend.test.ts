@@ -159,7 +159,10 @@ function loopback(makeInner: () => TerminalBackend) {
     service: {} as never,
     freshDiscovery: false,
     session,
-    terminal: { backend: () => inner, admission: undefined },
+    terminal: {
+      backend: () => inner,
+      admission: { executeGranted: () => true, switchOn: () => true },
+    },
   });
   const backend = new WorkerBackend({
     call: async (hostId, operation, root, args) => {

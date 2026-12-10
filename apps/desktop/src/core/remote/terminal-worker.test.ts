@@ -93,6 +93,14 @@ describe("term.* operations", () => {
     const stateDir = join(dataDir, "worker-state", "device-1");
     mkdirSync(stateDir, { recursive: true });
     const settings = join(dataDir, "worker-settings.json");
+    const listing = () =>
+      ({
+        kind: "direct",
+        notices: () => {},
+        getCapabilities: () => ({ persistent: false }),
+        list: async () => [],
+        detachAll: async () => {},
+      }) as never;
     const ask = () =>
       OPERATIONS["term.list"]!.run(
         {
@@ -100,17 +108,8 @@ describe("term.* operations", () => {
           freshDiscovery: false,
           session: new WorkerSession(() => {}),
           stateDir,
-          terminal: {
-            backend: () =>
-              ({
-                kind: "direct",
-                notices: () => {},
-                getCapabilities: () => ({ persistent: false }),
-                list: async () => [],
-                detachAll: async () => {},
-              }) as never,
-            admission: admissionOf(stateDir),
-          },
+          workerMode: "paired",
+          terminal: { backend: listing },
         },
         "/",
         {},
@@ -128,10 +127,68 @@ describe("term.* operations", () => {
     expect(readAllowExecute(join(dataDir, "missing.json"))).toBe(false);
   });
 
-  it("only gate a paired link worker; an ssh worker has no such gates", () => {
-    expect(admissionOf(undefined)).toBeUndefined();
-    expect(admissionOf("/home/u/.armadra-worker")).toBeUndefined();
-    expect(admissionOf("/data/worker-state/dev")).toBeDefined();
+  it("fail closed on an unknown or missing worker mode", async () => {
+    for (const mode of [undefined, "bogus", "PAIRED", ""]) {
+      for (const name of names) {
+        await expect(
+          OPERATIONS[name]!.run(
+            {
+              service: {} as never,
+              freshDiscovery: false,
+              session: new WorkerSession(() => {}),
+              stateDir: "/data/worker-state/dev",
+              workerMode: mode as never,
+              terminal: { backend: untouched },
+            },
+            "/",
+            {},
+          ),
+        ).rejects.toMatchObject({ status: 403, code: "host_forbidden" });
+      }
+    }
+  });
+
+  it("paired mode is refused when the data directory cannot be derived", async () => {
+    await expect(
+      OPERATIONS["term.list"]!.run(
+        {
+          service: {} as never,
+          freshDiscovery: false,
+          session: new WorkerSession(() => {}),
+          stateDir: "/somewhere/else",
+          workerMode: "paired",
+          terminal: { backend: untouched },
+        },
+        "/",
+        {},
+      ),
+    ).rejects.toMatchObject({ code: "host_disabled" });
+  });
+
+  it("ssh mode has no such gates", async () => {
+    const result = await OPERATIONS["term.list"]!.run(
+      {
+        service: {} as never,
+        freshDiscovery: false,
+        session: new WorkerSession(() => {}),
+        workerMode: "ssh",
+        terminal: {
+          backend: () =>
+            ({
+              kind: "direct",
+              notices: () => {},
+              getCapabilities: () => ({ persistent: false }),
+              list: async () => [],
+              detachAll: async () => {},
+            }) as never,
+        },
+      },
+      "/",
+      {},
+    );
+    expect(result).toMatchObject({ sessions: [] });
+    expect(admissionOf("ssh", undefined).switchOn()).toBe(true);
+    expect(admissionOf(undefined, undefined).executeGranted()).toBe(false);
   });
 });
 

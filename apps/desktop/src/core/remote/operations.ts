@@ -78,6 +78,7 @@ import {
   TRANSFER_CAPABILITY,
   WATCH_CAPABILITY,
 } from "./capabilities";
+import type { WorkerMode } from "../args";
 import { TERM_OPERATIONS, type TermHostOptions } from "./terminal-worker";
 import { handoffCaptureAsync } from "./handoff-worker";
 import { readRemoteResources } from "./resources-worker";
@@ -122,6 +123,8 @@ export interface OperationContext {
   readonly session?: WorkerSession;
   /** Worker 的 `--state-dir`；画布注入与分块传输的暂存都在它下面。 */
   readonly stateDir?: string | undefined;
+  /** Worker 的启动模式（`--mode`）；缺省或认不出时 `term.*` 一律拒绝。 */
+  readonly workerMode?: WorkerMode | undefined;
   /** 只给测试与装配：换掉 `term.*` 的后端与准入（`terminal-worker.ts`）。 */
   readonly terminal?: TermHostOptions;
 }

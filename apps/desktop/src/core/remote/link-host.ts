@@ -101,6 +101,8 @@ export function defaultSpawn(
         entry,
         "worker",
         "--stdio",
+        "--mode",
+        "paired",
         "--state-dir",
         stateDir,
         ...(languageLink ? ["--language-link"] : []),

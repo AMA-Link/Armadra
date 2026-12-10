@@ -126,6 +126,18 @@ describe("worker arguments", () => {
     expect(link.kind === "worker" && link.args.languageLink).toBe(true);
   });
 
+  it("accepts only the two worker modes", () => {
+    const paired = parseWorkerArguments(["--stdio", "--mode", "paired"]);
+    expect(paired.kind === "worker" && paired.args.mode).toBe("paired");
+    const ssh = parseWorkerArguments(["--stdio", "--mode", "ssh"]);
+    expect(ssh.kind === "worker" && ssh.args.mode).toBe("ssh");
+    const none = parseWorkerArguments(["--stdio"]);
+    expect(none.kind === "worker" && none.args.mode).toBeUndefined();
+    for (const bad of [["--mode"], ["--mode", "root"], ["--mode", ""]]) {
+      expect(parseWorkerArguments(["--stdio", ...bad]).kind).toBe("error");
+    }
+  });
+
   it("refuses a worker without stdio or with a word it does not know", () => {
     expect(parseWorkerArguments([]).kind).toBe("error");
     expect(parseWorkerArguments(["--stdio", "--listen", "x"]).kind).toBe(

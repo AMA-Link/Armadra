@@ -28,13 +28,13 @@
  * 每个 `term.*` 在执行前都过 {@link TermAdmission}：
  *
  * 1. `host:execute`：配对通道的 Worker 只有 owner 的 `host:execute` 授权升级
- *    链路时才会起（`link-host.ts` 的准入），它的状态目录在 `<数据目录>/worker-state/`
- *    之下；
+ *    链路时才会起（`link-host.ts` 的准入），并由它显式传 `--mode paired`；
  * 2. `host.allowExecute`：被控端开关，**每次请求现读** `<数据目录>/worker-settings.json`，
  *    所以关了开关之后，链路关闭之前已经在途的请求也不再被执行。
  *
- * 缺一道都是 403（`host_forbidden` / `host_disabled`）。不是配对通道的 Worker
- * （SSH 的 `worker --stdio`）没有这两道门：它的授权就是那把 SSH 凭据本身。
+ * 缺一道都是 403（`host_forbidden` / `host_disabled`）。SSH 启动的 Worker
+ * （`--mode ssh`）没有这两道门：它的授权就是那把 SSH 凭据本身。模式缺省或认不出
+ * 的 Worker 对 `term.*` fail closed。
  */
 
 import { readFileSync } from "node:fs";
@@ -59,6 +59,7 @@ import { SessionHostBackend } from "../terminal/session-host/backend";
 import { TmuxBackend } from "../terminal/tmux/backend";
 import { detect } from "../terminal/tmux/config";
 import { badRequest } from "../workspaces/support";
+import type { WorkerMode } from "../args";
 import type { WorkerSession } from "./session";
 
 /** 一帧 `term.output` 最多带这么多字节（base64 之前），远小于单帧上限。 */
@@ -89,15 +90,28 @@ export function readAllowExecute(settingsFile: string): boolean {
 }
 
 /**
- * 由 Worker 的状态目录推出两道门。不在 `worker-state` 之下的状态目录（SSH 的
- * Worker）答 `undefined`：没有这两道门。
+ * 由启动模式（`--mode`，`link-host` 与 SSH 启动行显式传入）决定准入：
+ *
+ * - `paired`：两道门都要过。`host:execute` 由 `link-host` 在升级链路时验过，
+ *   启动 `paired` 就是它的凭证；开关每次现读 `<数据目录>/worker-settings.json`，
+ *   数据目录由状态目录 `<数据目录>/worker-state/<设备>` 推出，推不出就按关；
+ * - `ssh`：没有这两道门，授权就是那把 SSH 凭据；
+ * - 缺省或认不出：fail closed，两道门都当作没过。
  */
 export function admissionOf(
+  mode: WorkerMode | undefined,
   stateDir: string | undefined,
-): TermAdmission | undefined {
-  if (stateDir === undefined) return undefined;
-  const parent = dirname(stateDir);
-  if (basename(parent) !== LINK_STATE_DIRECTORY) return undefined;
+): TermAdmission {
+  if (mode === "ssh") {
+    return { executeGranted: () => true, switchOn: () => true };
+  }
+  if (mode !== "paired") {
+    return { executeGranted: () => false, switchOn: () => false };
+  }
+  const parent = stateDir === undefined ? undefined : dirname(stateDir);
+  if (parent === undefined || basename(parent) !== LINK_STATE_DIRECTORY) {
+    return { executeGranted: () => true, switchOn: () => false };
+  }
   const settingsFile = join(dirname(parent), "worker-settings.json");
   return {
     executeGranted: () => true,
@@ -105,8 +119,7 @@ export function admissionOf(
   };
 }
 
-function admit(admission: TermAdmission | undefined): void {
-  if (admission === undefined) return;
+function admit(admission: TermAdmission): void {
   if (!admission.executeGranted()) {
     throw new TerminalError(
       403,
@@ -284,7 +297,11 @@ class TermHost {
 }
 
 function host(
-  context: { session?: WorkerSession; stateDir?: string | undefined },
+  context: {
+    session?: WorkerSession;
+    stateDir?: string | undefined;
+    workerMode?: WorkerMode | undefined;
+  },
   options: TermHostOptions | undefined,
 ): TermHost {
   const session = context.session;
@@ -292,9 +309,7 @@ function host(
     throw badRequest("This operation only runs on a remote worker");
   }
   admit(
-    options !== undefined && "admission" in options
-      ? options.admission
-      : admissionOf(context.stateDir),
+    options?.admission ?? admissionOf(context.workerMode, context.stateDir),
   );
   return session.slot(
     "term.host",
@@ -402,7 +417,11 @@ export interface TermOperation {
   /** 答复丢失后能否再发一次。 */
   readonly replay: boolean;
   run(
-    context: { session?: WorkerSession; stateDir?: string | undefined },
+    context: {
+      session?: WorkerSession;
+      stateDir?: string | undefined;
+      workerMode?: WorkerMode | undefined;
+    },
     options: TermHostOptions | undefined,
     args: Args,
   ): Promise<unknown>;
