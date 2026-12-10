@@ -2,6 +2,7 @@ import {
   STATE_SOURCE_ACP,
   STATE_SOURCE_EXTENSION,
   STATE_SOURCE_HOOK,
+  STATE_SOURCE_TRANSCRIPT,
   stateSourceIsReported,
 } from "./state-source";
 import type { AgentStatus } from "./status";
@@ -254,11 +255,15 @@ export function sessionStartIdle(gate: SessionStartGate): boolean {
   return !gate.observed.pending;
 }
 
-/** 能撤回 `blocked` 的上报来源：CLI 自己的上报（hook、扩展、ACP）；core 自己读文件得到的（transcript）不算。 */
+/**
+ * 能撤回 `blocked` 的上报来源：CLI 自己的上报（hook、扩展、ACP），以及 core 读 CLI
+ * 自己的文件、并把文件行自带的时间当上报时间的 transcript 通道（grok）。
+ */
 const WITHDRAWING_SOURCES: readonly string[] = [
   STATE_SOURCE_HOOK,
   STATE_SOURCE_EXTENSION,
   STATE_SOURCE_ACP,
+  STATE_SOURCE_TRANSCRIPT,
 ];
 
 /**
@@ -273,8 +278,9 @@ const WITHDRAWING_SOURCES: readonly string[] = [
  * done 之后 3 秒内的 SessionEnd 也会推动它）。副作用：已经是 done 的情况下再报一次
  * done 不触发撤回——落在继续拦的一侧。
  *
- * 不算 CLI 自己上报的一律照拦：来源不是 hook / 扩展 / ACP（core 自己读文件的
- * transcript 通道会在首次读取、`/new`、回切时重放或重报，时间是读取的时刻）、读回来的
+ * 不算 CLI 自己上报的一律照拦：来源不是 hook / 扩展 / ACP / transcript（transcript 通道
+ * 在首次读取、`/new`、回切时会重放或重报，但带的是文件行自己的时间，所以老行早于
+ * `blocked`、照拦；只有真正晚于它的 `turn_ended` 才撤回）、读回来的
  * 旧行、清扫合成的结束（`endedBy` 存在）、没有 `doneAt`、时间相等或更早、任何一边的
  * 时间读不出来。两个时间来自不同的钟（`blocked` 取 core 的钟、`doneAt` 取写库的钟，同
  * 一台机器上是同一个钟）；钟回拨时宁可继续拦。

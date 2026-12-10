@@ -63,6 +63,15 @@ export interface AgentEvent {
   sessionPhase?: SessionPhase;
   lastMessage?: string;
   /**
+   * When the CLI said this (RFC 3339), for a channel where core reads the CLI's
+   * own file and the read happens later than the speaking (grok's transcript:
+   * the first read replays history). Ingest uses it for `lastEventAt` / `doneAt`
+   * in place of the read's clock, never later than now.
+   *
+   * Never serialized, for the same reason as `silent`.
+   */
+  reportedAt?: string;
+  /**
    * The turn this `done` ends was refused by the provider — quota, rate limit or
    * sign-in (contract §134). The reducer turns it into `blocked` with this reason.
    * On a `working` report (a retry in flight) it is only remembered, for the

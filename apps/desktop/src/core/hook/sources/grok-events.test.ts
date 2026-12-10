@@ -537,6 +537,19 @@ describe("回合的结局", () => {
     slot!.stop();
   });
 
+  it("done 的上报时间是 turn_ended 行的 ts，不是读取的此刻", () => {
+    writeEvents("s", [
+      line("turn_started", {}, -60_000),
+      line("turn_ended", { outcome: "completed" }, -30_000),
+    ]);
+    const { slot } = open();
+    slot!.start();
+    const last = reports.at(-1)!;
+    expect(last.state).toBe("done");
+    expect(last.reportedAt).toBe(iso(-30_000));
+    slot!.stop();
+  });
+
   it("新回合带 newTurn；同一回合里的 tool / phase 行不重复报", () => {
     writeEvents("s", []);
     const { slot } = open();
