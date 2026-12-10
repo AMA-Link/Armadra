@@ -13,6 +13,11 @@
 //     起——假 CLI 记下的工作目录就是那条检出。
 //   * `open-agent --worktree` 按分支名找到已有的检出，放进同一个 Frame。
 //   * `--dry-run` 什么都不建；Git 拒绝（分支已存在）时画布一个节点都不多。
+//   * 缺省 worktree（#1121）：`team` 里两个写者不写 `worktree=` 也各自落在
+//     `armadra/<工作项>`；派发前在主检出放已暂存、未暂存与未跟踪的改动，两个成员
+//     的检出里都看得到，主检出的 `git status` 与索引前后一致；只读成员不在任何
+//     Frame 里；同一运行里归属重叠的派发，答复带 `OWNS_OVERLAP` 警告；
+//     `--dry-run` 不拍快照。
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -260,7 +265,7 @@ export default async function run() {
       "--member",
       "codex|后端|改 api/ 的登录接口|worktree=services/api-login",
       "--member",
-      "claude|旁观|只读",
+      "claude|旁观|只读|access=read",
     );
     s.check(
       "team 带 worktree 成功",
@@ -385,6 +390,137 @@ export default async function run() {
       git(project, "worktree", "list", "--porcelain")
         .split("\n")
         .filter((line) => line.startsWith("worktree ")).length === 3,
+    );
+
+    // ---- 缺省 worktree 与带上未提交的改动（#1121）----
+    writeFileSync(join(project, "staged.txt"), "staged\n");
+    git(project, "add", "staged.txt");
+    writeFileSync(join(project, "README.md"), "# probe edited\n");
+    writeFileSync(join(project, "untracked.txt"), "untracked\n");
+    const statusBefore = git(
+      project,
+      "status",
+      "--porcelain=v1",
+      "--untracked-files=all",
+    );
+    const indexBefore = readFileSync(join(project, ".git", "index"));
+    const refsBefore = git(project, "for-each-ref", "refs/armadra");
+
+    const dryDefault = await canvas(
+      "team",
+      "--member",
+      "codex|甲|x",
+      "--member",
+      "claude|乙|y",
+      "--dry-run",
+    );
+    s.check(
+      "缺省 worktree 的 --dry-run 不拍快照、不建检出",
+      dryDefault.code === 0 &&
+        git(project, "for-each-ref", "refs/armadra") === refsBefore &&
+        git(project, "worktree", "list", "--porcelain")
+          .split("\n")
+          .filter((line) => line.startsWith("worktree ")).length === 3,
+      dryDefault.stdout || dryDefault.stderr,
+    );
+
+    const beforeDefault = (await document()).nodes.length;
+    const defaults = await canvas(
+      "team",
+      "--member",
+      "codex|写甲|改 a|owns=src/a/**",
+      "--member",
+      "claude|写乙|改 b|owns=src/a/x.ts",
+      "--member",
+      "claude|读丙|只读|access=read",
+    );
+    s.check(
+      "team 两个写者不写 worktree= 也成功",
+      defaults.code === 0,
+      defaults.stdout || defaults.stderr,
+    );
+    const docAfter = await document();
+    const nodeOf = (title) =>
+      docAfter.nodes.find((node) => node.title === title);
+    const writerA = nodeOf("写甲");
+    const writerB = nodeOf("写乙");
+    const reader = nodeOf("读丙");
+    s.check(
+      "三个新节点，写者在各自的 Frame 里，只读成员不在任何 Frame 里",
+      docAfter.nodes.length === beforeDefault + 3 + 2 &&
+        writerA?.parentId !== undefined &&
+        writerB?.parentId !== undefined &&
+        writerA.parentId !== writerB.parentId &&
+        reader !== undefined &&
+        reader.parentId === undefined,
+      {
+        a: writerA?.parentId,
+        b: writerB?.parentId,
+        reader: reader?.parentId,
+      },
+    );
+    const checkoutOf = (node) => node?.data?.cwd;
+    const branchOf = (node) =>
+      git(checkoutOf(node), "branch", "--show-current");
+    s.check(
+      "写者的分支是 armadra/<工作项>，检出在 .worktrees/ 下",
+      [writerA, writerB].every(
+        (node) =>
+          checkoutOf(node)?.startsWith(join(project, ".worktrees") + "/") &&
+          /^armadra\/team-/.test(branchOf(node)),
+      ),
+      [branchOf(writerA), branchOf(writerB)],
+    );
+    s.check(
+      "已暂存、未暂存与未跟踪的改动在两个成员的检出里都看得到",
+      [writerA, writerB].every((node) => {
+        const dir = checkoutOf(node);
+        return (
+          readFileSync(join(dir, "staged.txt"), "utf8") === "staged\n" &&
+          readFileSync(join(dir, "README.md"), "utf8") === "# probe edited\n" &&
+          readFileSync(join(dir, "untracked.txt"), "utf8") === "untracked\n"
+        );
+      }),
+    );
+    s.check(
+      "主检出的 git status 与索引前后一致",
+      git(project, "status", "--porcelain=v1", "--untracked-files=all") ===
+        statusBefore &&
+        readFileSync(join(project, ".git", "index")).equals(indexBefore),
+    );
+    s.check(
+      "归属重叠在答复里有警告，不拒绝",
+      defaults.stdout.includes("归属与") && defaults.stdout.includes("重叠"),
+      defaults.stdout.slice(0, 300),
+    );
+
+    // open-agent：带 --run 的写者缺省有自己的检出，不带的同目录。
+    const solo = await canvas(
+      "open-agent",
+      "--agent",
+      "claude",
+      "--title",
+      "独行",
+    );
+    const inRun = await canvas(
+      "open-agent",
+      "--agent",
+      "claude",
+      "--title",
+      "同运行",
+      "--run",
+      "probe-run",
+    );
+    const finalDoc = await document();
+    s.check(
+      "open-agent 不带 --run 同目录，带 --run 有自己的检出",
+      solo.code === 0 &&
+        inRun.code === 0 &&
+        finalDoc.nodes.find((node) => node.title === "独行")?.parentId ===
+          undefined &&
+        finalDoc.nodes.find((node) => node.title === "同运行")?.parentId !==
+          undefined,
+      inRun.stdout || inRun.stderr,
     );
   } catch (error) {
     s.fail(error);
