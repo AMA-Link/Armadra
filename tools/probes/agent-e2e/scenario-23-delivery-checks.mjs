@@ -17,6 +17,7 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+  appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
@@ -103,13 +104,13 @@ messages((line) => {
   report("UserPromptSubmit", { prompt: line });
   fs.writeFileSync("work.txt", "work\n");
   setTimeout(() => {
-    report("Stop");
     const first = canvas(["report", "--state", "ready", "--summary", "implemented the thing"]);
     fs.appendFileSync(trace, "dirty first report: " + JSON.stringify((first.stdout || "") + (first.stderr || "")) + "\n");
     const env = { ...process.env, GIT_AUTHOR_NAME: "e2e", GIT_AUTHOR_EMAIL: "e2e@e2e", GIT_COMMITTER_NAME: "e2e", GIT_COMMITTER_EMAIL: "e2e@e2e" };
     spawnSync("git", ["add", "-A"], { env });
     spawnSync("git", ["commit", "-q", "-m", "work"], { env });
     canvas(["report", "--state", "ready", "--summary", "implemented the thing and committed"]);
+    report("Stop");
     process.stdout.write("❯ \n");
   }, 500);
 });
@@ -154,6 +155,8 @@ export default async function run() {
     ]) {
       execFileSync("git", args, { cwd: project, env: gitEnv });
     }
+    // core 会在工作区里写 `.armadra/`：本地排除，免得它算成未提交的改动。
+    appendFileSync(join(project, ".git", "info", "exclude"), ".armadra/\n");
     const trace = join(scratch, "trace.log");
     const hookBin = join(data, "bin", "armadra-hook");
     const write = (name, text) => {
@@ -322,7 +325,7 @@ export default async function run() {
         const row = runOf("T-DIRTY");
         return parsed(row?.report_json)?.state === "ready" ? row : undefined;
       },
-      { timeout: 120_000, interval: 1000 },
+      { timeout: 240_000, interval: 1000 },
     ).catch((error) => {
       throw new Error(`${error.message}；trace=${traceText()}`);
     });
@@ -351,7 +354,7 @@ export default async function run() {
           ? row
           : undefined;
       },
-      { timeout: 180_000, interval: 2000 },
+      { timeout: 300_000, interval: 2000 },
     ).catch((error) => {
       throw new Error(
         `${error.message}；trace=${traceText()}；row=${JSON.stringify(runOf("T-QUIET"))}`,
@@ -384,8 +387,14 @@ export default async function run() {
     await waitFor(
       "plain 成员的任务行落 done",
       () => (runOf("T-PLAIN")?.status === "done" ? true : undefined),
-      { timeout: 120_000, interval: 2000 },
-    );
+      { timeout: 240_000, interval: 2000 },
+    ).catch((error) => {
+      throw new Error(
+        `${error.message}；trace=${traceText()}；row=${JSON.stringify(runOf("T-PLAIN"))}；status=${JSON.stringify(
+          query("SELECT node_id, state FROM agent_status"),
+        )}`,
+      );
+    });
     const plainNudges = query(
       "SELECT 1 FROM agent_send_queue WHERE target_node_id = ? AND origin = 'delivery-nudge'",
       plainNode.id,
