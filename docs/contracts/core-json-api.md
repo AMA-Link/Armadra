@@ -6795,7 +6795,7 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 - 动词 `canvas model --to <成员> [--model <模型>] [--reason '<一句话>'] [--list] [--dry-run]`（控制面 `POST /control/model`，MCP 工具 `canvas_model`）。目标按调用者的链接文档解析，退到精确节点 id；`target_ambiguous` 照 §12。
 - 调用者必须在目标的主从链上：沿 `supervises` 连线向上至多 3 层（`collab/supervision.ts`），同一块画板；否则 403 `target_not_supervised`。另需 `contextLink` 能力与 `terminal:drive` 作用域。
 - 人的入口是过程 `agents.switchModel`（`workspaceId`、`nodeId`、`model`、`reason?`，范围 `terminal:drive`），不查主从链；答复 `{id, title, from, to, driver, resumed, item?, unchanged?}`。
-- `--list` 只读，答 `{id, title, current, driver, models, others}`：同一家 CLI 的其他模型（最多 3 个）与其他可用 CLI（最多 3 家，排除此刻也被限的，`verifiedLogin` 只在用量域能佐证时为真）。不提供换 CLI 的动词；换 CLI 是另派一个成员。
+- `--list` 只读，答 `{id, title, current, driver, models, others}`：同一家 CLI 的其他模型（最多 3 个）与其他可用 CLI（最多 3 家，排除没过选前预检的（§151），每项 `{ agent, login, verifiedLogin }`：`login` 是 `ok` / `unknown`，`verifiedLogin` 即 `login === "ok"`）。不提供换 CLI 的动词；换 CLI 是另派一个成员。
 
 <!-- rpc:begin contract=§135.1 -->
 
@@ -7381,6 +7381,7 @@ owner 的配对设备会话才答（否则 `403 host_forbidden`）：`{ enabled:
 - **提交确认的 capture**：`TerminalBackend.capture` 经 `term.capture` 取目标机后端的屏幕，调用方不变。
 - **没做**：背压（`pause/resume`）、`resizeViewer`、`reply`；断线续传靠目标机后端重画屏幕，不是按字节序号补发。
 
+<<<<<<< HEAD
 ## 149. Windows 执行主机的注入与 Hook 中继（`#1106`，总 Issue `#1103`）
 
 Worker 能力 `remote.integration.v3`（`core/remote/capabilities.ts::INTEGRATION_V3_CAPABILITY`）。POSIX 主机行为不变；§13.4 的零写入不变：Worker 除状态目录外不写主机上的任何文件。
@@ -7408,3 +7409,42 @@ Worker 能力 `remote.integration.v3`（`core/remote/capabilities.ts::INTEGRATIO
 
 - 控制端对每条 `hook.request` 核对：请求声称作用的节点（JSON 体的 `nodeId`，或查询串的 `nodeId`）必须分派在**这条链路的主机**上（节点数据 `ssh.hostId`，或配对主机的 `host.hostId`）。不满足、节点不存在、没有声明节点，一律不转给 Hook 服务，经 `hook.reply` 答 403 `forbidden`（不含令牌），并记一条 warn 日志（链路主机、节点、节点实际所在主机）。唯一例外是不作用于节点的 `GET /verify`。
 - 这条核对对 SSH 主机的中继同样生效。
+=======
+## 151. `canvas agents` 与选前预检（`#1146`）
+
+协议版本不升，只加一个动词；技能版本 39。事实面与预检读同一份数据（`agent/preflight.ts::agentFacts`），不起进程、不写。
+
+### 151.1 `canvas agents [--agent <id>]`
+
+控制面 `POST /control/agents`，MCP 工具 `canvas_agents`，只读（与 `canvas_list` 一样免审批）。调用者节点需要 `contextLink`，否则 403 `context_link_disabled`（`reason` 同 §147）。`--agent` 给了不在 `canvas help` 的 `agents` 名单里的 id：400。答复 `{ ok, message, result: { agents: [...] } }`，名单就是 `availableAgentIds`（被关掉的、没打开的 `preview`、没装的目录家不列；没装的内置照列，`installed: false`）。每行：
+
+- `id`、`label`、`kind`（`builtin` / `catalog` / `custom`）、`installed`、`version`（探测缓存里的版本，没有 `null`）、`outdated`（低于下限时 `{ installed, minimum }`，否则 `null`）。
+- `drivers.terminal` / `drivers.acp`：`available`、`reasons`（原因词，snake_case）、`dispatch`（这种驱动下能不能作为成员被派活：可用且 `capabilityOn(…, "contextLink")` 成立）；`acp` 另有 `resume`（适配器能接回）与 `modes`（有落点的权限模式）。原因词沿用 §48 的 `CANVAS_AGENT_REASONS`（`cli_missing`、`no_injection`、`no_terminal_driver`、`acp_missing`、`mcp_not_wired`），加 `mcp_unverified`、`cli_outdated`、`node_outdated`。目录家的 `terminal` 恒 `available: false`、`reasons` 含 `no_terminal_driver`。
+- `login`：`required`（这家最近一次 `session/new` 答了 `acp_auth_required`、即 `settings.agents.probes[<id>].auth.required`，或有活着的会话的节点停在 state 档的 `auth` 上）、`ok`（最近一次 `session/new` 成功，或用量域能佐证凭据）、`unknown`（core 看不到的如实答，不是「没登录」）。
+- `limit`：`{ reason, resetsAt?, model? }` 或 `null`。取这家**有活着的会话**的节点上 state 档的 `block_reason`（§134）；`resetsAt` 已过的不算；有多条时 `quota` > `auth` > `rate_limited`；`model` 是那个节点节点数据里的模型。`suspect`：display 档的同一组原因（疑似，§134），没有 `null`。
+- `models`：最多 8 个，来源与 `canvas model --list` 同一条（`models/suggest.ts::modelMenu`）；目录家没有活着的会话时为空。
+
+### 151.2 选前预检
+
+`open-agent`、`team`（交接新开目标与工作流派发走同一个建节点入口）在 `requireAgent` 与形态确定之后、建任何东西之前，对每个将要建的节点过一遍 `preflightAgent`。目录家恒按 ACP 驱动判。按设计表：
+
+| 事实                                                                                          | 结果                                                                                                |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| 没装（终端：CLI；ACP：适配器程序）                                                            | 409 `agent_unavailable`，`reason: "not_installed"`                                                  |
+| ACP 驱动且低于版本下限；Node 不满足条目的 `node`                                              | 409 `agent_unavailable`，`cli_outdated`（带 `installed`、`minimum`）/ `node_outdated`               |
+| 带任务派活，而这种驱动下 `dispatch` 为假                                                      | 400 `target_surface_unsupported`，`details.reasons` 是该驱动的原因词（只开空节点不拦）              |
+| `login = "required"`                                                                          | 409 `agent_unavailable`，`login_required`                                                           |
+| 有 `quota` 或 `auth` 限额，且没指定模型、或指定的模型就是被限的那个（`auth` 不分模型）        | 409 `agent_unavailable`，`limited`，带 `limit` 与 `resetsAt`                                        |
+| `rate_limited`；`suspect` 非空；目录家 `login = "unknown"`；目录家版本在 `cli.checked` 区间外 | 放行，答复的 `warnings` 带 `rate_limited` / `suspect_limit` / `login_unknown` / `version_unchecked` |
+
+- 拒绝体（`detail`）：`reason`、`agent`、`driver`、`alternatives`（至多 3 家 `{ agent, label, login }`，取 `models/suggest.ts::otherAgents`：本机装了、没被关掉、与被拒的不是同一家 CLI、且自己也过得了本表 state 档；次序是内置在前、目录家在后、各自按注册次序）；`team` 另带 `role`（被拒角色的标题），消息里也写明，整次调用被拒、不留半个团。
+- `--ignore-limit`（`open-agent`、`team`）只跳过 `limited` 这一条；其余 state 档没有开关。
+- `warnings` 与已有的派发警告（`worktree_skipped` 等）同在一个数组里，形状 `{ code }`；不进任务行。
+- `AGENT_DISABLED` 等已有的码不变；`--agent auto` 仍是 400（保留）。
+
+### 151.3 对 §134、§135 的补充
+
+- 受限卡片下方给成员的建议行里，「其他 CLI」读 `otherAgents`：目录家也会出现，已被本表挡掉的不出现；`login` 不是 `ok` 的标「未核实登录」。
+- §135.1 `canvas model --list` 的 `others` 每项多 `login`（`ok` / `unknown`，`required` 的已被挡掉），`verifiedLogin` 保留，等价于 `login === "ok"`。
+- `settings.agents.probes[<id>].auth` 的**写**（`session/new` 答 `acp_auth_required` 时记、成功时清）是 ACP 宿主的事，不在本节；本节只读它。
+>>>>>>> 92644a10f (docs(contract): 追加 §148 canvas agents 与选前预检，补 §135.1 的 login（Part of #1146）)
