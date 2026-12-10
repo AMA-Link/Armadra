@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  attentionRank,
   type WorkItemDelivery,
   WORK_ITEM_REPORT_STATES,
   WORK_ITEM_STAGES,
@@ -8,6 +9,7 @@ import {
 } from "@armadra/shared";
 import { type TaskRun, publishTask, taskRun } from "../../workflow/task-runs";
 import { bindThread, threadKey } from "../../workflow/threads";
+import { type Triage, triageOf } from "../../workflow/triage";
 import {
   itemsOfNode,
   recordHandback,
@@ -333,6 +335,8 @@ interface Row {
   readonly run: TaskRun;
   readonly stage: WorkItemStage;
   readonly nodeTitle: string;
+  /** 注意事项分类与来源编号（契约 §139）；列表排序用。 */
+  readonly triage?: Triage;
 }
 
 function firstLine(text: string): string {
@@ -365,6 +369,7 @@ function rowJson(row: Row): Record<string, unknown> {
     status: run.status,
     report: run.report,
     attention: run.attention,
+    ...(row.triage === undefined ? {} : { triage: row.triage }),
     pulls: run.threads
       .filter((thread) => thread.kind === "pull")
       .map((thread) => ({
@@ -503,6 +508,7 @@ export function items(
     run,
     stage: stageOf(database, run, now),
     nodeTitle: nodeTitleOf(database, run.nodeId),
+    triage: triageOf(database, run, stageOf(database, run, now)),
   }));
   const byRef = args.text("id");
   if (byRef !== undefined) return readById(context, caller, byRef, rows);
@@ -524,8 +530,14 @@ export function items(
   }
   const filtered = rows
     .filter((row) => stage === undefined || row.stage === stage)
-    // `person/*` 在前；同一阶段里新的在前（`visible` 已按开始时刻排好，排序稳定）。
-    .sort((a, b) => stageRank(a.stage) - stageRank(b.stage));
+    // 先按注意事项的类（决定 > 失败 > 审阅 > 卡住 > 额度 > 其他，契约 §139），再按
+    // 阶段；同一阶段里新的在前（`visible` 已按开始时刻排好，排序稳定）。
+    .sort(
+      (a, b) =>
+        attentionRank(a.triage?.class ?? "other") -
+          attentionRank(b.triage?.class ?? "other") ||
+        stageRank(a.stage) - stageRank(b.stage),
+    );
   const limit = Math.min(
     MAX_ITEMS,
     Math.max(1, args.count(["limit"]) ?? DEFAULT_ITEMS),

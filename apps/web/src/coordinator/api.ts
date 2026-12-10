@@ -1,6 +1,7 @@
 import { activeSource, srcPrefix } from "../sources/scope";
 import { z } from "zod";
 import {
+  ATTENTION_CLASSES,
   WORK_ITEM_STAGES,
   agentBlockReasonSchema,
   workItemAttentionSchema,
@@ -36,6 +37,14 @@ export const dispatchTaskSchema = z.object({
   stage: z.enum(WORK_ITEM_STAGES).nullable().default(null).catch(null),
   // 成员此刻停在额度 / 限流 / 未登录上（契约 §134）：旧 core 没有这个字段。
   blockReason: agentBlockReasonSchema.optional().catch(undefined),
+  // 注意事项来源编号（契约 §139）：旧 core 没有这个字段；类由页面自己按共享函数判。
+  triage: z
+    .object({
+      class: z.enum(ATTENTION_CLASSES),
+      sourceRef: z.string().nullable(),
+    })
+    .optional()
+    .catch(undefined),
   report: workItemReportSchema.nullable().default(null),
   attention: workItemAttentionSchema.nullable().default(null),
   // 绑定的 PR（契约 §103.1）：旧 core 没有这个字段。

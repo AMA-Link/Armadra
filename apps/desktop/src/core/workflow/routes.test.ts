@@ -455,6 +455,7 @@ describe("协调者任务（契约 §15.7）", () => {
         retryable: true,
         title: null,
         stage: "person/failed",
+        triage: { class: "failure", sourceRef: taskId },
         report: null,
         attention: null,
         pulls: [],

@@ -457,6 +457,33 @@ describe("items", () => {
     expect(first).toContain("? A or B?");
   });
 
+  it("orders by attention class and carries the source ref (§139)", async () => {
+    const members = await seed(4);
+    result(await run(members[0]!, "report", { state: "ready", summary: "ok" }));
+    result(
+      await run(members[1]!, "report", { state: "failed", summary: "no" }),
+    );
+    result(
+      await run(members[2]!, "report", {
+        state: "waiting",
+        summary: "q",
+        "human-action": "A or B?",
+      }),
+    );
+    const body = result(await run(lead, "items")) as {
+      items: {
+        id: string;
+        triage: { class: string; sourceRef: string | null };
+      }[];
+    };
+    expect(body.items.map((item) => [item.id, item.triage])).toEqual([
+      ["s1:t2", { class: "decision", sourceRef: "s1:t2:r1" }],
+      ["s1:t1", { class: "failure", sourceRef: "s1:t1:r1" }],
+      ["s1:t0", { class: "review", sourceRef: "s1:t0:r1" }],
+      ["s1:t3", { class: "other", sourceRef: null }],
+    ]);
+  });
+
   it("filters by stage", async () => {
     const members = await seed(2);
     result(await run(members[0]!, "report", { state: "ready", summary: "ok" }));

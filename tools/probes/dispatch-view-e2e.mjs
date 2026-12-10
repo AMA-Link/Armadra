@@ -346,6 +346,110 @@ async function main() {
     );
   }
   check("两个会话体节点的会话与启动行都由 core 起", rows.length === 2);
+  // 注意事项排序（契约 §139）：五种状态各造一个成员（额度类要真 CLI 的 hook 才造得出，
+  // 归场景 22），按相反的次序派发，断言抽屉里的 DOM 顺序是「决定 > 失败 > 审阅 > 卡住 > 其他」。
+  await api("/api/settings", {
+    method: "PATCH",
+    body: { agents: { defaultDriver: "terminal" } },
+  });
+  const ranked = [];
+  for (const kind of ["other", "stuck", "review", "failure", "decision"]) {
+    const before = (await api(documentPath)).nodes.map((node) => node.id);
+    // 上一个成员节点刚起，画布还在被写：撞上「刚刚被改动」就等一下再来。
+    let made;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      made = await canvasAsIn(
+        context,
+        lead.id,
+        "team",
+        "--member",
+        `claude|rank-${kind}|rank ${kind}`,
+      );
+      if (made.code === 0 || !made.stderr.includes("刚刚被改动")) break;
+      await sleep(1500);
+    }
+    check(`排序: ${kind} 成员派发成功`, made.code === 0, made.stderr.trim());
+    const node = (await api(documentPath)).nodes.find(
+      (candidate) => candidate.id !== lead.id && !before.includes(candidate.id),
+    );
+    const memberSession = await api("/api/terminals", {
+      method: "POST",
+      body: {
+        workspaceId: workspace.id,
+        cwd: project,
+        nodeId: node.id,
+        shell: "/bin/sh",
+      },
+    });
+    await api(`/api/terminals/${memberSession.id}/node-token/refresh`, {
+      method: "POST",
+    });
+    const report = {
+      decision: [
+        "--state",
+        "waiting",
+        "--summary",
+        "要决定",
+        "--human-action",
+        "A 还是 B？",
+      ],
+      failure: ["--state", "failed", "--summary", "没做成"],
+      review: ["--state", "ready", "--summary", "做完了"],
+      stuck: ["--state", "blocked", "--summary", "卡住了"],
+      other: null,
+    }[kind];
+    if (report !== null) {
+      const reported = await canvasAsIn(context, node.id, "report", ...report);
+      check(`排序: ${kind} 成员报告成功`, reported.code === 0, reported.stderr);
+    }
+    ranked.push({ kind, id: node.id });
+  }
+  // 抽屉只给协调者（ama）节点画：把这个协调者标成 ama 再打开页面。
+  const current = await api(documentPath);
+  await api(documentPath, {
+    method: "PUT",
+    body: {
+      expectedUpdatedAt: current.board.updatedAt,
+      nodes: current.nodes.map((node) =>
+        node.id === lead.id
+          ? { ...node, data: { ...node.data, agent: { id: "ama" } } }
+          : node,
+      ),
+      edges: current.edges,
+      viewport: current.board.viewport ?? { x: 20, y: 20, zoom: 0.6 },
+      whiteboard: current.board.whiteboard ?? "",
+    },
+  });
+  await page.navigate(
+    `${stack.web}/?workspace=${workspace.id}&board=${board.id}`,
+  );
+  await page.settle();
+  await page.waitFor(
+    `return !!document.querySelector('[data-slot="coordinator-members-chip"]');`,
+    { what: "协调者节点的成员胶囊", timeout: 60_000 },
+  );
+  await page.evaluate(
+    `document.querySelector('[data-slot="coordinator-members-chip"]').click(); return true;`,
+  );
+  await page.waitFor(
+    `return document.querySelectorAll('[data-slot="dispatch-member"]').length >= ${ranked.length};`,
+    { what: "抽屉里的成员行", timeout: 60_000 },
+  );
+  const order = await page.evaluate(`
+    return [...document.querySelectorAll('[data-slot="dispatch-member"]')]
+      .map((row) => row.getAttribute("data-node-id"));
+  `);
+  const wanted = ["decision", "failure", "review", "stuck", "other"].map(
+    (kind) => ranked.find((entry) => entry.kind === kind).id,
+  );
+  check(
+    "抽屉里成员行按 决定 > 失败 > 审阅 > 卡住 > 其他 排",
+    JSON.stringify(order.filter((id) => wanted.includes(id))) ===
+      JSON.stringify(wanted),
+    order,
+  );
+  await page.capture("dispatch-attention-order");
+
   // 其余真 CLI 都被拦下，没有哪一次起了真 Agent。
   // 终端体与会话体的启动行会调到被拦下的 claude 替身（exit 97），那不算真 CLI。
   const real = blocked().filter(

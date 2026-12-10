@@ -236,6 +236,7 @@ export function workflowOperations(service: WorkflowService) {
               service.stageOf(run),
               replyOf(run),
               service.blockReasonOf(run),
+              service.triageOf(run),
             ),
           ),
       };
@@ -277,6 +278,7 @@ export function workflowOperations(service: WorkflowService) {
           service.stageOf(run),
           null,
           service.blockReasonOf(run),
+          service.triageOf(run),
         );
       })(),
     }),
