@@ -8,18 +8,30 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, sep } from "node:path";
+import {
+  AGENT_CATALOG,
+  type CatalogAgent,
+  type CatalogAgentId,
+  catalogAgent,
+  isCatalogAgentId,
+} from "@armadra/shared";
 import { agentPath, hookClient } from "../terminal/environment";
 import { type ShimTarget, fileProbe, shimTarget } from "./windows-shim";
 
 /**
- * The seven agent CLIs this build knows, and what each of them can do.
+ * The nine built-in agent CLIs this build knows, plus the catalog's ACP-only
+ * agents (`acp:<名>`, `packages/shared/src/agent-catalog/`), and what each of
+ * them can do.
  *
  * Ported from the pre-merge implementation. Only what the core needs lives here
  * — ids, labels, launch programs and capabilities. The canonical registry
  * (flags, prompt assembly, hook events) stays in `packages/shared`; the launch
  * line is assembled in the web app and typed into the PTY.
  *
- * Gemini is not in this list and is not coming back: migration 0014 retired it.
+ * Gemini is not in the built-in list and is not coming back as one: migration
+ * 0014 retired its terminal adapter (hooks, transcripts, quota queries). A
+ * `acp:gemini` catalog entry, if the catalog ever carries one, is an ACP session
+ * only and restores none of that.
  */
 
 export const AGENT_IDS = [
@@ -98,7 +110,7 @@ export function hasSubmitSignal(provider: string): boolean {
 /* -------------------------------- definitions ------------------------------ */
 
 export interface AgentDefinition {
-  readonly id: AgentId;
+  readonly id: AgentId | CatalogAgentId;
   readonly label: string;
   readonly color: string;
   readonly launchCmd: string;
@@ -296,13 +308,40 @@ export const AGENT_REGISTRY: readonly AgentDefinition[] = [
   },
 ];
 
-export function definition(agentId: string): AgentDefinition | undefined {
-  return AGENT_REGISTRY.find((agent) => agent.id === agentId);
+/**
+ * 目录家的定义（设计 §2.2）：由条目派生。没有 hook、转录、用量；能力只列上限
+ * （画布工具、续接、选模型），是否成立按 `verified` 位与驱动另算。
+ */
+function catalogDefinition(entry: CatalogAgent): AgentDefinition {
+  return {
+    id: entry.id,
+    label: entry.label,
+    color: entry.color,
+    launchCmd: entry.launch.program,
+    promptMode: "argv",
+    capabilities: [
+      "contextLink",
+      "browser",
+      "resume",
+      "supportsModelSelection",
+    ],
+    expectedProcess: entry.launch.expectedProcess ?? [entry.launch.program],
+  };
 }
 
-/** Whether an id names a built-in agent or a `custom:` entry. */
+/** 内置的定义；内置里没有时查目录；都没有答 `undefined`。 */
+export function definition(agentId: string): AgentDefinition | undefined {
+  const builtin = AGENT_REGISTRY.find((agent) => agent.id === agentId);
+  if (builtin !== undefined) return builtin;
+  const entry = catalogAgent(agentId);
+  return entry === undefined ? undefined : catalogDefinition(entry);
+}
+
+/** Whether an id names a built-in agent, a catalog `acp:` entry or a `custom:` entry. */
 export function validAgentId(agentId: string): boolean {
   if (definition(agentId) !== undefined) return true;
+  // 目录家只看写法：设置里记着的 id 在目录条目换了名字之后不该让整份设置读不进来。
+  if (isCatalogAgentId(agentId)) return true;
   const suffix = agentId.startsWith("custom:")
     ? agentId.slice("custom:".length)
     : undefined;
@@ -347,6 +386,11 @@ export interface AgentSettings {
    */
   disabledAgents?(): readonly string[];
   /**
+   * 人在设置里打开的 `preview` 目录条目（`settings.agents.catalog.enabled`，契约
+   * §143）。缺席 = 一个都没开：`preview` 默认关，`verified` 不看它。
+   */
+  catalogEnabled?(): readonly string[];
+  /**
    * 这家是否零注入启动（`settings.agents.<id>.bareLaunch`，契约 §113）。缺席 =
    * 关。只对有注入的内置 Agent 有意义。
    */
@@ -380,11 +424,48 @@ export function agentDisabled(
  */
 export function availableAgentIds(
   settings: AgentSettings | undefined,
+  env: NodeJS.ProcessEnv = process.env,
 ): string[] {
   return [
     ...AGENT_IDS,
+    ...AGENT_CATALOG.filter(
+      (entry) =>
+        catalogEntryEnabled(settings, entry) &&
+        resolveCatalogProgram(entry, env) !== undefined,
+    ).map((entry) => entry.id),
     ...(settings?.customAgents().map((custom) => custom.id) ?? []),
   ].filter((id) => !agentDisabled(settings, id));
+}
+
+/**
+ * 目录条目对人可见吗：`verified` 默认可见，`preview` 要人在设置里打开
+ * （`agents.catalog.enabled`）。被 `agents.disabled` 关掉的另由 {@link agentDisabled} 管。
+ */
+export function catalogEntryEnabled(
+  settings: AgentSettings | undefined,
+  entry: CatalogAgent,
+): boolean {
+  return (
+    entry.stage === "verified" ||
+    (settings?.catalogEnabled?.().includes(entry.id) ?? false)
+  );
+}
+
+/**
+ * 目录条目的程序在本机的位置：补齐过的 PATH（不含工作目录）→ 条目的 `locate`
+ * （相对主目录）。找不到答 `undefined`，不起任何进程。
+ */
+export function resolveCatalogProgram(
+  entry: CatalogAgent,
+  ambient: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  const found = resolveCommand(entry.launch.program, ambient);
+  if (found !== undefined) return found;
+  for (const relative of entry.launch.locate ?? []) {
+    const candidate = join(homedir(), relative);
+    if (isExecutable(candidate)) return candidate;
+  }
+  return undefined;
 }
 
 export function customAgent(
@@ -413,6 +494,8 @@ export function hasCapability(
   capability: string,
 ): boolean {
   if (!agentId.startsWith("custom:")) {
+    // 目录家（`acp:`）：这里答的是定义里的上限；按驱动与 `verified` 位的收窄在后面
+    // 那一层（设计 §6），这一层不读探测缓存。
     return (
       definition(agentId)?.capabilities.includes(
         capability as AgentCapability,
@@ -443,6 +526,14 @@ export interface AgentInfo {
   readonly baseAgent?: string;
   readonly resolvedPath: string | null;
   readonly installed: boolean;
+  /**
+   * 这一行从哪来：内置、目录（`acp:`）还是用户的 `custom:`（契约 §143）。
+   */
+  readonly kind: "builtin" | "catalog" | "custom";
+  /** 只有目录行：`verified` 默认可用，`preview` 默认关。 */
+  readonly stage?: CatalogAgent["stage"];
+  /** 只有目录行：人在设置里打开了它（`agents.catalog.enabled`）。 */
+  readonly catalogEnabled?: boolean;
   /**
    * What to start instead of {@link resolvedPath} when that is an npm / pnpm
    * wrapper on Windows (`claude.cmd`): the program behind it and the words
@@ -477,7 +568,35 @@ function infoOf(agent: AgentDefinition): AgentInfo {
     promptMode: agent.promptMode,
     capabilities: [...agent.capabilities],
     args: [],
+    kind: "builtin",
     ...located(agent.launchCmd),
+  };
+}
+
+/**
+ * 目录条目的一行。`capabilities` 由调用方按生效的 `verified` 位算好传进来：这里
+ * 不读探测缓存，行里写的是「这一版现在能做什么」，不是定义里的上限。
+ */
+export function catalogInfo(
+  entry: CatalogAgent,
+  capabilities: readonly AgentCapability[],
+  settings: AgentSettings | undefined,
+  ambient: NodeJS.ProcessEnv = process.env,
+): AgentInfo {
+  const resolved = resolveCatalogProgram(entry, ambient);
+  return {
+    id: entry.id,
+    label: entry.label,
+    color: entry.color,
+    launchCmd: entry.launch.program,
+    promptMode: "argv",
+    capabilities: [...capabilities],
+    args: [],
+    kind: "catalog",
+    stage: entry.stage,
+    catalogEnabled: settings?.catalogEnabled?.().includes(entry.id) ?? false,
+    resolvedPath: resolved ?? null,
+    installed: resolved !== undefined,
   };
 }
 
@@ -504,6 +623,7 @@ export function customInfo(custom: CustomAgent): AgentInfo {
             (capability) => !disabled.includes(capability),
           ),
     args: [...(custom.args ?? [])],
+    kind: "custom",
     ...located(custom.launchCmd),
   };
   return base === undefined ? info : { ...info, baseAgent: base.id };

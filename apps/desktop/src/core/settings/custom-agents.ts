@@ -11,7 +11,11 @@
  * settings document itself needs — what survives a load — is here.
  */
 
-import { bareLaunchOf, supportsBareLaunch } from "@armadra/shared";
+import {
+  bareLaunchOf,
+  isCatalogAgentId,
+  supportsBareLaunch,
+} from "@armadra/shared";
 import { parseIntegrateChecks } from "./integrate-checks";
 import { clone, isJsonObject, type JsonObject, type JsonValue } from "./local";
 
@@ -97,9 +101,10 @@ export function validEnvKey(key: string): boolean {
   return /^[A-Z_][A-Z0-9_]*$/.test(key);
 }
 
-/** The id rule `db::valid_agent_id` applies to a `custom:` entry. */
+/** The id rule `db::valid_agent_id` applies to a `custom:` entry, plus the catalog's `acp:` ids. */
 export function validAgentId(value: string): boolean {
   if ((BUILTIN_AGENT_IDS as readonly string[]).includes(value)) return true;
+  if (isCatalogAgentId(value)) return true;
   if (!value.startsWith("custom:")) return false;
   const suffix = value.slice("custom:".length);
   return (
@@ -271,6 +276,40 @@ export function parseDisabledAgents(document: JsonValue): string[] {
 }
 
 /**
+ * `settings.agents.catalog.enabled[]` —— 人在设置里打开的 `preview` 目录条目
+ * （契约 §143）。只收 `acp:<名>` 写法的 id，去重，最多 {@link MAX_CATALOG_ENABLED}
+ * 个；不是数组、不是字符串的条目一律当没写。表里有没有这一家不在这里查：条目换名
+ * 之后记着的 id 只是不再起作用，不该让设置读不进来。
+ */
+export function parseCatalogEnabled(document: JsonValue): string[] {
+  if (!isJsonObject(document)) return [];
+  const agents = document.agents;
+  if (!isJsonObject(agents)) return [];
+  const catalog = agents.catalog;
+  if (!isJsonObject(catalog)) return [];
+  const list = catalog.enabled;
+  if (!Array.isArray(list)) return [];
+  const ids: string[] = [];
+  for (const raw of list) {
+    if (ids.length >= MAX_CATALOG_ENABLED) break;
+    if (typeof raw !== "string" || !isCatalogAgentId(raw)) continue;
+    if (!ids.includes(raw)) ids.push(raw);
+  }
+  return ids;
+}
+
+/**
+ * `agents.catalog` 段：只留 `enabled`，清洗之后空了就删掉整段，回到「一家都没开」。
+ * 没写过的设置不长出这一段。
+ */
+function normalizeCatalog(section: JsonObject): void {
+  if (!("catalog" in section)) return;
+  const enabled = parseCatalogEnabled({ agents: section });
+  if (enabled.length === 0) delete section.catalog;
+  else section.catalog = { enabled };
+}
+
+/**
  * 内置 Agent 的 `agents.<id>` 段里，`bareLaunch` 不是布尔就丢掉键（回到缺省关）；
  * 没写过的 Agent 不长出一段。
  */
@@ -321,6 +360,7 @@ export function parseAnswerCards(
 export function liveAgentSettings(snapshot: () => JsonValue): {
   customAgents(): CustomAgent[];
   disabledAgents(): string[];
+  catalogEnabled(): string[];
   bareLaunch(agentId: string): boolean;
   answerCards(agentId: string): boolean;
   integrateCheck(workspaceId: string): string | undefined;
@@ -328,6 +368,7 @@ export function liveAgentSettings(snapshot: () => JsonValue): {
   return {
     customAgents: () => parseCustomAgents(snapshot()),
     disabledAgents: () => parseDisabledAgents(snapshot()),
+    catalogEnabled: () => parseCatalogEnabled(snapshot()),
     bareLaunch: (agentId) => parseBareLaunch(snapshot(), agentId),
     answerCards: (agentId) => parseAnswerCards(snapshot(), agentId),
     integrateCheck: (workspaceId) =>
@@ -335,8 +376,12 @@ export function liveAgentSettings(snapshot: () => JsonValue): {
   };
 }
 
-/** 内置 7 家加自定义 64 个，是「全关」的上界。 */
-export const MAX_DISABLED_AGENTS = BUILTIN_AGENT_IDS.length + MAX_CUSTOM_AGENTS;
+/** 人最多能打开的 `preview` 目录条目数；也是「全关」里目录家的名额。 */
+export const MAX_CATALOG_ENABLED = 64;
+
+/** 内置 9 家、目录 64 家加自定义 64 个，是「全关」的上界。 */
+export const MAX_DISABLED_AGENTS =
+  BUILTIN_AGENT_IDS.length + MAX_CATALOG_ENABLED + MAX_CUSTOM_AGENTS;
 
 /**
  * The section is only written when it already exists, so a settings file that
@@ -350,6 +395,7 @@ export function normalizeCustomAgents(document: JsonObject): void {
   section.custom = agents.map(customAgentToJson);
   normalizeBareLaunch(section);
   normalizeGrokAnswerCards(section);
+  normalizeCatalog(section);
   // `disabled` 只在写过时才有；清洗后空了就删掉键，回到「没关过」。
   if ("disabled" in section) {
     const disabled = parseDisabledAgents({ agents: section });
