@@ -9,7 +9,12 @@ import { loadBoard, saveBoard } from "../canvas/documents";
 import { newNodeView } from "../collab/control/agent-driver";
 import { newNode } from "../collab/control/board";
 import { recordNodeCreator, requestTrigger } from "../identity/creators";
-import { ensureWorktree } from "../collab/control/worktree";
+import {
+  type BaselineSnapshot,
+  captureSnapshot,
+  ensureWorktree,
+  itemSlug,
+} from "../collab/control/worktree";
 import type { Caller } from "../collab/nodes";
 import { asRefused } from "../collab/refusals";
 import { byId, enqueue, type QueueItem } from "../collab/send-queue";
@@ -17,6 +22,8 @@ import type { CollabContext } from "../collab/service";
 import { dependencyService } from "../dependencies/registry";
 import { insertLaunch, launchFor } from "../dependencies/store";
 import { DomainError, rfc3339, uuidV7 } from "../workspaces/support";
+import type { RunDelivery } from "./store";
+import { WORKFLOW_WORKTREE_AUTO } from "./types";
 
 /**
  * 「对一个成员节点做的事」：工作流引擎的 `prompt` / `collect` 步骤与 runner
@@ -68,6 +75,14 @@ export interface RunLayout {
   readonly anchorNodeId: string;
   /** 角色 id → 节点 id。 */
   readonly roles: Record<string, string>;
+  /** 起跑时拍下的快照与各角色的检出；没有任何角色要检出时为 `null`。 */
+  readonly delivery: RunDelivery | null;
+}
+
+/** `worktree: "auto"` 角色的目录名与分支名里用的一段：`wf-<运行 id 末 12 位>-<角色>`。 */
+export function autoSlug(runId: string, roleId: string): string {
+  const short = runId.replace(/-/g, "").slice(-12);
+  return itemSlug(`wf-${short}-${roleId}`);
 }
 
 /** 起一次运行的 Frame、起点便签与角色节点。 */
@@ -86,29 +101,95 @@ export async function layoutRun(
 ): Promise<RunLayout> {
   const { workspaceId, boardId } = request;
   // worktree 先备好：Git 拒绝就整次拒绝，画布上不留半个运行。
+  // `"auto"` 的角色每个一条独占的检出，全体从同一个快照提交起；写了名字的照旧
+  // 复用已有检出（新建的从 HEAD 起，不带改动）。
   const cwds = new Map<string, string>();
+  const checkouts: Record<
+    string,
+    { relative: string; branch: string; own: boolean; created: boolean }
+  > = {};
+  const caller = pseudoCaller(workspaceId, boardId);
+  const autos = request.roles.filter(
+    (role) => role.worktree === WORKFLOW_WORKTREE_AUTO,
+  );
+  let snapshot: BaselineSnapshot | undefined;
+  const base = async (): Promise<BaselineSnapshot> =>
+    (snapshot ??= await captureSnapshot(collab, caller, {
+      slugs: autos.map((role) => autoSlug(request.runId, role.id)),
+      carry: true,
+    }));
+  const holders = new Map<string, number>();
+  for (const role of request.roles) {
+    if (role.worktree == null || role.worktree === WORKFLOW_WORKTREE_AUTO) {
+      continue;
+    }
+    holders.set(role.worktree, (holders.get(role.worktree) ?? 0) + 1);
+  }
+  const named = new Map<
+    string,
+    { relative: string; branch: string; created: boolean }
+  >();
   for (const role of request.roles) {
     if (role.worktree === undefined || role.worktree === null) continue;
-    if (cwds.has(role.worktree)) continue;
     try {
-      const target = await ensureWorktree(
-        collab,
-        pseudoCaller(workspaceId, boardId),
-        role.worktree,
-      );
-      cwds.set(role.worktree, target.absolute);
+      if (role.worktree === WORKFLOW_WORKTREE_AUTO) {
+        const slug = autoSlug(request.runId, role.id);
+        const target = await ensureWorktree(collab, caller, slug, {
+          base,
+          branch: `armadra/${slug}`,
+        });
+        cwds.set(`${WORKFLOW_WORKTREE_AUTO}:${role.id}`, target.absolute);
+        checkouts[role.id] = {
+          relative: target.relative,
+          branch: target.branch,
+          own: true,
+          created: target.created,
+        };
+        continue;
+      }
+      let target = named.get(role.worktree);
+      if (target === undefined) {
+        const made = await ensureWorktree(collab, caller, role.worktree);
+        cwds.set(role.worktree, made.absolute);
+        target = {
+          relative: made.relative,
+          branch: made.branch,
+          created: made.created,
+        };
+        named.set(role.worktree, target);
+      }
+      checkouts[role.id] = {
+        ...target,
+        own: (holders.get(role.worktree) ?? 0) === 1,
+      };
     } catch (error) {
       const refused = asRefused(error);
       throw new DomainError(refused.status, refused.code, refused.message);
     }
   }
+  const delivery: RunDelivery | null =
+    Object.keys(checkouts).length === 0
+      ? null
+      : {
+          snapshot:
+            snapshot === undefined
+              ? null
+              : {
+                  oid: snapshot.oid,
+                  carried: snapshot.carried,
+                  ...(snapshot.reason === undefined
+                    ? {}
+                    : { reason: snapshot.reason }),
+                },
+          roles: checkouts,
+        };
 
   // 创建者 = 触发者（契约 §23）：角色节点的终端不管由谁、从哪条路起，创建者
   // 都是起跑的人——operator 起的运行，他自己驱动得了、审批得了。存盘之前记。
   const trigger = requestTrigger();
   for (let attempt = 1; ; attempt += 1) {
     const document = loadBoard(collab.database, workspaceId, boardId);
-    const built = build(document, request, cwds, collab.settings);
+    const built = build(document, request, cwds, collab.settings, delivery);
     for (const nodeId of Object.values(built.layout.roles)) {
       recordNodeCreator(collab.database, { nodeId, workspaceId }, trigger);
     }
@@ -163,6 +244,7 @@ function build(
   },
   cwds: ReadonlyMap<string, string>,
   settings: AgentSettings,
+  delivery: RunDelivery | null,
 ): Built {
   const boardId = document.board.id;
   // 放在画布上已有东西的右边，不压住任何节点。
@@ -213,7 +295,12 @@ function build(
     if (role.tier != null) agent.tier = role.tier;
     // 与页面新建、`canvas spawn` 同一条默认驱动规则。
     Object.assign(agent, newNodeView(settings, role.agentId));
-    const cwd = role.worktree == null ? undefined : cwds.get(role.worktree);
+    const cwd =
+      role.worktree == null
+        ? undefined
+        : role.worktree === WORKFLOW_WORKTREE_AUTO
+          ? cwds.get(`${WORKFLOW_WORKTREE_AUTO}:${role.id}`)
+          : cwds.get(role.worktree);
     const node: CanvasNode = {
       ...newNode(
         boardId,
@@ -264,11 +351,11 @@ function build(
     // 父节点排在子节点前面。
     nodes: [...document.nodes, frame, anchor, ...roleNodes],
     edges,
-    layout: { frameId: frame.id, anchorNodeId: anchor.id, roles },
+    layout: { frameId: frame.id, anchorNodeId: anchor.id, roles, delivery },
   };
 }
 
-function pseudoCaller(workspaceId: string, boardId: string): Caller {
+export function pseudoCaller(workspaceId: string, boardId: string): Caller {
   return {
     node: {
       id: "",
