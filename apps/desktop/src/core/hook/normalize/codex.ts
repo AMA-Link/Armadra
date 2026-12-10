@@ -6,6 +6,7 @@ import {
   WAITING,
   WORKING,
   applyCommon,
+  applyLimit,
   field,
   flag,
   newEvent,
@@ -88,7 +89,19 @@ export function normalize(
         event.interrupted = true;
         event.questionClosed = true;
       }
-      if (errored(payload)) event.errored = true;
+      if (errored(payload)) {
+        event.errored = true;
+        // A failed turn is a `Stop` carrying an error: only its text says why.
+        const failure = field(payload, "error", "error");
+        applyLimit(event, {
+          agentId: "codex",
+          text:
+            typeof failure === "string"
+              ? failure
+              : (text(failure, "message", "message") ??
+                text(payload, "last_agent_message", "lastAgentMessage")),
+        });
+      }
       break;
     case "SubagentStart":
       event = newEvent(nodeId, agentId, "subagent-start");

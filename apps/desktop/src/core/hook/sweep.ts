@@ -57,7 +57,12 @@ export function sweepOnce(context: IngestContext): number {
   const work = [
     ...failed.map((agent) => ({
       agent,
-      event: modelErrorEvent(agent.nodeId, agent.agentId),
+      event: modelErrorEvent(
+        agent.nodeId,
+        agent.agentId,
+        // A limit-shaped error the CLI retried past before it gave up.
+        context.hooks.withMemory(agent.nodeId, (memory) => memory.pendingLimit),
+      ),
     })),
     ...staleWorkingAgents(context.database, silentSince, SWEEP_BATCH)
       .map((agent) => ({

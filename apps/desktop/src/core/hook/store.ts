@@ -9,6 +9,7 @@ import {
   type AgentEndedBy,
 } from "@armadra/shared";
 
+import { limitSuspectOf } from "../agent/limit-suspect";
 import { cardNoticeOf, pendingCardOf } from "../agent/pending-cards";
 import { AGENT_STATE_SOURCES } from "../agent/state-source";
 
@@ -57,6 +58,8 @@ export interface AgentStatusRow {
   readonly blockReason?: AgentBlockReason;
   readonly blockSource?: AgentBlockSource;
   readonly blockResetsAt?: string;
+  /** An unverified error-text feature matched (display level, in memory only). */
+  readonly suspect?: AgentBlockReason;
   /** When the row last entered `done` (RFC 3339); absent if it never has. */
   readonly doneAt?: string;
   /**
@@ -121,7 +124,8 @@ function oneOf<T extends string>(
   value: unknown,
   allowed: readonly T[],
 ): T | undefined {
-  return typeof value === "string" && (allowed as readonly string[]).includes(value)
+  return typeof value === "string" &&
+    (allowed as readonly string[]).includes(value)
     ? (value as T)
     : undefined;
 }
@@ -176,13 +180,26 @@ function statusFromRow(row: Row): AgentStatusRow {
       : { doneAt: optionalText(row.done_at) as string }),
     ...(oneOf(row.block_reason, AGENT_BLOCK_REASONS) === undefined
       ? {}
-      : { blockReason: oneOf(row.block_reason, AGENT_BLOCK_REASONS) as AgentBlockReason }),
+      : {
+          blockReason: oneOf(
+            row.block_reason,
+            AGENT_BLOCK_REASONS,
+          ) as AgentBlockReason,
+        }),
     ...(oneOf(row.block_source, AGENT_BLOCK_SOURCES) === undefined
       ? {}
-      : { blockSource: oneOf(row.block_source, AGENT_BLOCK_SOURCES) as AgentBlockSource }),
+      : {
+          blockSource: oneOf(
+            row.block_source,
+            AGENT_BLOCK_SOURCES,
+          ) as AgentBlockSource,
+        }),
     ...(optionalText(row.block_resets_at) === undefined
       ? {}
       : { blockResetsAt: optionalText(row.block_resets_at) as string }),
+    ...(limitSuspectOf(String(row.node_id)) === undefined
+      ? {}
+      : { suspect: limitSuspectOf(String(row.node_id)) as AgentBlockReason }),
   };
 }
 

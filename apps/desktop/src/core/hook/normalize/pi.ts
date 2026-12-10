@@ -6,8 +6,10 @@ import {
   WAITING,
   WORKING,
   applyCommon,
+  applyLimit,
   field,
   flag,
+  number,
   sessionEvent,
   stateEvent,
   summaryOfInput,
@@ -93,9 +95,14 @@ export function normalize(
     case "turn_start":
     case "turn_end":
     case "tool_execution_update":
-    case "auto_retry_start":
     case "input":
       event = stateEvent(nodeId, agentId, WORKING);
+      break;
+    // The CLI is retrying a failed request: still working. A limit-shaped error
+    // is only remembered, for when it gives up (contract §133).
+    case "auto_retry_start":
+      event = stateEvent(nodeId, agentId, WORKING);
+      applyLimit(event, limitInput(agentId, payload));
       break;
     case "agent_end":
       // OMP schedules its own continuation and says so; the turn is not over
@@ -107,7 +114,10 @@ export function normalize(
       {
         const reason = text(payload, "stop_reason", "stopReason");
         event.lastMessage = reason;
-        if (reason === "error") event.errored = true;
+        if (reason === "error") {
+          event.errored = true;
+          applyLimit(event, limitInput(agentId, payload));
+        }
         if (reason === "aborted") {
           event.interrupted = true;
           event.questionClosed = true;
@@ -149,6 +159,31 @@ export function normalize(
   event.toolUseId = text(payload, "tool_use_id", "toolCallId");
   applyCommon(event, payload);
   return event;
+}
+
+/**
+ * What a Pi-family failure says. ama's host reports a structured `error_kind` and
+ * `status` once armadra-agent sends them (older builds do not); the text is the
+ * fallback and stays at display level.
+ */
+function limitInput(agentId: string, payload: Payload) {
+  const failure = field(payload, "error", "error");
+  return {
+    agentId: baseOf(agentId, payload),
+    kind: text(payload, "error_kind", "errorKind"),
+    status: number(payload, "status", "status"),
+    text:
+      (typeof failure === "string"
+        ? failure
+        : text(failure, "message", "message")) ??
+      text(payload, "error_message", "errorMessage") ??
+      text(payload, "message", "message"),
+  };
+}
+
+/** Custom agents keep their base's reports, so `provider` names the family. */
+function baseOf(agentId: string, payload: Payload): string {
+  return text(payload, "provider", "provider") ?? agentId;
 }
 
 /**

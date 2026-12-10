@@ -36,7 +36,7 @@ export const agentBlockReasonSchema = lazySchema(() =>
 export type AgentBlockReason = (typeof AGENT_BLOCK_REASONS)[number];
 
 /** Where the reason was read from: a hook report, an ACP error, or the screen. */
-export const AGENT_BLOCK_SOURCES = ["hook", "acp", "screen"] as const;
+export const AGENT_BLOCK_SOURCES = ["screen", "hook", "acp"] as const;
 export const agentBlockSourceSchema = lazySchema(() =>
   z.enum(AGENT_BLOCK_SOURCES),
 );

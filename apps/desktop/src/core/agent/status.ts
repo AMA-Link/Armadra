@@ -6,6 +6,7 @@ import {
 } from "@armadra/shared";
 
 import { rfc3339 } from "../workspaces/support";
+import { limitSuspectOf } from "./limit-suspect";
 import { cardNoticeOf, pendingCardOf } from "./pending-cards";
 
 /**
@@ -53,6 +54,8 @@ export interface AgentStatus {
   readonly blockReason?: AgentBlockReason;
   readonly blockSource?: AgentBlockSource;
   readonly blockResetsAt?: string;
+  /** An unverified error-text feature matched (display level, in memory only). */
+  readonly suspect?: AgentBlockReason;
 }
 
 interface StatusRow {
@@ -117,6 +120,7 @@ function statusOf(row: StatusRow): AgentStatus {
     ...optional("blockReason", row.block_reason),
     ...optional("blockSource", row.block_source),
     ...optional("blockResetsAt", row.block_resets_at),
+    ...optional("suspect", limitSuspectOf(row.node_id) ?? null),
   } as AgentStatus;
 }
 

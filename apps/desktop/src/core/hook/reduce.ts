@@ -1,7 +1,12 @@
-import type { AgentEndedBy } from "@armadra/shared";
+import type {
+  AgentBlockReason,
+  AgentBlockSource,
+  AgentEndedBy,
+} from "@armadra/shared";
 
 import {
   type AgentEvent,
+  BLOCKED,
   DONE,
   WAITING,
   WORKING,
@@ -77,7 +82,16 @@ export interface Current {
   readonly errored?: boolean | undefined;
   readonly interrupted?: boolean | undefined;
   readonly endedBy?: AgentEndedBy | undefined;
+  /** Set when the row is `blocked` by a provider limit rather than by an approval. */
+  readonly blockReason?: AgentBlockReason | undefined;
+  readonly blockSource?: AgentBlockSource | undefined;
+  readonly blockResetsAt?: string | undefined;
   readonly restored: boolean;
+}
+
+/** The row is `blocked` because the turn was refused (quota, rate limit, sign-in). */
+function blockedByLimit(current: Current): boolean {
+  return current.state === BLOCKED && current.blockReason !== undefined;
 }
 
 export function emptyCurrent(): Current {
@@ -99,6 +113,18 @@ export interface Memory {
   awaitingInput: boolean;
   /** When the model error nothing has followed yet was reported. */
   modelErrorAt?: number | undefined;
+  /**
+   * A limit-shaped error the CLI may still retry past (Pi's `auto_retry_start`,
+   * Copilot's recoverable model error). Used by the synthetic close if it gives
+   * up; any later report that is not another such error drops it.
+   */
+  pendingLimit?:
+    | {
+        readonly reason: AgentBlockReason;
+        readonly source: AgentBlockSource;
+        readonly resetsAt?: string | undefined;
+      }
+    | undefined;
 }
 
 export function newMemory(): Memory {
@@ -168,7 +194,7 @@ export const SESSION_KEEP_RULES: readonly (readonly [
     "after-the-final-done",
     (facts) =>
       facts.event.sessionPhase === "end" &&
-      facts.current.state === DONE &&
+      (facts.current.state === DONE || blockedByLimit(facts.current)) &&
       within(facts.now, facts.memory.doneAt),
   ],
 ];
@@ -210,6 +236,10 @@ export interface Next {
   interrupted: boolean | undefined;
   /** Set when the turn was closed by a synthetic event; see AgentEvent.endedBy. */
   endedBy: AgentEndedBy | undefined;
+  /** Why the node is `blocked` with nothing to approve (contract §133). */
+  blockReason: AgentBlockReason | undefined;
+  blockSource: AgentBlockSource | undefined;
+  blockResetsAt: string | undefined;
 }
 
 export function reduce(
@@ -235,10 +265,17 @@ export function reduce(
     errored: current.errored,
     interrupted: current.interrupted,
     endedBy: current.endedBy,
+    blockReason: current.blockReason,
+    blockSource: current.blockSource,
+    blockResetsAt: current.blockResetsAt,
   };
 
   // Anything the CLI says after a model error means it did not end there.
   if (event.modelError !== true) memory.modelErrorAt = undefined;
+  // A retry in flight keeps its remembered limit only until something else is said.
+  if (!(event.state === WORKING && event.blockReason !== undefined)) {
+    memory.pendingLimit = undefined;
+  }
 
   if (event.kind === "session") {
     next.sessionPhase = event.sessionPhase;
@@ -257,6 +294,7 @@ export function reduce(
     next.errored = undefined;
     next.interrupted = undefined;
     next.endedBy = undefined;
+    clearBlock(next);
     return next;
   }
 
@@ -279,6 +317,20 @@ export function reduce(
     return undefined;
   }
 
+  // A late `working` that is not a new turn cannot revive a turn that just ended
+  // on a provider limit either (rule 1 for `blocked` + reason).
+  if (
+    event.newTurn !== true &&
+    target === WORKING &&
+    event.blockReason === undefined &&
+    blockedByLimit(current) &&
+    !current.restored &&
+    memory.doneAt !== undefined &&
+    now - memory.doneAt < DONE_HOLDOFF_SECONDS * 1000
+  ) {
+    return undefined;
+  }
+
   if (event.newTurn === true) {
     // A new turn answers whatever the last one was waiting on.
     memory.awaitingInput = false;
@@ -293,14 +345,46 @@ export function reduce(
   // Rule 3: an unanswered question outranks the end of its own turn.
   if (target === DONE && memory.awaitingInput) target = WAITING;
 
-  // The turn's end is already on the row, with its verdict.
+  // The turn's end is already on the row, with its verdict (a limit counts: the
+  // `session.idle` that follows OpenCode's `session.error` must not clear it).
   if (
     target === DONE &&
     event.keepsVerdict === true &&
-    current.state === DONE
+    (current.state === DONE || blockedByLimit(current))
   ) {
     return undefined;
   }
+
+  // Rule 7: a turn that ended on a provider limit is `blocked` with a reason, not
+  // `done`. A `working` report carrying one is a retry: remember it, change nothing.
+  if (event.state === WORKING && event.blockReason !== undefined) {
+    memory.pendingLimit = {
+      reason: event.blockReason,
+      source: event.blockSource ?? "hook",
+      resetsAt: event.blockResetsAt,
+    };
+  }
+  const limited =
+    target === DONE &&
+    event.blockReason !== undefined &&
+    event.interrupted !== true;
+
+  if (limited) {
+    // Same bookkeeping as a `done` (the holdoff, the verdict), but the node stays
+    // `blocked` with the reason and no approval to answer.
+    memory.doneAt = now;
+    next.pendingId = undefined;
+    next.errored = true;
+    next.interrupted = false;
+    next.endedBy = undefined;
+    next.blockReason = event.blockReason;
+    next.blockSource = event.blockSource ?? "hook";
+    next.blockResetsAt = event.blockResetsAt;
+    next.state = BLOCKED;
+    return next;
+  }
+  // Whatever was blocking the node, this report says something else.
+  clearBlock(next);
 
   switch (target) {
     case DONE:
@@ -345,6 +429,12 @@ export function reduce(
   return next;
 }
 
+function clearBlock(next: Next): void {
+  next.blockReason = undefined;
+  next.blockSource = undefined;
+  next.blockResetsAt = undefined;
+}
+
 /**
  * The synthetic event the 60s sweep applies to a node that stopped reporting.
  * It goes through {@link reduce} like any other event so the invariants (an
@@ -360,11 +450,20 @@ export function staleEvent(nodeId: string, agentId: string): AgentEvent {
 }
 
 /** The turn ended on a model error the CLI never closed with a stop event. */
-export function modelErrorEvent(nodeId: string, agentId: string): AgentEvent {
+export function modelErrorEvent(
+  nodeId: string,
+  agentId: string,
+  limit?: Memory["pendingLimit"],
+): AgentEvent {
   const event = stateEvent(nodeId, agentId, DONE);
   event.errored = true;
   event.interrupted = false;
   event.endedBy = "modelError";
+  if (limit !== undefined) {
+    event.blockReason = limit.reason;
+    event.blockSource = limit.source;
+    if (limit.resetsAt !== undefined) event.blockResetsAt = limit.resetsAt;
+  }
   event.lastMessage =
     "model request failed and the CLI reported nothing further";
   return event;

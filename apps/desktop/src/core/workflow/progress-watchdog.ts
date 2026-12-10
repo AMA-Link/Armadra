@@ -55,11 +55,14 @@ export interface WatchdogThresholds {
   readonly needsHumanMs: number;
 }
 
+/** 成员级的三种判定；`allWaiting` 是协调者级的，另走 {@link ProgressWatchdog.reviewRuns}。 */
+export type MemberStallKind = Exclude<StallKind, "allWaiting">;
+
 export interface WatchdogWake {
   readonly coordinatorNodeId: string;
   readonly memberNodeId: string;
   readonly taskId: string;
-  readonly reason: StallKind;
+  readonly reason: MemberStallKind;
   readonly minutes: number;
   readonly basis: string;
 }
@@ -89,7 +92,7 @@ interface Mark {
 }
 
 interface Verdict {
-  readonly kind: StallKind;
+  readonly kind: MemberStallKind;
   /** 已经多久（毫秒）。 */
   readonly quietMs: number;
 }
