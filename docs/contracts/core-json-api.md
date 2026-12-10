@@ -7381,7 +7381,6 @@ owner 的配对设备会话才答（否则 `403 host_forbidden`）：`{ enabled:
 - **提交确认的 capture**：`TerminalBackend.capture` 经 `term.capture` 取目标机后端的屏幕，调用方不变。
 - **没做**：背压（`pause/resume`）、`resizeViewer`、`reply`；断线续传靠目标机后端重画屏幕，不是按字节序号补发。
 
-<<<<<<< HEAD
 ## 149. Windows 执行主机的注入与 Hook 中继（`#1106`，总 Issue `#1103`）
 
 Worker 能力 `remote.integration.v3`（`core/remote/capabilities.ts::INTEGRATION_V3_CAPABILITY`）。POSIX 主机行为不变；§13.4 的零写入不变：Worker 除状态目录外不写主机上的任何文件。
@@ -7409,7 +7408,7 @@ Worker 能力 `remote.integration.v3`（`core/remote/capabilities.ts::INTEGRATIO
 
 - 控制端对每条 `hook.request` 核对：请求声称作用的节点（JSON 体的 `nodeId`，或查询串的 `nodeId`）必须分派在**这条链路的主机**上（节点数据 `ssh.hostId`，或配对主机的 `host.hostId`）。不满足、节点不存在、没有声明节点，一律不转给 Hook 服务，经 `hook.reply` 答 403 `forbidden`（不含令牌），并记一条 warn 日志（链路主机、节点、节点实际所在主机）。唯一例外是不作用于节点的 `GET /verify`。
 - 这条核对对 SSH 主机的中继同样生效。
-=======
+
 ## 151. `canvas agents` 与选前预检（`#1146`）
 
 协议版本不升，只加一个动词；技能版本 39。事实面与预检读同一份数据（`agent/preflight.ts::agentFacts`），不起进程、不写。
@@ -7447,4 +7446,3 @@ Worker 能力 `remote.integration.v3`（`core/remote/capabilities.ts::INTEGRATIO
 - 受限卡片下方给成员的建议行里，「其他 CLI」读 `otherAgents`：目录家也会出现，已被本表挡掉的不出现；`login` 不是 `ok` 的标「未核实登录」。
 - §135.1 `canvas model --list` 的 `others` 每项多 `login`（`ok` / `unknown`，`required` 的已被挡掉），`verifiedLogin` 保留，等价于 `login === "ok"`。
 - `settings.agents.probes[<id>].auth` 的**写**（`session/new` 答 `acp_auth_required` 时记、成功时清）是 ACP 宿主的事，不在本节；本节只读它。
->>>>>>> 92644a10f (docs(contract): 追加 §148 canvas agents 与选前预检，补 §135.1 的 login（Part of #1146）)
