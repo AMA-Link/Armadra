@@ -23,7 +23,6 @@ import {
 } from "../hook/install/shared";
 import { collab, setTerminalBridge } from "../agent";
 import {
-  adapterFor,
   agentSettings as acpAgentSettings,
   createAcpBackend,
   provideAcpTerminal,
