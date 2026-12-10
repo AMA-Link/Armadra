@@ -8,6 +8,7 @@ import {
   sshHostOf,
 } from "../acp";
 import { acpSpawnOnce } from "../acp/routes";
+import type { AgentSettings } from "../agent/registry";
 import { loadNode } from "../collab/nodes";
 import type { EnvPairs } from "./environment";
 import type { TerminalManager, TerminalSession } from "./manager";
@@ -57,4 +58,18 @@ export function spawnAcpNode(
       env: environment(request.nodeId, request.agentId, ssh),
     });
   });
+}
+
+/** 节点数据里写明以 ACP 驱动的 Agent 节点（缺省按终端，ACP 设计 §4.1）；目录家与内置家一样按 `adapterFor` 判。 */
+export function isDrivenOverAcp(
+  agent: unknown,
+  settings: AgentSettings,
+  agentId: string,
+): boolean {
+  return (
+    agent !== null &&
+    typeof agent === "object" &&
+    (agent as { driver?: unknown }).driver === "acp" &&
+    adapterFor(settings, agentId) !== undefined
+  );
 }

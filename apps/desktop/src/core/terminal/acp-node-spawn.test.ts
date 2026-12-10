@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type AgentFixture, agentFixture } from "../agent/fixture";
 import { forgetProbes, rememberProbe } from "../agent/probe";
 import type { AgentSettings } from "../agent/registry";
-import { spawnAcpNode } from "./acp-node-spawn";
-import { isDrivenOverAcp } from "./install";
+import { isDrivenOverAcp, spawnAcpNode } from "./acp-node-spawn";
+
 import type { TerminalManager, TerminalSession } from "./manager";
 
 /**
