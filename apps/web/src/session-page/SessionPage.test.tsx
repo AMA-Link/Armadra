@@ -169,6 +169,12 @@ function mount() {
   );
 }
 
+/** 头部「更多」菜单（Radix 的触发器认 pointerdown）。 */
+async function openMore() {
+  const more = await screen.findByRole("button", { name: "更多" });
+  fireEvent.pointerDown(more, { button: 0, ctrlKey: false });
+}
+
 describe("SessionPage", () => {
   it("没打开时什么也不画", () => {
     useSessionPage.setState({ open: false });
@@ -198,7 +204,8 @@ describe("SessionPage", () => {
     const page = view.closest('[data-slot="session-page"]');
     expect(page?.className).toContain("pr-(--cluster-rail-w)");
     expect(view.closest(".pr-16")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "在画布上定位" }));
+    await openMore();
+    fireEvent.click(screen.getByRole("menuitem", { name: "在画布上定位" }));
     expect(goto).toHaveBeenCalledWith("b1", "canvas-acp");
     expect(useSessionPage.getState().open).toBe(false);
   });
@@ -232,7 +239,9 @@ describe("SessionPage", () => {
     fireEvent.click(await screen.findByText("Shell agent"));
     const view = await screen.findByTestId("session-view");
     expect(view.dataset).toMatchObject({ readOnly: "true", session: SID });
-    expect(screen.queryByRole("button", { name: "在画布上定位" })).toBeNull();
+    await openMore();
+    expect(screen.queryByRole("menuitem", { name: "在画布上定位" })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 
     const input = screen.getByRole("textbox", { name: "消息" });
     fireEvent.change(input, { target: { value: "继续" } });
@@ -246,16 +255,17 @@ describe("SessionPage", () => {
   it("会话板上的会话钉到所选画板；画布上的会话可以收回", async () => {
     mount();
     fireEvent.click(await screen.findByText("Shell agent"));
-    const pin = await screen.findByRole("button", { name: "钉到画布" });
-    fireEvent.pointerDown(pin, { button: 0, ctrlKey: false });
+    await openMore();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "钉到画布" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Main" }));
     await waitFor(() =>
       expect(api.pinSession).toHaveBeenCalledWith("w1", "term", "b1"),
     );
 
     fireEvent.click(await screen.findByText("Planner"));
-    expect(screen.queryByRole("button", { name: "钉到画布" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "收回到会话页" }));
+    await openMore();
+    expect(screen.queryByRole("menuitem", { name: "钉到画布" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "收回到会话页" }));
     await waitFor(() =>
       expect(api.unpinSession).toHaveBeenCalledWith("w1", "canvas-acp"),
     );
@@ -266,7 +276,8 @@ describe("SessionPage", () => {
     const error = vi.spyOn(toast, "error");
     mount();
     fireEvent.click(await screen.findByText("Planner"));
-    fireEvent.click(screen.getByRole("button", { name: "收回到会话页" }));
+    await openMore();
+    fireEvent.click(screen.getByRole("menuitem", { name: "收回到会话页" }));
     await waitFor(() =>
       expect(error).toHaveBeenCalledWith("这组会话连着别的节点，先断开那条线"),
     );

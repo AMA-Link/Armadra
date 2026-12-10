@@ -68,7 +68,7 @@ describe("PermissionCard", () => {
         button.dataset.option,
       ]),
     ).toEqual([
-      ["拒绝Esc", "outline", "reject_once"],
+      ["拒绝Esc", "ghost", "reject_once"],
       ["允许↵", "default", "allow_once"],
     ]);
     // 拒绝在左、允许在右（同一行靠末端，隔开一个行距）。
@@ -220,8 +220,10 @@ describe("PermissionCard", () => {
     expect(
       actionButtons().map((button) => button.getAttribute("aria-keyshortcuts")),
     ).toEqual(["Escape", "Enter"]);
-    // 警示图标不进读屏。
-    expect(card.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    // 标题前的圆点不进读屏。
+    expect(
+      card.querySelector("[data-slot=status-dot]")?.getAttribute("aria-hidden"),
+    ).toBe("true");
   });
 
   it("answers with the digit keys in kind order while focus is inside the card", () => {

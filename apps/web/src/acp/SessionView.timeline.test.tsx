@@ -51,6 +51,7 @@ import {
   assistant,
   user,
 } from "@/timeline/test-support";
+import { turnItem } from "@/timeline/view/fixtures";
 import { mockLayout } from "@/timeline/view/test-layout";
 import { useAnsweredStore } from "./answered";
 import { SessionView } from "./SessionView";
@@ -91,6 +92,8 @@ beforeEach(() => {
   core.emit(
     { op: "put", item: user(1, "first question") } as never,
     { op: "put", item: assistant(1, "first answer") } as never,
+    // 回合尾（重新生成挂在它上面）只在结束了的回合才有。
+    { op: "put", item: turnItem(1) } as never,
   );
   setTimelineTransportFactory(() => core.transport);
   mockLayout();

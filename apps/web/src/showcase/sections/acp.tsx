@@ -34,6 +34,7 @@ import {
   ACP_PERMISSION_EDIT,
   ACP_PERMISSION_LONG,
   ACP_SESSION_ID,
+  ACP_SESSION_ITEMS,
   ACP_STOP_ITEMS,
   ACP_STREAMING_ACTIVITY,
   ACP_STREAMING_ITEMS,
@@ -57,13 +58,16 @@ const SOURCE = { nodeId: ACP_NODE_ID, sessionId: ACP_SESSION_ID };
 function Frame({
   children,
   className = "",
+  page = false,
 }: {
   children: React.ReactNode;
   className?: string;
+  /** 会话页的底（`--background`）：抬起的卡片靠阴影与它分层。 */
+  page?: boolean;
 }) {
   return (
     <div
-      className={`flex flex-col overflow-hidden rounded-card border border-border bg-card ${className}`}
+      className={`flex flex-col overflow-hidden rounded-card border border-border ${page ? "bg-background" : "bg-card"} ${className}`}
     >
       {children}
     </div>
@@ -80,6 +84,10 @@ const renderFlowApproval = (approval: TimelineApprovalItem) => (
   <ApprovalCard approval={approval} canAnswer />
 );
 
+const SESSION_BY_ID = Object.fromEntries(
+  ACP_SESSION_ITEMS.map((item) => [item.id, item]),
+);
+
 const MCP_BY_ID = Object.fromEntries(
   ACP_MCP_ITEMS.map((item) => [item.id, item]),
 );
@@ -93,6 +101,33 @@ export default function AcpSection() {
   const t = useT();
   return (
     <div className="grid gap-4 lg:grid-cols-2">
+      <div
+        data-showcase="acp-session"
+        className="grid min-w-0 gap-4 lg:col-span-2 lg:grid-cols-[minmax(0,1fr)_390px]"
+      >
+        <ToolLookupProvider value={SESSION_BY_ID}>
+          <Frame page>
+            <div className="flex h-[1300px] flex-col">
+              <TimelineView
+                items={ACP_SESSION_ITEMS}
+                services={SERVICES}
+                renderApproval={renderFlowApproval}
+                onRetry={noop}
+              />
+            </div>
+          </Frame>
+          <Frame page>
+            <div className="flex h-[1300px] flex-col">
+              <TimelineView
+                items={ACP_SESSION_ITEMS}
+                services={SERVICES}
+                renderApproval={renderFlowApproval}
+                onRetry={noop}
+              />
+            </div>
+          </Frame>
+        </ToolLookupProvider>
+      </div>
       <div className="flex min-w-0 flex-col gap-4">
         <Frame>
           <div className={`flex h-[760px] flex-col ${SHOW_ACTIONS}`}>

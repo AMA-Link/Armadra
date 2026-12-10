@@ -581,3 +581,176 @@ export const ACP_MCP_CONFIG: TimelineConfigOption[] = [
     options: [],
   },
 ];
+
+/**
+ * 一整段会话（版式验收用）：10 个工具调用（读、搜、命令成功、命令失败、带差异的编辑、
+ * 子代理）、一个已决议与一个等答复的审批、一份计划、一个出错回合、一条别的 Agent 送来
+ * 的消息、带用时的回合尾。
+ */
+export const ACP_SESSION_ITEMS: TimelineItem[] = (() => {
+  resetFixtureCounter();
+  const T0 = 1_760_000_000_000;
+  const options = [
+    { optionId: "allow", name: "Allow", kind: "allow_once" as const },
+    { optionId: "always", name: "Always", kind: "allow_always" as const },
+    { optionId: "reject", name: "Reject", kind: "reject_once" as const },
+  ];
+  const approval = (
+    id: string,
+    toolCallId: string,
+    ord: number,
+    patch: Record<string, unknown>,
+  ) =>
+    ({
+      id: `ap:${id}`,
+      kind: "approval",
+      turn: 1,
+      ord,
+      rev: ord,
+      source: "acp",
+      at: T0 + ord * 1000,
+      gen: 1,
+      pendingId: `p-${id}`,
+      protocol: "acp",
+      toolCallId,
+      options,
+      ...patch,
+    }) as TimelineItem;
+  const editDiff = {
+    type: "diff" as const,
+    path: "/repo/app/src/config.ts",
+    oldText: CONFIG_BEFORE,
+    newText: CONFIG_AFTER,
+  };
+  const items: TimelineItem[] = [
+    userItem(
+      1,
+      "给 parseConfig 补上空文件的处理，跑一遍测试，再让子代理检查其他调用方",
+    ),
+    thoughtItem(1, "先读 src/config.ts，看空串在哪一步抛错。"),
+    toolItem(1, "r1", {
+      title: "读取 src/config.ts",
+      toolKind: "read",
+      locations: [{ path: "/repo/app/src/config.ts", line: 12 }],
+    }),
+    toolItem(1, "r2", {
+      title: "读取 src/load.ts",
+      toolKind: "read",
+      locations: [{ path: "/repo/app/src/load.ts" }],
+    }),
+    toolItem(1, "s1", {
+      title: "搜索 parseConfig",
+      toolKind: "search",
+      input: { query: "parseConfig" },
+    }),
+    toolItem(1, "e1", {
+      title: "编辑 src/config.ts",
+      toolKind: "edit",
+      locations: [{ path: "/repo/app/src/config.ts" }],
+      content: [editDiff],
+    }),
+    approval("done", "e1", 50, {
+      state: "answered",
+      answer: { optionId: "allow" },
+    }),
+    toolItem(1, "x1", {
+      title: "pnpm test config",
+      toolKind: "execute",
+      input: { command: "pnpm test config" },
+      content: [
+        {
+          type: "terminal",
+          terminalId: "t1",
+          command: "pnpm test config",
+          output: "PASS src/config.test.ts\n2 passed\n",
+          exitCode: 0,
+        },
+      ],
+    }),
+    toolItem(1, "x2", {
+      title: "pnpm lint",
+      toolKind: "execute",
+      status: "failed",
+      input: { command: "pnpm lint" },
+      content: [
+        {
+          type: "terminal",
+          terminalId: "t2",
+          command: "pnpm lint",
+          output: "src/config.ts\n  3:7  error  unused variable\n",
+          exitCode: 1,
+        },
+      ],
+    }),
+    toolItem(1, "sub", {
+      title: "检查 parseConfig 的其他调用方",
+      toolKind: "subagent",
+      status: "in_progress",
+      endedAt: undefined,
+    }),
+    toolItem(1, "sub1", {
+      title: "搜索 parseConfig(",
+      toolKind: "search",
+      parentToolCallId: "sub",
+    }),
+    toolItem(1, "sub2", {
+      title: "读取 src/cli.ts",
+      toolKind: "read",
+      parentToolCallId: "sub",
+      locations: [{ path: "/repo/app/src/cli.ts" }],
+    }),
+    {
+      ...assistantItem(
+        1,
+        "空文件现在返回 `{}`，lint 里还有一处未使用的变量。\n\n- `parseConfig` 先判空，空串直接返回 `{}`\n- 补了两条用例：空文件、只有空白",
+      ),
+    } as TimelineItem,
+    {
+      id: "plan:s1",
+      kind: "plan",
+      turn: 1,
+      ord: 60,
+      rev: 60,
+      source: "acp",
+      at: T0 + 60_000,
+      gen: 1,
+      entries: [
+        { content: "空文件返回 {}", status: "completed" },
+        { content: "清掉 lint 报错", status: "in_progress" },
+        { content: "检查其他调用方", status: "pending" },
+      ],
+    },
+    turnItem(1, {
+      endedAt: T0 + 135_000,
+      permissionWaitMs: 12_000,
+      usage: { used: 61_000, size: 200_000 },
+    }),
+    {
+      ...userItem(
+        2,
+        "收到。这里是评审 Agent：src/config.ts 第 3 行的变量还没用到",
+      ),
+      author: "claude",
+    } as TimelineItem,
+    assistantItem(2, "好的，我去处理。"),
+    turnItem(2, {
+      endedAt: T0 + 140_000,
+      stopReason: "error",
+      error: { code: "acp_exited", message: "进程已退出" },
+    }),
+    userItem(3, "继续，把那一行删掉"),
+    toolItem(3, "e2", {
+      title: "编辑 src/config.ts",
+      toolKind: "edit",
+      status: "pending",
+      endedAt: undefined,
+      locations: [{ path: "/repo/app/src/config.ts", line: 3 }],
+      content: [editDiff],
+    }),
+    approval("wait", "e2", 90, {
+      turn: 3,
+      state: "pending",
+    }),
+  ];
+  return items;
+})();
