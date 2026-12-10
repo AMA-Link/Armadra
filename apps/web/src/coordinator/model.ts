@@ -1,4 +1,5 @@
 import type {
+  AgentBlockReason,
   AgentStallKind,
   AgentState,
   CanvasEdge,
@@ -46,6 +47,8 @@ export interface DispatchMember {
   readonly stage: WorkItemStage | null;
   /** 进展看门狗的标记（契约 §91）；没有标记省略。 */
   readonly stalled?: AgentStallKind;
+  /** 成员此刻停在额度 / 限流 / 未登录上（契约 §134）；没有就省略。 */
+  readonly blockReason?: AgentBlockReason;
   /** 协调者说的最新一句话（契约 §101）；没有为 `null`。 */
   readonly reply: DispatchTask["reply"];
   /** 绑定的 PR（契约 §103）；没有为空数组。 */
@@ -76,6 +79,8 @@ export interface DispatchInput {
   readonly states: Readonly<Record<string, AgentState | undefined>>;
   /** 看门狗的标记，按节点 id；没有的节点省略。 */
   readonly stalled?: Readonly<Record<string, AgentStallKind | undefined>>;
+  /** 状态行上的限流原因（契约 §134），按节点 id；任务行没带时用它。 */
+  readonly limits?: Readonly<Record<string, AgentBlockReason | undefined>>;
   readonly now: number;
 }
 
@@ -178,6 +183,7 @@ function stickyTitle(node: CanvasNode): string {
 export function buildDispatch(input: DispatchInput): DispatchModel {
   const { coordinatorId, nodes, edges, tasks, states, now } = input;
   const marks = input.stalled ?? {};
+  const limits = input.limits ?? {};
   /** 只在还在做的行上画标记：结束的任务行不再说「停滞」。 */
   const markOf = (nodeId: string, status: DispatchStatus) => {
     const stalled = marks[nodeId];
@@ -188,6 +194,17 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
       ? {}
       : { stalled };
   };
+  /** 结束的任务行不再说「额度用尽」，与标记同一条规矩。 */
+  const limitOf = (
+    reason: AgentBlockReason | undefined,
+    status: DispatchStatus,
+  ) =>
+    reason === undefined ||
+    status.tone === "done" ||
+    status.tone === "failed" ||
+    status.tone === "paused"
+      ? {}
+      : { blockReason: reason };
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const leadNode = coordinatorId ? byId.get(coordinatorId) : undefined;
   if (!coordinatorId || !leadNode) {
@@ -220,6 +237,7 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
       taskId: task.taskId,
       retryable: task.retryable && task.status !== "running",
       stage: task.stage,
+      ...limitOf(task.blockReason ?? limits[node.id], status),
       reply: task.reply,
       pulls: task.pulls,
       ...markOf(node.id, status),
@@ -241,6 +259,7 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
       taskId: null,
       retryable: false,
       stage: null,
+      ...limitOf(limits[node.id], status),
       reply: null,
       pulls: [],
       ...markOf(node.id, status),

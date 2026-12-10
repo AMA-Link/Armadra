@@ -13,6 +13,10 @@
  * means "nothing to say", and the caller answers 204.
  */
 
+import type { AgentBlockReason, AgentBlockSource } from "@armadra/shared";
+
+import { type LimitInput, classifyLimit } from "../../agent/limit-reason";
+
 /** Mirrors `agentEventKindSchema` in packages/shared. */
 export type EventKind = "state" | "session" | "subagent-start" | "subagent-end";
 
@@ -58,6 +62,24 @@ export interface AgentEvent {
   sessionId?: string;
   sessionPhase?: SessionPhase;
   lastMessage?: string;
+  /**
+   * The turn this `done` ends was refused by the provider — quota, rate limit or
+   * sign-in (contract §134). The reducer turns it into `blocked` with this reason.
+   * On a `working` report (a retry in flight) it is only remembered, for the
+   * synthetic close when the CLI gives up.
+   */
+  blockReason?: AgentBlockReason;
+  /** Where {@link blockReason} was read from; hook reports say `hook`, ACP says `acp`. */
+  blockSource?: AgentBlockSource;
+  /** When the provider says the limit lifts (RFC 3339), only when it gave a time. */
+  blockResetsAt?: string;
+  /**
+   * An unverified error-text signature matched (display level): shown as
+   * "suspected" on the node header, never changes the state.
+   *
+   * Never serialized, for the same reason as `silent`.
+   */
+  suspect?: AgentBlockReason;
   /** Set only by the synthetic closes (stale sweep, dead terminal, model error). */
   endedBy?: "stale" | "terminated" | "modelError";
   toolUseId?: string;
@@ -166,6 +188,8 @@ const UNSERIALIZED = new Set([
   "settlesApproval",
   "cardNotice",
   "modelError",
+  "blockSource",
+  "suspect",
   "toolName",
   "toolSummary",
   "hookEvent",
@@ -208,6 +232,23 @@ export function sessionEvent(
   const event = newEvent(nodeId, agentId, "session");
   event.sessionPhase = phase;
   return event;
+}
+
+/**
+ * Classifies what a failed turn said and writes the verdict on the event: a
+ * state-level hit sets `blockReason`, a display-level one `suspect`. A `working`
+ * report only ever remembers the reason (the CLI may still retry), so it gets no
+ * `suspect`.
+ */
+export function applyLimit(event: AgentEvent, input: LimitInput): void {
+  const verdict = classifyLimit(input);
+  if (verdict === undefined) return;
+  if (verdict.level === "state") {
+    event.blockReason = verdict.reason;
+    event.blockSource = "hook";
+  } else if (event.state === DONE) {
+    event.suspect = verdict.reason;
+  }
 }
 
 /* ------------------------- shared payload accessors ------------------------ */

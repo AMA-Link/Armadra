@@ -9,6 +9,7 @@ import {
   workItemReplySchema,
   workItemReportSchema,
 } from "../api/workflows.js";
+import { agentBlockReasonSchema } from "../domain/agent-status.js";
 import { errors } from "./errors.js";
 import { meta, oc } from "./meta.js";
 import { lazySchema } from "../lazy-schema.js";
@@ -39,6 +40,8 @@ const taskRowWire = lazySchema(() =>
     /** 工作项账本（§90）：一行标题、由事实推出的阶段、最近报告、待决问题。 */
     title: z.string().nullable(),
     stage: z.enum(WORK_ITEM_STAGES),
+    /** 成员此刻停在额度 / 限流 / 未登录上（§134）；没有就没有这个字段。 */
+    blockReason: agentBlockReasonSchema.optional(),
     report: workItemReportSchema.nullable(),
     attention: workItemAttentionSchema.nullable(),
     /** 绑定的 PR（§103.1）：页面显示编号，点开是 `url`（可能为空）。 */

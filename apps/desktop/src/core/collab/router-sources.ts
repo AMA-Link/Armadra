@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { AgentBlockReason } from "@armadra/shared";
 import type { TaskRun } from "../workflow/task-runs";
 import { loadNode } from "./nodes";
 import { uuidV7 } from "../workspaces/support";
@@ -30,6 +31,8 @@ export interface StallEvent {
   readonly minutes: number;
   /** 判定的状态指纹：同一个判定只写一次。 */
   readonly basis: string;
+  /** `needsHuman` 的成员停在额度 / 限流 / 未登录上（§134）：事件换成额度问题的说法。 */
+  readonly blockReason?: AgentBlockReason | undefined;
 }
 
 /** 看门狗：`stalled` 事件。id 带判定与状态指纹，同一个判定幂等。 */
@@ -43,7 +46,9 @@ export function recordStalled(
       ? `${who}已 ${stall.minutes} 分钟没有进展`
       : stall.reason === "idleWaiting"
         ? `${who}已空闲 ${stall.minutes} 分钟，任务还没有结论`
-        : `${who}已等人处理 ${stall.minutes} 分钟`;
+        : stall.blockReason === undefined
+          ? `${who}已等人处理 ${stall.minutes} 分钟`
+          : `${who}的额度问题已 ${stall.minutes} 分钟没处理`;
   const tail =
     stall.reason === "needsHuman"
       ? "请上报给人，不要替人回答。"
@@ -55,6 +60,99 @@ export function recordStalled(
     itemId: stall.taskId,
     sourceNodeId: stall.memberNodeId,
     summary: `${head}。${tail}`,
+  });
+}
+
+const LIMIT_WORDS: Readonly<Record<AgentBlockReason, string>> = {
+  quota: "额度用尽",
+  rate_limited: "被限流",
+  auth: "未登录",
+};
+
+/** 成员的一次额度 / 限流 / 未登录（契约 §134）。 */
+export interface LimitEvent {
+  readonly coordinatorNodeId: string;
+  readonly memberNodeId: string;
+  readonly taskId: string;
+  readonly reason: AgentBlockReason;
+  /** 提供方给出的恢复时刻（RFC 3339）；没给就没有。 */
+  readonly resetsAt?: string | undefined;
+  /** 状态指纹：同一次进入只写一次，再次撞限流是新的一条。 */
+  readonly basis: string;
+}
+
+/** 几点几分（本机时区），事件里「预计 HH:MM 恢复」用。 */
+function clockOf(iso: string): string | undefined {
+  const time = new Date(iso);
+  if (Number.isNaN(time.getTime())) return undefined;
+  const two = (value: number): string => String(value).padStart(2, "0");
+  return `${two(time.getHours())}:${two(time.getMinutes())}`;
+}
+
+/**
+ * 成员被提供方拒了这一轮：`limited` 事件。id 带原因与状态指纹，同一次进入幂等。
+ * 正文不带提供方的原文，只有节点名与原因；让协调者别重发任务，换人或上报给人。
+ */
+export function recordLimited(
+  context: CollabContext,
+  limit: LimitEvent,
+): boolean {
+  const who = nodeName(context.database, limit.memberNodeId);
+  const resets =
+    limit.resetsAt === undefined ? undefined : clockOf(limit.resetsAt);
+  return recordRouterEvent(context, {
+    id: `limited:${limit.taskId}:${limit.reason}:${shortHash(limit.basis)}`,
+    coordinatorNodeId: limit.coordinatorNodeId,
+    kind: "limited",
+    itemId: limit.taskId,
+    sourceNodeId: limit.memberNodeId,
+    summary:
+      `${who}${LIMIT_WORDS[limit.reason]}` +
+      (resets === undefined ? "" : `，预计 ${resets} 恢复`) +
+      "。可换人处理，或上报给人；不要重发任务。",
+  });
+}
+
+/** 全员空等的一次判定（契约 §134）。 */
+export interface AllWaitingEvent {
+  readonly coordinatorNodeId: string;
+  /** 成员阶段与最近报告时刻的指纹：同一状态只写一次。 */
+  readonly fingerprint: string;
+  readonly total: number;
+  /** 各阶段的成员数，进正文。 */
+  readonly counts: Readonly<{
+    review: number;
+    decision: number;
+    stuck: number;
+    idle: number;
+  }>;
+  /** 最近报告的工作项 id（最多 5 个）。 */
+  readonly recent: readonly string[];
+}
+
+/**
+ * 运行里没有任何成员在动：`stalled` 事件，`itemId` 空。id 由指纹确定，成员状态
+ * 不变就不会再写一条（协调者醒来又睡下不重复）。
+ */
+export function recordAllWaiting(
+  context: CollabContext,
+  event: AllWaitingEvent,
+): boolean {
+  const parts = [
+    event.counts.review > 0 ? `待验收 ${event.counts.review}` : "",
+    event.counts.decision > 0 ? `待决定 ${event.counts.decision}` : "",
+    event.counts.stuck > 0 ? `卡住 ${event.counts.stuck}` : "",
+    event.counts.idle > 0 ? `空闲 ${event.counts.idle}` : "",
+  ].filter((part) => part !== "");
+  const recent =
+    event.recent.length === 0 ? "" : `最近报告：${event.recent.join("、")}。`;
+  return recordRouterEvent(context, {
+    id: `all-waiting:${event.coordinatorNodeId}:${shortHash(event.fingerprint)}`,
+    coordinatorNodeId: event.coordinatorNodeId,
+    kind: "stalled",
+    itemId: null,
+    sourceNodeId: null,
+    summary: `${event.total} 个成员都在等你（${parts.join("、")}），任务还没结束。${recent}`,
   });
 }
 

@@ -5,7 +5,9 @@ import {
   type Payload,
   WAITING,
   WORKING,
+  applyLimit,
   field,
+  number,
   sessionEvent,
   stateEvent,
   summaryOfInput,
@@ -58,6 +60,15 @@ export function normalize(
         event.questionClosed = true;
       } else {
         event.errored = true;
+        // The error name (`ProviderAuthError`…) and `data.statusCode` are
+        // structured; the message is only the fallback.
+        const data = field(error, "data", "data");
+        applyLimit(event, {
+          agentId: "opencode",
+          name: text(error, "name", "name"),
+          status: number(data, "statusCode", "status"),
+          text: text(data, "message", "message"),
+        });
       }
       event.lastMessage = text(properties, "error", "error");
       event.hookEvent = "Stop";

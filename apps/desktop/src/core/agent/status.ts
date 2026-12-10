@@ -1,7 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
-import { isAwaitingHuman as awaitingHuman } from "@armadra/shared";
+import {
+  type AgentBlockReason,
+  type AgentBlockSource,
+  isAwaitingHuman as awaitingHuman,
+} from "@armadra/shared";
 
 import { rfc3339 } from "../workspaces/support";
+import { limitSuspectOf } from "./limit-suspect";
 import { cardNoticeOf, pendingCardOf } from "./pending-cards";
 
 /**
@@ -45,6 +50,12 @@ export interface AgentStatus {
   readonly interrupted?: boolean;
   readonly endedBy?: "stale" | "terminated" | "modelError";
   readonly doneAt?: string;
+  /** Why a `blocked` row is not an approval (contract §134); absent otherwise. */
+  readonly blockReason?: AgentBlockReason;
+  readonly blockSource?: AgentBlockSource;
+  readonly blockResetsAt?: string;
+  /** An unverified error-text feature matched (display level, in memory only). */
+  readonly suspect?: AgentBlockReason;
 }
 
 interface StatusRow {
@@ -66,12 +77,16 @@ interface StatusRow {
   readonly interrupted: number | null;
   readonly ended_by: string | null;
   readonly done_at: string | null;
+  readonly block_reason: string | null;
+  readonly block_source: string | null;
+  readonly block_resets_at: string | null;
 }
 
 const SELECT =
   "SELECT node_id, workspace_id, agent_id, state, state_source, unread, session_id, " +
   "pending_id, verified, restored, updated_at, transcript_path, last_event_at, " +
-  "session_phase, errored, interrupted, ended_by, done_at FROM agent_status ";
+  "session_phase, errored, interrupted, ended_by, done_at, block_reason, block_source, " +
+  "block_resets_at FROM agent_status ";
 
 /**
  * An absent optional field is **omitted**, not null: the Rust row marks every
@@ -102,6 +117,10 @@ function statusOf(row: StatusRow): AgentStatus {
     ...(row.interrupted === null ? {} : { interrupted: row.interrupted !== 0 }),
     ...optional("endedBy", row.ended_by),
     ...optional("doneAt", row.done_at),
+    ...optional("blockReason", row.block_reason),
+    ...optional("blockSource", row.block_source),
+    ...optional("blockResetsAt", row.block_resets_at),
+    ...optional("suspect", limitSuspectOf(row.node_id) ?? null),
   } as AgentStatus;
 }
 

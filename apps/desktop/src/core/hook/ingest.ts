@@ -5,6 +5,7 @@ import {
   clearCardNotice,
   setCardNotice,
 } from "../agent/pending-cards";
+import { clearLimitSuspect, setLimitSuspect } from "../agent/limit-suspect";
 import { allocateSourceRevision, recordTrustedReport } from "../runs/reports";
 import type { EventBus } from "../bus";
 import { baseAgent, hasCapability } from "./capabilities";
@@ -467,6 +468,9 @@ export function apply(
           errored: existing.errored,
           interrupted: existing.interrupted,
           endedBy: existing.endedBy,
+          blockReason: existing.blockReason,
+          blockSource: existing.blockSource,
+          blockResetsAt: existing.blockResetsAt,
           restored: existing.restored,
         };
 
@@ -491,6 +495,14 @@ export function apply(
     }
   }
 
+  // 「疑似」只活在内存里（契约 §134）：这一轮报了没核实的特征就记下，新一轮、
+  // 任何别的上报、会话事件、真正定了状态的原因都撤掉。
+  if (event.suspect !== undefined && next.blockReason === undefined) {
+    setLimitSuspect(event.nodeId, event.suspect);
+  } else if (event.kind === "session" || event.suspect === undefined) {
+    clearLimitSuspect(event.nodeId);
+  }
+
   const approval = next.state === "blocked" ? next.pendingId : undefined;
   const status = upsertAgentStatus(
     context.database,
@@ -509,6 +521,9 @@ export function apply(
       errored: next.errored,
       interrupted: next.interrupted,
       endedBy: next.endedBy,
+      blockReason: next.blockReason,
+      blockSource: next.blockSource,
+      blockResetsAt: next.blockResetsAt,
       lastEventAt: now.toISOString(),
     },
     now.toISOString(),

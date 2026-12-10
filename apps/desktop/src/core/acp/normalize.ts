@@ -21,6 +21,7 @@
  * | `turn` 正常结束      | `done`（`errored: false`）                                 |
  * | `turn` `cancelled`   | `done`，`interrupted`                                      |
  * | `turn` 拒答或出错    | `done`，`errored`，`lastMessage` 记错误                    |
+ * | `turn` 额度 / 限流   | 同上，另带 `blockReason`（reducer 改成 `blocked`，§134）   |
  * | `elicitation`        | `waiting`，`pendingId`（core 从不自动答，契约 §26.1）      |
  * | `closed`             | `session` / `end`                                          |
  *
@@ -32,6 +33,7 @@
  * 死亡同一条路。
  */
 
+import type { LimitVerdict } from "../agent/limit-reason";
 import { STATE_SOURCE_ACP } from "../agent/registry";
 import {
   type AgentEvent,
@@ -63,6 +65,8 @@ export type AcpSignal =
       readonly signal: "turn";
       readonly stopReason?: string | undefined;
       readonly error?: string | undefined;
+      /** 错误是额度 / 限流 / 未登录（`session.ts::limitOf`，契约 §134）。 */
+      readonly limit?: LimitVerdict | undefined;
     }
   | { readonly signal: "elicitation"; readonly pendingId: string }
   | { readonly signal: "closed" };
@@ -156,6 +160,12 @@ function eventOf(
         event.interrupted = false;
         const message = summary(signal.error, MESSAGE_LIMIT);
         if (message !== undefined) event.lastMessage = message;
+        if (signal.limit?.level === "state") {
+          event.blockReason = signal.limit.reason;
+          event.blockSource = "acp";
+        } else if (signal.limit !== undefined) {
+          event.suspect = signal.limit.reason;
+        }
         return event;
       }
       const reason = signal.stopReason ?? "end_turn";

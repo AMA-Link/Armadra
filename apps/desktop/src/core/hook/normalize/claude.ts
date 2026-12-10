@@ -6,6 +6,7 @@ import {
   WAITING,
   WORKING,
   applyCommon,
+  applyLimit,
   field,
   flag,
   newEvent,
@@ -87,6 +88,16 @@ export function normalize(
     case "StopFailure":
       event = stateEvent(nodeId, agentId, DONE);
       event.errored = true;
+      // The turn ended on an API error. `error` names its class (rate limit,
+      // authentication, billing); the field name is not yet checked against a
+      // real CLI (contract §134), so a payload without it falls back to the text.
+      applyLimit(event, {
+        agentId: "claude",
+        kind: text(payload, "error", "error"),
+        text:
+          text(payload, "error_details", "errorDetails") ??
+          text(payload, "last_assistant_message", "lastAssistantMessage"),
+      });
       break;
     // Not Claude hooks: the mod's `turn.complete`. Esc (`aborted`) and No at a
     // permission prompt (`answer`) end a turn with no `Stop` (2.1.325, measured

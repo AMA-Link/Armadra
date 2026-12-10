@@ -19,6 +19,11 @@ export interface AgentNeedSubject {
   pendingId?: string | undefined;
   errored?: boolean | undefined;
   unread?: boolean | undefined;
+  /**
+   * 状态是 `blocked` 却没有审批可答，是因为提供方拒了这一轮（额度、限流、未登录，
+   * 契约 §134）。有它就不再按「等待审批」叫人，改按出错叫（没人能点「允许」）。
+   */
+  blockReason?: string | undefined;
   /** 进程已经没了：不会再有人能回答它。缺省按活着算。 */
   alive?: boolean | undefined;
 }
@@ -31,9 +36,19 @@ export function isProcessGone(alive: boolean | undefined): boolean {
   return alive === false;
 }
 
+/** `blocked` 且带限流原因、没有挂起的审批：停在额度 / 限流 / 登录上，不是审批。 */
+export function isLimitBlock(subject: AgentNeedSubject): boolean {
+  return (
+    subject.state === "blocked" &&
+    subject.blockReason !== undefined &&
+    !subject.pendingId
+  );
+}
+
 /** 一个 Agent 节点此刻是否在等人；同时满足多条时审批优先。 */
 export function agentHumanNeed(subject: AgentNeedSubject): HumanNeed | null {
   if (isProcessGone(subject.alive)) return null;
+  if (isLimitBlock(subject)) return "error";
   if (subject.pendingId || subject.state === "blocked") return "approval";
   if (subject.state === "waiting") return "input";
   if (
@@ -53,5 +68,6 @@ export function handoffHumanNeed(state: string): HumanNeed | null {
 /** 审批与等待回答：Agent 停在提示符上，往它的终端写字会替人回答。 */
 export function isAwaitingHuman(subject: AgentNeedSubject): boolean {
   const need = agentHumanNeed(subject);
-  return need === "approval" || need === "input";
+  // 限流停住的节点（`blocked` + 原因）仍是 `blocked`：投递排队、不往终端里写。
+  return need === "approval" || need === "input" || isLimitBlock(subject);
 }

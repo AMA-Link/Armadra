@@ -9,6 +9,22 @@ export const CODEX_DIALECT: AgentDialect = {
     allow: "y\r",
     deny: "n\r",
   },
+  limits: [
+    {
+      id: "codex.usage-limit",
+      pattern: /you(?:'|’)ve hit your usage limit|usage limit/i,
+      reason: "quota",
+      verified: false,
+      source: "Codex 社区报告的措辞，未对本机实物（待真机核实）",
+    },
+    {
+      id: "codex.stream-429",
+      pattern: /exceeded retry limit, last status: 429|too many requests/i,
+      reason: "rate_limited",
+      verified: false,
+      source: "Codex 社区报告的措辞，未对本机实物（待真机核实）",
+    },
+  ],
   screen: {
     dialogs: [
       {

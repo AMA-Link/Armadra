@@ -9,6 +9,15 @@ export const COPILOT_DIALECT: AgentDialect = {
     allow: "y\r",
     deny: "n\r",
   },
+  limits: [
+    {
+      id: "copilot.quota",
+      pattern: /quota (?:exceeded|exhausted|reached)|monthly (?:limit|quota)/i,
+      reason: "quota",
+      verified: false,
+      source: "Copilot CLI 公开措辞的推断，未对本机实物（待真机核实）",
+    },
+  ],
   screen: {
     dialogs: [
       {

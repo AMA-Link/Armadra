@@ -344,6 +344,27 @@ describe("同一套「需要人处理」规则（契约 §81）", () => {
     }
   });
 
+  it("额度、限流、未登录的 blocked 推一条按原因写死的出错通知，审批不是它", () => {
+    const rules = new TriggerRules();
+    const draft = rules.draft(
+      "w1",
+      status({ state: "blocked", blockReason: "quota", errored: true }),
+    );
+    expect(draft).toMatchObject({ kind: "agentError", variant: "quota" });
+    // 同一个状态再来一帧不重复推。
+    expect(
+      rules.draft(
+        "w1",
+        status({ state: "blocked", blockReason: "quota", errored: true }),
+      ),
+    ).toBeUndefined();
+    const auth = new TriggerRules().draft(
+      "w1",
+      status({ state: "blocked", blockReason: "auth" }),
+    );
+    expect(auth).toMatchObject({ kind: "agentError", variant: "auth" });
+  });
+
   it("出错只在没人看过时推，看过之后的帧不再推", () => {
     const rules = new TriggerRules();
     expect(

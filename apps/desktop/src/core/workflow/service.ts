@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { WorkItemStage } from "@armadra/shared";
+import type { AgentBlockReason, WorkItemStage } from "@armadra/shared";
+import { getAgentStatus } from "../agent/status";
 import { validAgentId, type AgentSettings } from "../agent/registry";
 import type { CollabContext } from "../collab/service";
 import { DomainError, uuidV7 } from "../workspaces/support";
@@ -525,6 +526,12 @@ export class WorkflowService {
   /** 一行此刻的阶段（契约 §90.2）：由事实推出。 */
   stageOf(run: TaskRun): WorkItemStage {
     return stageOf(this.database, run, Math.floor(this.clock() / 1000));
+  }
+
+  /** 成员此刻停在额度 / 限流 / 未登录上就答原因（§134），否则 `null`。 */
+  blockReasonOf(run: TaskRun): AgentBlockReason | null {
+    const status = getAgentStatus(this.database, run.nodeId);
+    return status?.state === "blocked" ? (status.blockReason ?? null) : null;
   }
 
   /** 一个协调者名下每个工作项的最新一条回复（契约 §101.2）。 */

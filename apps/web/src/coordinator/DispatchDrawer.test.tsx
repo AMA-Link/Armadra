@@ -332,6 +332,47 @@ describe("工作项阶段（契约 §90）", () => {
   });
 });
 
+describe("限流原因（契约 §134）", () => {
+  it("任务行带原因就画在成员行上；结束的行不画", () => {
+    const withReason = TASKS.map((task) => ({
+      ...task,
+      blockReason: "quota" as const,
+    }));
+    const model = buildDispatch({
+      coordinatorId: ID.lead,
+      nodes: NODES,
+      edges: EDGES,
+      tasks: withReason,
+      states: {},
+      now: NOW,
+    });
+    const reasons = model.members.map((member) => member.blockReason);
+    // 与「看门狗标记」同一条规矩：已完成与失败的行不再说额度。
+    expect(reasons).toEqual([undefined, "quota", undefined]);
+    const { container } = render(
+      <TestProviders>
+        <DispatchView model={model} />
+      </TestProviders>,
+    );
+    const marks = container.querySelectorAll('[data-slot="dispatch-limit"]');
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.textContent).toBe("额度用尽");
+  });
+
+  it("没有任务行的成员用状态行上的原因", () => {
+    const model = buildDispatch({
+      coordinatorId: ID.lead,
+      nodes: NODES,
+      edges: EDGES,
+      tasks: [],
+      states: { [ID.codex]: "blocked" },
+      limits: { [ID.codex]: "auth" },
+      now: NOW,
+    });
+    expect(model.members.map((member) => member.blockReason)).toContain("auth");
+  });
+});
+
 describe("看门狗的标记（契约 §91）", () => {
   it("只挂在还在做的成员行上：运行中的行带标记，已完成与失败的行不带", () => {
     const model = buildDispatch({
