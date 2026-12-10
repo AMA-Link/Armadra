@@ -11,6 +11,7 @@ import { DispatchView } from "@/coordinator/DispatchDrawer";
 import { IntakeView } from "@/coordinator/IntakeTab";
 import { SourcesView } from "@/coordinator/SourcesTab";
 import { buildDispatch } from "@/coordinator/model";
+import { useDispatchViewMode } from "@/coordinator/store";
 import { NodeShell } from "@/nodes/NodeShell";
 import { Badge } from "@/ui/badge";
 import { ColorDot } from "@/ui/color-dot";
@@ -26,6 +27,11 @@ import {
   COORDINATOR_STATUSES,
   DISPATCH_NOW,
   DISPATCH_STATES,
+  FLOW_DEPENDENCIES,
+  FLOW_INTEGRATIONS,
+  FLOW_NODES,
+  FLOW_STATES,
+  FLOW_TASKS,
   DISPATCH_TASKS,
   DRAFT,
   INTAKE_CANDIDATES,
@@ -93,6 +99,12 @@ const edges: ProjectedEdge[] = COORDINATOR_EDGES.map((edge) => ({
 }));
 
 export default function CoordinatorSection() {
+  // 流程图那一抽屉固定看图（不动用户记住的选择）。
+  React.useEffect(() => {
+    const previous = useDispatchViewMode.getState().mode;
+    useDispatchViewMode.setState({ mode: "graph" });
+    return () => useDispatchViewMode.setState({ mode: previous });
+  }, []);
   // 运行中的那个成员是工作流的第二步（设计系统 §4「工作流运行」）。
   React.useEffect(() => {
     useWorkflowNodeSteps.setState({
@@ -142,6 +154,13 @@ export default function CoordinatorSection() {
       <div className="flex min-w-0 flex-wrap items-start gap-6">
         <DrawerFrame>
           <DispatchView model={DISPATCH} tree={TREE} onFocusLead={() => {}} />
+        </DrawerFrame>
+        <DrawerFrame>
+          <DispatchView
+            model={FLOW}
+            dependencies={FLOW_DEPENDENCIES}
+            onFocusLead={() => {}}
+          />
         </DrawerFrame>
         <DrawerFrame>
           <DispatchView model={EMPTY} onFocusLead={() => {}} />
@@ -210,6 +229,23 @@ const TREE = agentTreeOf(
   COORDINATOR_STATUSES,
   COORDINATOR_CARDS,
 );
+
+const FLOW = buildDispatch({
+  coordinatorId: COORDINATOR_IDS.lead,
+  nodes: FLOW_NODES,
+  edges: COORDINATOR_EDGES.map((edge) => ({
+    ...edge,
+    boardId: SUMMARY_NODE.boardId,
+    kind: "link" as const,
+    role: "supervises" as const,
+    createdAt: SUMMARY_NODE.createdAt,
+    updatedAt: SUMMARY_NODE.createdAt,
+  })),
+  tasks: FLOW_TASKS,
+  integrations: FLOW_INTEGRATIONS,
+  states: FLOW_STATES,
+  now: DISPATCH_NOW,
+});
 
 const EMPTY = buildDispatch({
   coordinatorId: COORDINATOR_IDS.lead,

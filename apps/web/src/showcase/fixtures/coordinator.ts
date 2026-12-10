@@ -5,7 +5,9 @@ import type {
   DispatchTask,
   IntakeCandidate,
   IntakeSource,
+  IntegrationRun,
 } from "@/coordinator/api";
+import type { DispatchDependency } from "@/coordinator/flow";
 import { mirroredFor } from "./status";
 
 /**
@@ -335,4 +337,122 @@ export const INTAKE_CANDIDATES: IntakeCandidate[] = [
     modeAtVerdict: "auto",
     outcome: "refused:rules_changed",
   }),
+];
+
+/**
+ * 分派抽屉的流程图夹具（批 C2）：在上面三个成员之外再加一个验证帮手（还没有活动
+ * 证据，画成「无活动」）和一个排队等上游的成员；已完成的成员进过汇合，在跑的那个
+ * 成员依赖它。覆盖依赖边（已走过 / 等待）、帮手边、汇合边、报告失败、已提醒。
+ */
+export const FLOW_IDS = {
+  helper: "00000000-0000-4000-8000-0000000000d1",
+  queued: "00000000-0000-4000-8000-0000000000d2",
+} as const;
+
+export const FLOW_NODES: CanvasNode[] = [
+  ...COORDINATOR_NODES,
+  terminal(FLOW_IDS.helper, "审查 src/y", "claude", { x: 560, y: 328 }),
+  terminal(FLOW_IDS.queued, "集成测试", "codex", { x: 560, y: 432 }),
+];
+
+export const FLOW_INTEGRATION_RUN = "run-1";
+
+export const FLOW_TASKS: DispatchTask[] = [
+  task(COORDINATOR_IDS.done, "claude", {
+    status: "done",
+    endedAt: "2026-10-03T09:12:00.000Z",
+    expect: {
+      commit: true,
+      files: [],
+      note: false,
+      owns: [],
+      access: "write",
+      cwd: null,
+      baseline: null,
+      branch: "armadra/src-x",
+      worktree: { relative: "../x", own: true, carried: false },
+    },
+    delivery: {
+      accepted: true,
+      at: "2026-10-03T09:12:00.000Z",
+      via: "report",
+      headOid: "3f9c2a71b0d44e58a6d2c1e7f0b95a83c4d6e712",
+      attempts: 0,
+      checks: [{ name: "commit", status: "passed" }],
+      warnings: [],
+    },
+    integration: {
+      runId: FLOW_INTEGRATION_RUN,
+      branch: "armadra/integrate",
+      state: "merged",
+    },
+    runId: FLOW_INTEGRATION_RUN,
+  }),
+  ...DISPATCH_TASKS.slice(1).map((item) => ({
+    ...item,
+    runId: FLOW_INTEGRATION_RUN,
+  })),
+  task(FLOW_IDS.helper, "claude-h", {
+    // 帮手的协调者是加它的成员，不是 ama（契约 §140）。
+    coordinatorNodeId: COORDINATOR_IDS.working,
+    startedAt: "2026-10-03T09:10:00.000Z",
+    helper: { role: "verifier", parentTaskId: "sess:codex", depth: 1 },
+  }),
+  task(FLOW_IDS.queued, "codex-q", {
+    startedAt: "2026-10-03T09:13:00.000Z",
+    stage: "working/queued",
+  }),
+];
+
+export const FLOW_STATES: Record<string, AgentState> = {
+  ...DISPATCH_STATES,
+};
+
+export const FLOW_DEPENDENCIES: DispatchDependency[] = [
+  {
+    upstreamNodeId: COORDINATOR_IDS.done,
+    downstreamNodeId: COORDINATOR_IDS.working,
+    state: "satisfied",
+  },
+  {
+    upstreamNodeId: COORDINATOR_IDS.working,
+    downstreamNodeId: FLOW_IDS.queued,
+    state: "waiting",
+  },
+  {
+    upstreamNodeId: COORDINATOR_IDS.failed,
+    downstreamNodeId: FLOW_IDS.queued,
+    state: "failed",
+  },
+];
+
+export const FLOW_INTEGRATIONS: IntegrationRun[] = [
+  {
+    runId: FLOW_INTEGRATION_RUN,
+    branch: "armadra/integrate",
+    worktree: "/tmp/integrate",
+    baseOid: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+    headOid: "3f9c2a71b0d44e58a6d2c1e7f0b95a83c4d6e712",
+    status: "partial",
+    check: null,
+    updatedAt: AT,
+    items: [
+      {
+        taskId: "sess:claude",
+        branch: "armadra/src-x",
+        state: "merged",
+        reason: null,
+        mergeOid: "3f9c2a71b0d44e58a6d2c1e7f0b95a83c4d6e712",
+        files: [],
+      },
+      {
+        taskId: "sess:codex",
+        branch: null,
+        state: "pending",
+        reason: null,
+        mergeOid: null,
+        files: [],
+      },
+    ],
+  },
 ];
