@@ -30,6 +30,7 @@ import StatusSection from "./sections/status";
 import StatesSection from "./sections/states";
 import TokensSection from "./sections/tokens";
 import UpdatesSection from "./sections/updates";
+import FlowSection from "./sections/flow";
 import WorkflowSection from "./sections/workflow";
 
 /**
@@ -46,6 +47,7 @@ export const SHOWCASE_SECTIONS = [
   ["settings", SettingsSection],
   ["status", StatusSection],
   ["workflow", WorkflowSection],
+  ["flow", FlowSection],
   ["collab", CollabSection],
   ["auth", AuthSection],
   ["gateway", GatewaySection],
