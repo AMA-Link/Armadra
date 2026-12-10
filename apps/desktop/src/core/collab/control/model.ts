@@ -484,6 +484,7 @@ export async function model(
         others:
           suggestion?.others.map((other) => ({
             agent: other.agent,
+            login: other.login,
             verifiedLogin: other.verifiedLogin,
           })) ?? [],
       },

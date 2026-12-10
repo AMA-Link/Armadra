@@ -7,6 +7,7 @@ import {
   definition,
   resolveCommand,
 } from "../agent/registry";
+import { type Login, agentFacts, preflightVerdict } from "../agent/preflight";
 import { loadNode } from "../collab/nodes";
 import { nodeDriver } from "../agent/node-capability";
 import { type AgentModel, menuFor } from "./agents";
@@ -29,7 +30,9 @@ export const MAX_SUGGESTIONS = 3;
 export interface OtherAgent {
   readonly agent: string;
   readonly label: string;
-  /** 用量域能佐证这家有凭据；`false` 是「未核实」，不是「没登录」。 */
+  /** `ok` 有佐证；`unknown` 是「未核实」，不是「没登录」（`required` 的已被预检挡掉，不出现）。 */
+  readonly login: Login;
+  /** `login === "ok"`，§135.1 里一直有的字段。 */
   readonly verifiedLogin: boolean;
 }
 
@@ -65,14 +68,44 @@ export interface SuggestDeps {
   readonly loggedIn: (agentId: string) => boolean;
 }
 
-/** 此刻停在额度 / 限流 / 未登录上的节点，各是哪家 Agent。 */
-function limitedAgents(database: DatabaseSync): Set<string> {
-  const rows = database
-    .prepare(
-      "SELECT DISTINCT agent_id FROM agent_status WHERE block_reason IS NOT NULL",
-    )
-    .all() as { agent_id: string }[];
-  return new Set(rows.map((row) => row.agent_id));
+/**
+ * 换谁：本机装了、没被人关掉、并且过得了选前预检 state 档（契约「`canvas agents`
+ * 与选前预检」）的其他家，最多 `limit` 个。次序是内置在前、目录家在后、各自按
+ * 注册次序（`availableAgentIds` 的次序）；与 `exclude` 同一家 CLI 的不算。
+ * 选前预检的拒绝答复（`alternatives`）与受限卡片的建议行读的是这一个函数。
+ */
+export function otherAgents(
+  database: DatabaseSync,
+  deps: Pick<SuggestDeps, "settings" | "installed" | "loggedIn">,
+  exclude: string,
+  limit: number = MAX_SUGGESTIONS,
+): OtherAgent[] {
+  const ownBase = baseAgent(deps.settings, exclude);
+  const others: OtherAgent[] = [];
+  for (const id of availableAgentIds(deps.settings)) {
+    if (others.length >= limit) break;
+    if (id === exclude || baseAgent(deps.settings, id) === ownBase) continue;
+    if (!deps.installed(id)) continue;
+    const found = agentFacts({ database, settings: deps.settings }, id);
+    const facts = {
+      ...found,
+      installed: true,
+      login:
+        found.login === "unknown" && deps.loggedIn(id) ? "ok" : found.login,
+    } as typeof found;
+    const verdict = preflightVerdict(facts, {
+      driver: facts.kind === "catalog" ? "acp" : "terminal",
+      dispatch: false,
+    });
+    if (verdict.refusal !== undefined) continue;
+    others.push({
+      agent: id,
+      label: facts.label,
+      login: facts.login,
+      verifiedLogin: facts.login === "ok",
+    });
+  }
+  return others;
 }
 
 function currentOf(data: Record<string, unknown>): string | null {
@@ -118,19 +151,7 @@ export async function suggestFor(
     .filter((model) => model.id !== current)
     .slice(0, MAX_SUGGESTIONS);
 
-  const stuck = limitedAgents(database);
-  const ownBase = baseAgent(deps.settings, agentId);
-  const others: OtherAgent[] = [];
-  for (const id of availableAgentIds(deps.settings)) {
-    if (others.length >= MAX_SUGGESTIONS) break;
-    if (id === agentId || baseAgent(deps.settings, id) === ownBase) continue;
-    if (stuck.has(id) || !deps.installed(id)) continue;
-    others.push({
-      agent: id,
-      label: definition(id)?.label ?? id,
-      verifiedLogin: deps.loggedIn(id),
-    });
-  }
+  const others = otherAgents(database, deps, agentId);
   return { nodeId, agentId, driver, current, models, others };
 }
 
@@ -142,23 +163,7 @@ export function suggestDeps(
   return {
     settings,
     acpModels,
-    menu: async (agentId) => {
-      const base = baseAgent(settings, agentId);
-      const launchCmd = definition(base)?.launchCmd;
-      const menu = menuFor({
-        baseAgent: base,
-        ...(launchCmd === undefined ? {} : { launchCmd }),
-        catalog: modelsDomain()?.catalog.current() ?? emptyCatalog(),
-      });
-      // 菜单第一次要起 `--help`，最多等几秒；等不到就只给「其他 CLI」。
-      return Promise.race([
-        menu,
-        new Promise<AgentModel[]>((resolve) => {
-          const timer = setTimeout(() => resolve([]), MENU_WAIT_MS);
-          timer.unref?.();
-        }),
-      ]);
-    },
+    menu: (agentId) => modelMenu(settings, agentId),
     installed: (agentId) => {
       const command = definition(baseAgent(settings, agentId))?.launchCmd;
       return command !== undefined && resolveCommand(command) !== undefined;
@@ -173,6 +178,27 @@ export function suggestDeps(
 }
 
 const MENU_WAIT_MS = 3_000;
+
+/** 一家 Agent 的模型菜单（CLI 自报 > 目录 > 内置）；最多等几秒，等不到答空表。 */
+export async function modelMenu(
+  settings: AgentSettings,
+  agentId: string,
+): Promise<AgentModel[]> {
+  const base = baseAgent(settings, agentId);
+  const launchCmd = definition(base)?.launchCmd;
+  const menu = menuFor({
+    baseAgent: base,
+    ...(launchCmd === undefined ? {} : { launchCmd }),
+    catalog: modelsDomain()?.catalog.current() ?? emptyCatalog(),
+  });
+  return Promise.race([
+    menu,
+    new Promise<AgentModel[]>((resolve) => {
+      const timer = setTimeout(() => resolve([]), MENU_WAIT_MS);
+      timer.unref?.();
+    }),
+  ]);
+}
 
 /**
  * 卡片里每个受限成员的一行建议（契约 §135）。固定句式，不带提供方原文：
@@ -193,7 +219,7 @@ export function suggestionLine(
       `其他 CLI：${suggestion.others
         .map(
           (other) =>
-            `${other.agent}${other.verifiedLogin ? "" : "（未核实登录）"}`,
+            `${other.agent}${other.login === "ok" ? "" : "（未核实登录）"}`,
         )
         .join("、")}`,
     );
