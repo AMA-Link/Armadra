@@ -663,6 +663,7 @@ G5-25 追加：`GET /api/usage` 与 `POST /api/usage/refresh` 里 Claude 那一�
 - 新 Worker 在第一次 `integration.sync` 时对执行主机的 `~/.codex/config.toml` 做一次 §13.3 的第二步，记进它状态目录下的 `integration/global-migration.json`。2026-10-08 起取消：Worker 除状态目录外不写执行主机上的任何文件。
 - 控制端只要求 `remote.integration.v1` 就能同步，且不再发 `codexCommand`（旧 Worker 只在收到它时写信任）。只有 v1 的主机控制端记为「Worker 旧」：它之前写下的 Codex 信任记录要等 Worker 升级后才会被清。
 - 远端注入文件改为与本机同一个生成器：`run/<cli>`（POSIX 启动器）与委托给它的 `shims/<cli>`。
+- Windows 执行主机：`remote.integration.v3`，见 §149。
 
 ### 13.5 注入给 CLI 的名称
 
@@ -7366,3 +7367,31 @@ owner 的配对设备会话才答（否则 `403 host_forbidden`）：`{ enabled:
 - **接回对账**：链路恢复（`connected`）时对每台主机跑一次：`term.list` 里还有的会话先 `term.adopt` 再把每个 attachment 重新 attach（控制端先发一个终端复位，目标机重画屏幕）；`term.list` 里没有的结束为 `host_lost`：后端 `notices` 带 `reason: "host_lost"`，attachment 走 `onExit`，之后对它的请求答 404 `host_lost`。启动对账（`list`）只问库里还有未结束 `worker` 行的主机；主机不可达（10 秒内没答）时 `list` 抛错、行原样保留。
 - **提交确认的 capture**：`TerminalBackend.capture` 经 `term.capture` 取目标机后端的屏幕，调用方不变。
 - **没做**：背压（`pause/resume`）、`resizeViewer`、`reply`；断线续传靠目标机后端重画屏幕，不是按字节序号补发。
+
+## 149. Windows 执行主机的注入与 Hook 中继（`#1106`，总 Issue `#1103`）
+
+Worker 能力 `remote.integration.v3`（`core/remote/capabilities.ts::INTEGRATION_V3_CAPABILITY`）。POSIX 主机行为不变；§13.4 的零写入不变：Worker 除状态目录外不写主机上的任何文件。
+
+### 149.1 `integration.locate`
+
+- win32 主机答 `platform: "win32"`，路径用 `path.win32` 拼；不答 `socket`，答 `pipe: "\\.\pipe\armadra-relay-<控制端 id>-<随机 8 字节>"`。
+- 新字段（只在主机上有时才有）：`launchExe`（主机自带的 `armadra-launch.exe`）、`hookExe`（`armadra-hook.exe`）；所有平台都答 `electron: boolean`（`node` 是 Electron 二进制，启动器要设 `ELECTRON_RUN_AS_NODE`）。
+- 控制端对 win32 主机：Worker 没有 `pipe` 或没有 `remote.integration.v3`，这次终端「不带注入」（与其他注入失败一致），日志写明 Worker 过旧。
+
+### 149.2 `integration.materialize`
+
+- 入参 `{ hook?: { path }, launchers?: [{ agentId, runDir, shimDir, args, env, placement? }] }`；只在 win32 主机上可用，其他答 `bad_request`。
+- Worker 把主机自己的 `armadra-hook.exe` 复制到 `hook.path`，把 `armadra-launch.exe` 复制成每个 CLI 的 `run\<cli>.exe` 与 `shims\<cli>.exe`，并写各自的 `.launch`（零注入形态，不带凭据兑换）。垫片要启动的程序在主机上解析（主机的 `PATH`、npm 的 `.cmd` 包装）；解析不到的 CLI 没有垫片。
+- 每个路径都必须是注入目录（`<状态目录>\integration\`）之内的绝对路径；`agentId` 必须是注入的 CLI；环境变量名必须合法；字节一样的文件不重写；主机上缺对应的 `.exe` 答 `bad_request`。
+- 控制端把入参同步成注入根下的 `launchers.json`，因此它进指纹：入参变了才重做。
+
+### 149.3 `hook.listen` 与 `relayKey`
+
+- `hook.listen` 接受 `{ socket }`（POSIX）或 `{ pipe, endpointFile, tokenDir }`（win32）。管道名必须是 `\\.\pipe\armadra-relay-…` 形状，`endpointFile`、`tokenDir` 必须在注入目录之内。
+- win32 上 Worker 每次开管道生成一个随机 `relayKey`，握手（`armadra-pipe/1`，标签 `hook`）的钥匙由它派生；管道绑好、ACL 收紧之后，Worker 把端点文件写成 `{ ARMADRA_HOOK_PIPE, ARMADRA_HOOK_TOKEN = relayKey, ARMADRA_NODE_TOKEN_DIR }`。`relayKey` 不返回给控制端、不写日志、不进任何命令行；链路结束时端点文件连同它一起删除。控制端同步的文件里没有 win32 端点文件。
+- 控制端转发时照旧把令牌换成本机应用令牌，`relayKey` 不离开主机。
+
+### 149.4 中继请求的节点归属
+
+- 控制端对每条 `hook.request` 核对：请求声称作用的节点（JSON 体的 `nodeId`，或查询串的 `nodeId`）必须分派在**这条链路的主机**上（节点数据 `ssh.hostId`，或配对主机的 `host.hostId`）。不满足、节点不存在、没有声明节点，一律不转给 Hook 服务，经 `hook.reply` 答 403 `forbidden`（不含令牌），并记一条 warn 日志（链路主机、节点、节点实际所在主机）。唯一例外是不作用于节点的 `GET /verify`。
+- 这条核对对 SSH 主机的中继同样生效。

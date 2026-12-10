@@ -96,7 +96,7 @@ import {
   setPairedMachines,
 } from "./machines";
 import { PairedTransport } from "./paired-transport";
-import { RemoteIntegration } from "./integration";
+import { RemoteIntegration, nodeHostOfNode } from "./integration";
 import { setFleetHooks, workerFleet } from "./fleet";
 import { setCaptureHosts } from "../handoff/remote-capture";
 import { LANGUAGE_IDLE_CHECK_MS, LanguageIdle } from "./language-idle";
@@ -602,6 +602,7 @@ export function install(context: CoreContext): RemoteDomain {
         return undefined;
       }
     },
+    nodeHost: (nodeId) => nodeHostOfNode(context.db.database, nodeId),
     log: (message, fields) => context.log.warn(message, fields),
   });
   const unlisten = listenRemote(integration);
