@@ -153,6 +153,51 @@ describe("normalizers", () => {
     });
   }
 
+  it("ama: error_kind and status from the host decide, in the three kinds", () => {
+    for (const kind of ["quota", "rate_limited", "auth"] as const) {
+      const end = normalize("ama", "n", {
+        hookEventName: "agent_end",
+        provider: "ama",
+        stopReason: "error",
+        errorKind: kind,
+        status: 429,
+      });
+      expect(end).toMatchObject({
+        state: DONE,
+        errored: true,
+        blockReason: kind,
+        blockSource: "hook",
+      });
+      expect(end?.suspect).toBeUndefined();
+    }
+    const retry = normalize("ama", "n", {
+      hookEventName: "auto_retry_start",
+      provider: "ama",
+      errorKind: "quota",
+      status: 402,
+    });
+    expect(retry).toMatchObject({ state: WORKING, blockReason: "quota" });
+  });
+
+  it("ama: status alone decides; an older host without the fields falls back to text", () => {
+    expect(
+      normalize("ama", "n", {
+        hookEventName: "agent_end",
+        provider: "ama",
+        stopReason: "error",
+        status: 401,
+      }),
+    ).toMatchObject({ blockReason: "auth" });
+    const old = normalize("ama", "n", {
+      hookEventName: "agent_end",
+      provider: "ama",
+      stopReason: "error",
+      error: "429 Too Many Requests",
+    });
+    expect(old?.blockReason).toBeUndefined();
+    expect(old?.suspect).toBe("rate_limited");
+  });
+
   it("pi: auto_retry_start stays working, a structured limit is only remembered", () => {
     const retry = normalize("pi", "n", {
       hookEventName: "auto_retry_start",
