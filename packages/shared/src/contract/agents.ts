@@ -91,6 +91,9 @@ const agentInfoWireSchema = lazySchema(() =>
     capabilities: z.array(z.string()).optional(),
     args: z.array(z.string()).optional(),
     baseAgent: z.string().optional(),
+    kind: z.string().optional(),
+    stage: z.string().optional(),
+    catalogEnabled: z.boolean().optional(),
     resolvedPath: z.string().nullable().optional(),
     installed: z.boolean(),
     launchTarget: loose({}).optional(),
@@ -408,7 +411,16 @@ export const agents = {
 
   /** 本机认得的 Agent：注册表条目、是否装了、启动器与集成修订。 */
   list: oc
-    .input(lazySchema(() => z.object({}).optional()))
+    .input(
+      lazySchema(() =>
+        z
+          .object({
+            /** 页面的协议 minor；报到 54 以上才收到目录行（§143）。 */
+            protocolMinor: z.number().int().nonnegative().optional(),
+          })
+          .optional(),
+      ),
+    )
     .output(lazySchema(() => z.array(agentInfoWireSchema)))
     .errors(errors.pick("forbidden"))
     .meta(

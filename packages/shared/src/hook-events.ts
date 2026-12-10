@@ -180,6 +180,9 @@ export type OmpHookEvent = (typeof OMP_HOOK_EVENTS)[number];
 export type CopilotHookEvent = (typeof COPILOT_HOOK_EVENTS)[number];
 export type AmaHookEvent = (typeof AMA_HOOK_EVENTS)[number];
 
-export function hookEventsFor(agentId: BuiltinAgentId): readonly string[] {
-  return HOOK_EVENTS[agentId];
+/** 这家的 hook 事件名；不是内置（目录家、`custom:`）答空。 */
+export function hookEventsFor(agentId: string): readonly string[] {
+  return Object.prototype.hasOwnProperty.call(HOOK_EVENTS, agentId)
+    ? HOOK_EVENTS[agentId as BuiltinAgentId]
+    : [];
 }

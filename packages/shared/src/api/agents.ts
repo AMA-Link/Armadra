@@ -59,6 +59,15 @@ export const agentInfoSchema = lazySchema(() =>
      * permission flags from (plan §24.1). Absent on the built-ins themselves.
      */
     baseAgent: z.enum(AGENT_IDS).optional(),
+    /**
+     * 这一行从哪来：内置、目录（`acp:` id，契约 §143）、用户的 `custom:`。老 core 不
+     * 报。
+     */
+    kind: z.enum(["builtin", "catalog", "custom"]).optional(),
+    /** 只有目录行：`verified` 默认可用，`preview` 默认关。 */
+    stage: z.enum(["verified", "preview"]).optional(),
+    /** 只有目录行：人在设置里打开了它（`agents.catalog.enabled`）。 */
+    catalogEnabled: z.boolean().optional(),
     /** Absolute path the launch program resolves to, or null. */
     resolvedPath: z.string().nullable().default(null),
     /** The launch program exists on the augmented PATH. */
