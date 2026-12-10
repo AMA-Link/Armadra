@@ -15,6 +15,7 @@ export const AGENT_STALL_KINDS = [
   "stalled",
   "idleWaiting",
   "needsHuman",
+  "allWaiting",
 ] as const;
 export const agentStallKindSchema = lazySchema(() => z.enum(AGENT_STALL_KINDS));
 export type AgentStallKind = (typeof AGENT_STALL_KINDS)[number];
@@ -22,6 +23,24 @@ export type AgentStallKind = (typeof AGENT_STALL_KINDS)[number];
 export const AGENT_ENDED_BY = ["stale", "terminated", "modelError"] as const;
 export const agentEndedBySchema = lazySchema(() => z.enum(AGENT_ENDED_BY));
 export type AgentEndedBy = (typeof AGENT_ENDED_BY)[number];
+
+/**
+ * Why a node is `blocked` with no approval to answer (contract §133): the
+ * provider refused the turn for quota, for rate limiting, or because the CLI is
+ * not signed in. Only the enum is stored, never the provider's own text.
+ */
+export const AGENT_BLOCK_REASONS = ["quota", "rate_limited", "auth"] as const;
+export const agentBlockReasonSchema = lazySchema(() =>
+  z.enum(AGENT_BLOCK_REASONS),
+);
+export type AgentBlockReason = (typeof AGENT_BLOCK_REASONS)[number];
+
+/** Where the reason was read from: a hook report, an ACP error, or the screen. */
+export const AGENT_BLOCK_SOURCES = ["hook", "acp", "screen"] as const;
+export const agentBlockSourceSchema = lazySchema(() =>
+  z.enum(AGENT_BLOCK_SOURCES),
+);
+export type AgentBlockSource = (typeof AGENT_BLOCK_SOURCES)[number];
 
 export const agentStatusSchema = lazySchema(() =>
   z.object({
@@ -82,6 +101,21 @@ export const agentStatusSchema = lazySchema(() =>
      */
     endedBy: agentEndedBySchema.optional(),
     /**
+     * Why `state = blocked` is not an approval (contract §133): the provider
+     * ran out of quota, rate limited the turn, or wants a sign-in. Cleared by
+     * the next turn, any `working` report and any session event.
+     */
+    blockReason: agentBlockReasonSchema.optional(),
+    blockSource: agentBlockSourceSchema.optional(),
+    /** When the provider says the limit lifts (RFC 3339), only when it gave a time. */
+    blockResetsAt: timestampSchema.optional(),
+    /**
+     * A screen feature that was not verified against a real CLI matched: shown
+     * on the node header as "suspected", never changes the state (contract §133).
+     * Not a column: it rides on the `agent.status` frame like `stalled`.
+     */
+    suspect: agentBlockReasonSchema.optional(),
+    /**
      * The watchdog's mark on this node (contract §91). Absent means no mark;
      * any later report from the node drops it again.
      */
@@ -113,6 +147,9 @@ export const agentEventSchema = lazySchema(() =>
     newTurn: z.boolean().optional(),
     interrupted: z.boolean().optional(),
     errored: z.boolean().optional(),
+    /** Set with `state = done` when the turn ended on a quota / rate limit / sign-in error. */
+    blockReason: agentBlockReasonSchema.optional(),
+    blockResetsAt: timestampSchema.optional(),
     idle: z.boolean().optional(),
     awaitingInput: z.boolean().optional(),
     pendingId: z.string().max(200).optional(),

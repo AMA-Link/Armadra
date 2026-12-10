@@ -1,6 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { AGENT_STATES, type AgentEndedBy } from "@armadra/shared";
+import {
+  AGENT_BLOCK_REASONS,
+  AGENT_BLOCK_SOURCES,
+  AGENT_STATES,
+  type AgentBlockReason,
+  type AgentBlockSource,
+  type AgentEndedBy,
+} from "@armadra/shared";
 
 import { cardNoticeOf, pendingCardOf } from "../agent/pending-cards";
 import { AGENT_STATE_SOURCES } from "../agent/state-source";
@@ -46,6 +53,10 @@ export interface AgentStatusRow {
   readonly errored?: boolean;
   readonly interrupted?: boolean;
   readonly endedBy?: AgentEndedBy;
+  /** Why a `blocked` row is not an approval (contract §133); absent otherwise. */
+  readonly blockReason?: AgentBlockReason;
+  readonly blockSource?: AgentBlockSource;
+  readonly blockResetsAt?: string;
   /** When the row last entered `done` (RFC 3339); absent if it never has. */
   readonly doneAt?: string;
   /**
@@ -71,6 +82,9 @@ export interface AgentStatusPatch {
   readonly errored: boolean | undefined;
   readonly interrupted: boolean | undefined;
   readonly endedBy?: AgentEndedBy | undefined;
+  readonly blockReason?: AgentBlockReason | undefined;
+  readonly blockSource?: AgentBlockSource | undefined;
+  readonly blockResetsAt?: string | undefined;
   /**
    * When the hook report that produced this state arrived. `undefined` for
    * writes that are not hook reports (the read receipt, the stale sweep),
@@ -82,7 +96,8 @@ export interface AgentStatusPatch {
 const SELECT =
   "SELECT node_id, workspace_id, agent_id, state, state_source, unread, session_id, " +
   "pending_id, verified, restored, updated_at, transcript_path, last_event_at, " +
-  "session_phase, errored, interrupted, ended_by, done_at FROM agent_status ";
+  "session_phase, errored, interrupted, ended_by, done_at, block_reason, block_source, " +
+  "block_resets_at FROM agent_status ";
 
 type Row = Record<string, unknown>;
 
@@ -99,6 +114,15 @@ function optionalBool(value: unknown): boolean | undefined {
 function endedByOf(value: unknown): AgentEndedBy | undefined {
   return value === "stale" || value === "terminated" || value === "modelError"
     ? value
+    : undefined;
+}
+
+function oneOf<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+): T | undefined {
+  return typeof value === "string" && (allowed as readonly string[]).includes(value)
+    ? (value as T)
     : undefined;
 }
 
@@ -150,6 +174,15 @@ function statusFromRow(row: Row): AgentStatusRow {
     ...(optionalText(row.done_at) === undefined
       ? {}
       : { doneAt: optionalText(row.done_at) as string }),
+    ...(oneOf(row.block_reason, AGENT_BLOCK_REASONS) === undefined
+      ? {}
+      : { blockReason: oneOf(row.block_reason, AGENT_BLOCK_REASONS) as AgentBlockReason }),
+    ...(oneOf(row.block_source, AGENT_BLOCK_SOURCES) === undefined
+      ? {}
+      : { blockSource: oneOf(row.block_source, AGENT_BLOCK_SOURCES) as AgentBlockSource }),
+    ...(optionalText(row.block_resets_at) === undefined
+      ? {}
+      : { blockResetsAt: optionalText(row.block_resets_at) as string }),
   };
 }
 
@@ -187,13 +220,16 @@ export function upsertAgentStatus(
   database
     .prepare(
       "INSERT INTO agent_status (node_id, workspace_id, agent_id, state, state_source, unread, session_id, pending_id, " +
-        "verified, restored, updated_at, transcript_path, last_event_at, session_phase, errored, interrupted, ended_by, done_at) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?) " +
+        "verified, restored, updated_at, transcript_path, last_event_at, session_phase, errored, interrupted, ended_by, done_at, " +
+        "block_reason, block_source, block_resets_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT(node_id) DO UPDATE SET workspace_id = excluded.workspace_id, agent_id = excluded.agent_id, " +
         "state = excluded.state, state_source = excluded.state_source, unread = excluded.unread, session_id = excluded.session_id, " +
         "pending_id = excluded.pending_id, verified = excluded.verified, restored = 0, updated_at = excluded.updated_at, " +
         "transcript_path = excluded.transcript_path, session_phase = excluded.session_phase, " +
         "errored = excluded.errored, interrupted = excluded.interrupted, ended_by = excluded.ended_by, " +
+        "block_reason = excluded.block_reason, block_source = excluded.block_source, " +
+        "block_resets_at = excluded.block_resets_at, " +
         "last_event_at = COALESCE(excluded.last_event_at, agent_status.last_event_at), " +
         "done_at = CASE WHEN excluded.state = 'done' AND agent_status.state IS NOT 'done' " +
         "THEN COALESCE(excluded.last_event_at, excluded.updated_at) ELSE agent_status.done_at END",
@@ -216,6 +252,9 @@ export function upsertAgentStatus(
       patch.interrupted === undefined ? null : patch.interrupted ? 1 : 0,
       patch.endedBy ?? null,
       patch.state === "done" ? (patch.lastEventAt ?? now) : null,
+      patch.blockReason ?? null,
+      patch.blockReason === undefined ? null : (patch.blockSource ?? null),
+      patch.blockReason === undefined ? null : (patch.blockResetsAt ?? null),
     );
   const written = getAgentStatus(database, patch.nodeId);
   if (written === undefined) {
