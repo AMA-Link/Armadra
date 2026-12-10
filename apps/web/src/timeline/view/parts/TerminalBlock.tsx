@@ -44,14 +44,14 @@ export function TerminalBlock({
   return (
     <div
       data-slot="timeline-terminal"
-      className="overflow-hidden rounded-control bg-sunken"
+      className="overflow-hidden rounded-field bg-sunken"
     >
       {(command !== undefined || exit) && (
         <div
           data-slot="timeline-terminal-command"
           className={cn(
             "flex items-start gap-2 px-2.5 py-1.5 font-mono text-meta",
-            !(empty && running) && "border-b border-border",
+            !(empty && running) && "border-b border-border-soft",
           )}
         >
           <span aria-hidden className="text-muted-foreground select-none">
