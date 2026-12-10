@@ -54,6 +54,7 @@ import type { AcpFeed } from "./feed";
 import { OwnToolCalls } from "./own-tools";
 import type { AcpHostSession, AcpUpdateMeta } from "./host";
 import type { AcpMirror } from "./mirror";
+import { type LimitVerdict, classifyLimit } from "../agent/limit-reason";
 import { forgetPendingCard, notePendingCard } from "../agent/pending-cards";
 import { mirrorFrames } from "./mirror-import";
 import { TerminalFeedLink } from "./terminal-feed";
@@ -621,6 +622,7 @@ export class AcpSession implements AcpSessionIdentity {
         error: gone
           ? { code: "acp_exited", message: "the ACP agent exited" }
           : { code: "acp_protocol", message: messageOf(error) },
+        ...(gone ? {} : { limit: limitOf(this.agentId, error) }),
       });
     } finally {
       this.running = undefined;
@@ -662,6 +664,8 @@ export class AcpSession implements AcpSessionIdentity {
     end: {
       readonly stopReason?: string;
       readonly error?: { readonly code: string; readonly message: string };
+      /** 这个错误是额度 / 限流 / 未登录吗（契约 §133）；不进时间线与 `acp.turn`。 */
+      readonly limit?: LimitVerdict | undefined;
     },
   ): void {
     this.record(turnId, {
@@ -685,7 +689,11 @@ export class AcpSession implements AcpSessionIdentity {
     } else if (end.error.code !== "acp_exited") {
       // 进程没了的那一种不在这里落 `done`：退出走终端域的退出通知
       // （`terminalGoneEvent`），与 PTY 死掉同一条路。
-      this.sink.signal({ signal: "turn", error: end.error.message });
+      this.sink.signal({
+        signal: "turn",
+        error: end.error.message,
+        ...(end.limit === undefined ? {} : { limit: end.limit }),
+      });
     }
     this.sink.publish({
       type: "acp.turn",
@@ -1099,4 +1107,30 @@ export class AcpSession implements AcpSessionIdentity {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * `session/prompt` 的 JSON-RPC 错误是不是额度 / 限流 / 未登录（契约 §133）：保留
+ * `code` 与 `data` 里的 HTTP 状态交给 `classifyLimit`，原文只留第一行供特征匹配，
+ * 不进任何持久化。
+ */
+export function limitOf(
+  agentId: string,
+  error: unknown,
+): LimitVerdict | undefined {
+  const rpc = error as { code?: unknown; data?: unknown } | null;
+  const code = typeof rpc?.code === "number" ? rpc.code : undefined;
+  const data =
+    typeof rpc?.data === "object" && rpc.data !== null
+      ? (rpc.data as Record<string, unknown>)
+      : undefined;
+  const status = [data?.status, data?.statusCode, data?.httpStatus].find(
+    (value): value is number => typeof value === "number",
+  );
+  return classifyLimit({
+    agentId,
+    rpcCode: code,
+    status,
+    text: messageOf(error),
+  });
 }
