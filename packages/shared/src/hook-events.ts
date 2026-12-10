@@ -137,6 +137,7 @@ export const AMA_HOOK_EVENTS = [
   ...PI_HOOK_EVENTS,
   "tool_approval_requested",
   "tool_approval_resolved",
+  "auto_retry_start",
   "runner_done",
 ] as const;
 
