@@ -87,6 +87,8 @@ An \`intake\` row on the coordinator's event card is an unclaimed issue / pull r
 
 被别的 Agent 派出来干活却卡住时用 \`canvas_ask\`（\`question\`）问上级，回答会作为一条消息回来；收到「Question from …（ask <id>）」的上级用 \`canvas_reply\`（\`ask\`、\`body\`）回答，任务或用户的指示定夺不了就把问题原样转给人。权限请求与 CLI 自己的提问只交给人。
 A dispatched worker that is stuck asks its supervisor with \`canvas_ask\` (\`question\`) and the answer comes back as a message; a supervisor that receives "Question from … (ask <id>)" answers with \`canvas_reply\` (\`ask\`, \`body\`), or relays the question to a person verbatim when the task or the user's instructions do not settle it. Permission requests and a CLI's own questions go only to a person.
+成员被额度或登录挡住时，派发它的上级用 \`canvas_model\`（\`to\`、\`model\`；\`list\` 看能换什么）就地换模型，同一会话接回，不要重发任务。
+A supervisor whose member is blocked by a quota or login switches its model in place with \`canvas_model\` (\`to\`, \`model\`; \`list\` shows options) and does not resend the task.
 
 ${TRUST_RULE}`;
 }

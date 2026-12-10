@@ -116,6 +116,13 @@ export const CANVAS_USAGE = `CANVAS:
   reply --ask ID --body TEXT          supervisor: answer a worker's question once
                                       (answer it yourself if the task settles it,
                                       otherwise relay it to a person verbatim)
+  model --to ID --model NAME [--reason TEXT]
+                                      supervisor: switch a member you dispatched
+                                      to another model in place (session kept;
+                                      refused mid-turn, on a person's prompt or
+                                      while a person types)
+  model --to ID --list                 what it could switch to: other models of
+                                      the same CLI, other installed CLIs
   events [--limit N]                   read the coordinator's unacknowledged events
                                       (oldest first, default 20, max 50)
   intake [--limit N]                   coordinator only: undecided candidates from

@@ -335,6 +335,7 @@ describe("the tool table", () => {
       expect(permission(name), name).toBe("read");
     }
     expect(permission("canvas_interrupt")).toBe("execute");
+    expect(permission("canvas_model")).toBe("execute");
     expect(permission("canvas_close")).toBe("execute");
     expect(permission("browser_upload")).toBe("execute");
     expect(permission("browser_click")).toBe("write");
@@ -595,6 +596,7 @@ describe("the dispatch memory convention", () => {
   it("tells a worker to ask and a supervisor to reply, relaying to a person otherwise", () => {
     const note = canvasToolNote();
     expect(note).toContain("canvas_ask");
+    expect(note).toContain("canvas_model");
     expect(note).toContain("canvas_reply");
     expect(note).toContain("verbatim");
   });

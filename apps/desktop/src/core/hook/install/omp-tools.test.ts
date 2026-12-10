@@ -37,6 +37,7 @@ describe("omp in-process tools (contract §110)", () => {
     expect(byName.get("canvas_list")?.approval).toBe("read");
     expect(byName.get("canvas_send")?.approval).toBe("read");
     expect(byName.get("canvas_interrupt")?.approval).toBe("exec");
+    expect(byName.get("canvas_model")?.approval).toBe("exec");
     expect(byName.get("browser_download")?.approval).toBe("exec");
   });
 

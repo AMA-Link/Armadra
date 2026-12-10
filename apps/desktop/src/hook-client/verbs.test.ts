@@ -145,6 +145,16 @@ describe("the verb tool table", () => {
     expect(toWireArgs(reply, { ask: "a1" })).toHaveProperty("error");
   });
 
+  it("has model (to required, list and dry-run switches)", () => {
+    const model = toolByName("canvas_model")!;
+    expect(model.path).toBe("/control/model");
+    expect(model.inputSchema.required).toEqual(["to"]);
+    expect(toWireArgs(model, { to: "a", model: "m", list: true })).toEqual({
+      ok: { to: "a", model: "m", list: true },
+    });
+    expect(toWireArgs(model, {})).toHaveProperty("error");
+  });
+
   it("types workflow-run: file required, params an object, open-agent takes a tier", () => {
     const run = toolByName("canvas_workflow_run")!;
     expect(run.inputSchema.required).toEqual(["file"]);
