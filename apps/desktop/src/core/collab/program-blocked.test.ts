@@ -188,16 +188,22 @@ describe("a program that reports blocked", () => {
       });
     });
 
-    it("is not withdrawn by the transcript channel (grok) even when its done looks later", async () => {
+    it("the transcript channel (grok) withdraws only on a done later than the record", async () => {
       const claude = setUp();
+      // 重放、回切带的是文件行的老时间：早于 blocked，照拦。
       report(claude.id, {
-        doneAt: "2026-11-25T10:05:00.000Z",
+        doneAt: "2026-11-25T09:00:00.000Z",
         source: "transcript",
       });
       expect(await send(claude.id)).toMatchObject({
         outcome: "queued",
         reason: "TARGET_AWAITING_APPROVAL",
       });
+      report(claude.id, {
+        doneAt: "2026-11-25T10:05:00.000Z",
+        source: "transcript",
+      });
+      expect(await send(claude.id)).toMatchObject({ outcome: "delivered" });
     });
 
     it("equal times keep the veto", async () => {

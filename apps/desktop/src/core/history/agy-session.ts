@@ -7,6 +7,7 @@ import {
   readSync,
   readdirSync,
   readlinkSync,
+  realpathSync,
   statSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -61,6 +62,15 @@ export interface AgySessionDeps {
   heldLogs(pid: number): Promise<string[] | undefined>;
   /** 日志现在的大小；读不了答 `undefined`。 */
   logSize(path: string): number | undefined;
+  /**
+   * 日志文件的身份（inode，加设备号）；读不了答 `undefined`。同一路径换了文件但
+   * 更大时，只看大小认不出来，要靠它。不提供就只看大小。
+   */
+  logIdentity?(path: string): string | undefined;
+  /** 进程的启动时刻（毫秒）；pid 被别的进程复用时靠它认出来。不提供就只看 pid。 */
+  agyStartedMs?(pid: number): number | undefined | Promise<number | undefined>;
+  /** 解开符号链接（`~/.gemini` 是链接时 lsof 报的是解析后的路径）；不提供就原样比较。 */
+  realpath?(path: string): string;
   /** 从 `from` 字节读到尾；读不了答 `undefined`。 */
   readLogFrom(path: string, from: number): Buffer | undefined;
   /** 这些 id 在索引库里是什么；库读不了答 `undefined`，库里没有的 id 不在结果里。 */
@@ -124,6 +134,10 @@ export function transcriptOf(
 /** 一个 agy 进程的日志读到哪里、读出了什么。 */
 interface ProcessState {
   readonly agyPid: number;
+  /** 这个 agy 进程的启动时刻；认出 pid 被复用。 */
+  readonly agyStartedMs: number | undefined;
+  /** 日志文件的身份；同一路径换了文件时变。 */
+  identity: string | undefined;
   logPath: string | undefined;
   /** 已经消费到的字节（只到最后一个完整行）。 */
   offset: number;
@@ -138,6 +152,9 @@ interface ProcessState {
 }
 
 const MAX_STATES = 64;
+
+/** `ps` 的启动时刻只精确到秒，两次读之间再差几秒不算换了进程。 */
+const START_TOLERANCE_MS = 5_000;
 
 export class AgySessionResolver {
   private readonly states = new Map<number, ProcessState>();
@@ -156,9 +173,16 @@ export class AgySessionResolver {
       return undefined;
     }
     const agyPid = pids[0] as number;
+    const startedMs = await deps.agyStartedMs?.(agyPid);
     let state = this.states.get(rootPid);
-    if (state === undefined || state.agyPid !== agyPid) {
-      state = newState(agyPid);
+    // pid 相同、启动时间对不上：agy 退出后别的进程复用了这个 pid，缓存作废。
+    const reused =
+      state !== undefined &&
+      state.agyStartedMs !== undefined &&
+      startedMs !== undefined &&
+      Math.abs(state.agyStartedMs - startedMs) > START_TOLERANCE_MS;
+    if (state === undefined || state.agyPid !== agyPid || reused) {
+      state = newState(agyPid, startedMs);
       this.states.set(rootPid, state);
       while (this.states.size > MAX_STATES) {
         const oldest = this.states.keys().next().value;
@@ -168,17 +192,26 @@ export class AgySessionResolver {
     }
     if (state.logPath === undefined) {
       const logs = await deps.heldLogs(agyPid);
-      const own = join(stateDir, "log") + sep;
-      // 日志必须在 agy 自己的 `log/` 下：别的进程持有的同名文件不算。
-      const mine = (logs ?? []).filter((path) => path.startsWith(own));
+      const real = deps.realpath ?? ((path: string) => path);
+      const own = join(real(stateDir), "log") + sep;
+      // 日志必须在 agy 自己的 `log/` 下：别的进程持有的同名文件不算。两边都先解开
+      // 符号链接再比。
+      const mine = (logs ?? []).filter((path) => real(path).startsWith(own));
       if (mine.length !== 1) return undefined;
       state.logPath = mine[0] as string;
     }
     const size = deps.logSize(state.logPath);
     if (size === undefined) return undefined;
-    if (size < state.offset) {
-      // 被截断或换了文件：从头再读。
+    const identity = deps.logIdentity?.(state.logPath);
+    const replaced =
+      identity !== undefined &&
+      state.identity !== undefined &&
+      identity !== state.identity;
+    if (identity !== undefined) state.identity = identity;
+    if (size < state.offset || replaced) {
+      // 被截断或换了文件（同一路径换成更大的也算）：从头再读。
       state.offset = 0;
+      state.size = -1;
       state.created = [];
       state.active = [];
       state.last = undefined;
@@ -263,9 +296,14 @@ export class AgySessionResolver {
   }
 }
 
-function newState(agyPid: number): ProcessState {
+function newState(
+  agyPid: number,
+  agyStartedMs: number | undefined,
+): ProcessState {
   return {
     agyPid,
+    agyStartedMs,
+    identity: undefined,
     logPath: undefined,
     offset: 0,
     size: -1,
@@ -369,6 +407,23 @@ export const realAgySessionDeps: AgySessionDeps = {
       return statSync(path).size;
     } catch {
       return undefined;
+    }
+  },
+  logIdentity: (path) => {
+    try {
+      const stat = statSync(path);
+      return `${stat.dev}:${stat.ino}`;
+    } catch {
+      return undefined;
+    }
+  },
+  agyStartedMs: async (pid) =>
+    (await psProcessTableAsync())?.startedMs?.get(pid),
+  realpath: (path) => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return path;
     }
   },
   readLogFrom: (path, from) => {

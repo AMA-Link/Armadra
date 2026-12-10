@@ -645,6 +645,8 @@ export function aggregate(views: readonly TailView[]): {
   state: "waiting" | "working" | "done";
   turns: number;
   ended?: TailView["ended"];
+  /** 最后结束的那个回合的结束时间（毫秒）；0 = 没有时间。 */
+  endedAt?: number;
   asking?: string;
 } {
   const turns = views.reduce((sum, view) => sum + view.turns, 0);
@@ -669,7 +671,11 @@ export function aggregate(views: readonly TailView[]): {
     }
   }
   const ended = latest?.ended;
-  return { state: "done", turns, ...(ended === undefined ? {} : { ended }) };
+  return {
+    state: "done",
+    turns,
+    ...(ended === undefined ? {} : { ended, endedAt: latest?.endedAt ?? 0 }),
+  };
 }
 
 /* ---------------------------------- slot ---------------------------------- */
@@ -1149,6 +1155,11 @@ class GrokSlot implements StateSlot {
     if (next.state === "done") {
       if (next.ended === "error") event.errored = true;
       if (next.ended === "cancelled") event.interrupted = true;
+      // 上报时间取 `turn_ended` 行自己的 ts：首次读取重放、`/new`、回切再报的
+      // 是老行，带的就是老时间，不是读取的此刻（blocked 撤回认它，契约 §53）。
+      if (next.endedAt !== undefined && next.endedAt > 0) {
+        event.reportedAt = new Date(next.endedAt).toISOString();
+      }
     }
     if (settles !== undefined) event.settlesApproval = settles;
     this.send(event);

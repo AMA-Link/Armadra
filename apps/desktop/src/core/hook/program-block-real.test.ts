@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { programBlockStands } from "../agent/target-state";
 import { getAgentStatus, markAgentStatusRead } from "../agent/status";
 import { type HookFixture, hookFixture, minutesAgo } from "./fixture";
+import { apply } from "./ingest";
 import { sweepOnce } from "./sweep";
 
 /**
@@ -98,5 +99,59 @@ describe("a real done against a blocked record", () => {
     expect(
       programBlockStands({ state: "blocked", updatedAt: EARLY }, closed),
     ).toBe(true);
+  });
+});
+
+describe("grok 的 transcript 通道：上报时间是文件行自己的", () => {
+  const BLOCKED_AT = "2026-11-25T10:00:00.000Z";
+  const blocked = { state: "blocked", updatedAt: BLOCKED_AT };
+
+  /** 槽报一条 done：`reportedAt` 是 `turn_ended` 行的 ts；落库时间是此刻。 */
+  const slotDone = (one: HookFixture, reportedAt?: string) => {
+    apply(
+      one.context,
+      one.workspaceId,
+      "grok",
+      {
+        nodeId: one.nodeId,
+        agentId: "grok",
+        kind: "state",
+        state: "done",
+        stateSource: "transcript",
+        ...(reportedAt === undefined ? {} : { reportedAt }),
+      },
+      undefined,
+    );
+  };
+
+  it("首次读取重放一条比 blocked 早的 turn_ended：不撤回", () => {
+    const one = fixture();
+    slotDone(one, "2026-11-25T09:00:00.000Z");
+    expect(status(one)?.doneAt).toBe("2026-11-25T09:00:00.000Z");
+    expect(status(one)?.lastEventAt).toBe("2026-11-25T09:00:00.000Z");
+    expect(programBlockStands(blocked, status(one))).toBe(true);
+  });
+
+  it("/new 与回切再报同一条老行：done 已经是 done，doneAt 不动，不撤回", () => {
+    const one = fixture();
+    slotDone(one, "2026-11-25T09:00:00.000Z");
+    slotDone(one, "2026-11-25T09:00:00.000Z");
+    expect(status(one)?.doneAt).toBe("2026-11-25T09:00:00.000Z");
+    expect(programBlockStands(blocked, status(one))).toBe(true);
+  });
+
+  it("一条真正晚于 blocked 的 turn_ended：撤回", () => {
+    const one = fixture();
+    slotDone(one, "2026-11-25T10:00:05.000Z");
+    expect(status(one)?.doneAt).toBe("2026-11-25T10:00:05.000Z");
+    expect(programBlockStands(blocked, status(one))).toBe(false);
+  });
+
+  it("比现在还晚的时间不采信：落库用此刻", () => {
+    const one = fixture();
+    slotDone(one, "2999-01-01T00:00:00.000Z");
+    expect(Date.parse(status(one)?.doneAt as string)).toBeLessThan(
+      Date.parse("2999-01-01T00:00:00.000Z"),
+    );
   });
 });

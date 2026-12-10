@@ -524,7 +524,7 @@ export function apply(
       blockReason: next.blockReason,
       blockSource: next.blockSource,
       blockResetsAt: next.blockResetsAt,
-      lastEventAt: now.toISOString(),
+      lastEventAt: reportedTime(event.reportedAt, now),
     },
     now.toISOString(),
   );
@@ -596,4 +596,12 @@ function recordAnswer(
       message: outcome.message,
     });
   }
+}
+
+/** 通道自己带的上报时间（取不出、或比现在还晚就用现在）。 */
+function reportedTime(reportedAt: string | undefined, now: Date): string {
+  const at = reportedAt === undefined ? NaN : Date.parse(reportedAt);
+  return Number.isFinite(at) && at <= now.getTime()
+    ? new Date(at).toISOString()
+    : now.toISOString();
 }

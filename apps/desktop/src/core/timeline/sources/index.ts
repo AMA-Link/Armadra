@@ -316,13 +316,14 @@ export class SourceManager {
     const adapter = transcriptAdapterFor(row.agentId);
     if (adapter?.discover === undefined) return;
     this.discovering.set(row.id, undefined);
-    this.discoverStep(row, nodeId, adapter);
+    this.discoverStep(row, nodeId, adapter, this.timers.now());
   }
 
   private discoverStep(
     row: SessionRow,
     nodeId: string,
     adapter: TranscriptAdapter,
+    firstAskMs: number,
   ): void {
     if (this.closed || !this.discovering.has(row.id)) return;
     if (this.runningSession(nodeId, row.id) === undefined) {
@@ -331,12 +332,12 @@ export class SourceManager {
     }
     const finish = (found: boolean): void => {
       if (this.closed || !this.discovering.has(row.id)) return;
-      // 没找到时快（刚起来的两分钟里）、找到之后慢：找到以后只剩 `/new` 换会话要跟，
+      // 没找到时快（第一次问起的两分钟里，不按会话行的创建时刻：core 重启后接回的
+      // 老会话也要先快后慢）、找到之后慢：找到以后只剩 `/new` 换会话要跟，
       // 每次问都是一次共享的 `ps` 加一次 `stat`，不必勤。
-      const young =
-        this.timers.now() - row.createdAtMs < DISCOVER_FAST_WINDOW_MS;
+      const young = this.timers.now() - firstAskMs < DISCOVER_FAST_WINDOW_MS;
       const handle = this.timers.setTimeout(
-        () => this.discoverStep(row, nodeId, adapter),
+        () => this.discoverStep(row, nodeId, adapter, firstAskMs),
         !found && young ? DISCOVER_FAST_MS : DISCOVER_SLOW_MS,
       );
       this.discovering.set(row.id, handle);

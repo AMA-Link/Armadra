@@ -244,10 +244,21 @@ describe("programBlockStands", () => {
     ).toBe(true);
   });
 
-  it("the transcript channel (grok) never withdraws: it replays and re-reports", () => {
+  it("the transcript channel (grok) withdraws only on a done that began strictly later", () => {
+    // 重放、`/new`、回切带的是文件行的老时间：早于 blocked，照拦。
+    expect(
+      programBlockStands(
+        blocked,
+        report({
+          stateSource: "transcript",
+          doneAt: "2026-11-25T09:00:00.000Z",
+        }),
+      ),
+    ).toBe(true);
     expect(
       programBlockStands(blocked, report({ stateSource: "transcript" })),
-    ).toBe(true);
+    ).toBe(false);
+    // 不是 CLI 自己说的（观察到的）不算。
     expect(
       programBlockStands(blocked, report({ stateSource: "observed" })),
     ).toBe(true);

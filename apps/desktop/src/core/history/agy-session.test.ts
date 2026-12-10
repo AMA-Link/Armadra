@@ -272,6 +272,63 @@ describe("AgySessionResolver", () => {
     expect((await r.resolver.resolve(7))?.sessionId).toBe(B);
   });
 
+  it("a replaced log that is larger than what was read is read again from the start", async () => {
+    const identity = { value: "1:100" };
+    const r = rig({ logIdentity: () => identity.value });
+    r.index.set(A, "top");
+    r.index.set(B, "top");
+    r.log.text = created(A) + "\n";
+    expect((await r.resolver.resolve(7))?.sessionId).toBe(A);
+    // 同一路径换了文件，而且比已读偏移更大：只看大小认不出。
+    identity.value = "1:200";
+    r.log.text = created(B) + "\n" + sending(B) + "\n" + sending(B) + "\n";
+    expect((await r.resolver.resolve(7))?.sessionId).toBe(B);
+  });
+
+  it("the same file keeps its offset: only the appended part is read", async () => {
+    const r = rig({ logIdentity: () => "1:100" });
+    r.index.set(A, "top");
+    r.log.text = created(A) + "\n";
+    await r.resolver.resolve(7);
+    r.log.text += sending(A) + "\n";
+    await r.resolver.resolve(7);
+    expect(r.calls.read).toBe(2);
+    expect((await r.resolver.resolve(7))?.sessionId).toBe(A);
+  });
+
+  it("a reused pid (start time does not match) starts over; the same process does not", async () => {
+    const started = { value: 1_000_000 };
+    const r = rig({ agyStartedMs: () => started.value });
+    r.index.set(A, "top");
+    r.log.text = created(A) + "\n";
+    await r.resolver.resolve(7);
+    started.value += 1_000; // ps 的精度之内：还是同一个进程
+    for (const key of Object.keys(r.calls)) r.calls[key] = 0;
+    await r.resolver.resolve(7);
+    expect(r.calls.lsof ?? 0).toBe(0);
+    started.value += 3_600_000; // 同一个 pid，别的进程
+    await r.resolver.resolve(7);
+    expect(r.calls.lsof).toBe(1);
+  });
+
+  it("compares real paths: a symlinked state directory still owns its log", async () => {
+    const real = join("/real", ".gemini", "antigravity-cli");
+    const realpath = (path: string) =>
+      path.startsWith(STATE) ? real + path.slice(STATE.length) : path;
+    const r = rig({ realpath });
+    r.index.set(A, "top");
+    r.log.text = created(A) + "\n";
+    // lsof 报的是解析后的路径。
+    r.held.value = [join(real, "log", "cli-1.log")];
+    expect((await r.resolver.resolve(7))?.sessionId).toBe(A);
+    // 解析后仍在别处的不算。
+    const other = rig({ realpath });
+    other.held.value = [
+      join("/elsewhere", "antigravity-cli", "log", "cli-1.log"),
+    ];
+    expect(await other.resolver.resolve(7)).toBeUndefined();
+  });
+
   it("a log outside agy's own log directory is not the process's log", async () => {
     const r = rig();
     r.index.set(A, "top");
