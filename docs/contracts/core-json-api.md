@@ -143,7 +143,7 @@ GitHub 那一面（§5、§41.1）的 `code` 自协议 1.11 起是 snake_case，
 
 **写入侧收的是普通 JSON**：`config` 是一份 `AutomationPlanConfig`，`launch` 是一份 `CommandLaunchSpec`。0020 之前它们是 base64 的 protobuf（`configBase64` / `launchBase64` / `payloadBase64`），因为那时候库里存的就是字节；现在不是了。
 
-- **`target-channels`**：计划向导给 Agent 节点置灰用。`channels` 是 `{ <节点 id>: <通道来源名> | null }`：有状态通道答来源名（`hook` / `extension` / `transcript` / `acp`），按节点判下来没有答 `null`（远程节点、Windows、读不到会话记录的 `unbound`，契约 §123）。不在本工作空间、不是 Agent 节点、`custom:` 条目而设置取不到的节点不出现在答复里（调用方按「不知道」处理，不置灰）。需要 `automation:read`，不合法的 id 与超出 200 个的部分被丢掉。判据与探测（`TerminalDispatcher.supports`）同一份，都按节点**此刻的驱动**判（§144：ACP 驱动的节点答 `acp`，终端驱动的 `agy` 答 `null`）：答了来源名的节点，在查询的那一刻不会因为通道被拒；状态会变（读取槽随后读不到会话记录、节点换了主机），启用时仍以探测为准。页面在打开目标下拉时重问一次。
+- **`target-channels`**：计划向导给 Agent 节点置灰用。`channels` 是 `{ <节点 id>: <通道来源名> | null }`：有状态通道答来源名（`hook` / `extension` / `transcript` / `acp`），按节点判下来没有答 `null`（远程节点、Windows、读不到会话记录的 `unbound`，契约 §123）。不在本工作空间、不是 Agent 节点、`custom:` 条目而设置取不到的节点不出现在答复里（调用方按「不知道」处理，不置灰）。需要 `automation:read`，不合法的 id 与超出 200 个的部分被丢掉。判据与探测（`TerminalDispatcher.supports`）同一份，都按节点**此刻的驱动**判（§147：ACP 驱动的节点答 `acp`，终端驱动的 `agy` 答 `null`）：答了来源名的节点，在查询的那一刻不会因为通道被拒；状态会变（读取槽随后读不到会话记录、节点换了主机），启用时仍以探测为准。页面在打开目标下拉时重问一次。
 
 ### 4.2 `configSha256`：规范 JSON 的 SHA-256
 
@@ -6253,7 +6253,7 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
   2. 开节点时忽略用户的终端偏好，ACP 可用就走 ACP；
   3. 交接新开目标的终端形态 `400 target_surface_unsupported`（§39.8，同一个码），ACP 形态不受影响；
   4. 驱动切换（`POST /api/acp/nodes/{id}/driver`）把该节点的 `agent_status` 行记为 `restored = 1`（与 Eco 休眠接回同一条规矩）；投递门、队泵的快探与首投放行门只看**当前驱动写下的**状态行——来源是 `acp`、而会话后端不是 ACP 的行视为没有上报，所以 ACP 切到终端的节点没有状态通道时，`send` 答 `TARGET_STATE_UNVERIFIED`（有状态通道的 CLI 则排队等终端自己的第一条上报）。
-- **计划任务（自动化）的目标**：按节点**此刻的驱动**判状态通道（§144，`stateChannelOn`），不再只按 provider。没有状态通道的节点（终端驱动的 `agy`；按节点判不成立的终端节点——远程节点、Windows、`grok` 的绑不上，见 §123）**不能做计划任务目标**——回合进行中的节点没有任何上报，探测无从知道它在忙，正文加回车会落进正在工作的 pane。core 的 `TerminalDispatcher.supports` 对它们答 `unsupported`（`reason: "no_state_channel"`），页面的计划向导把这样的节点置灰。**ACP 驱动的节点放行**（#1016）：协议自己报每个回合与审批（`state_source = acp`），通道恒成立，且画面门与「输入框里有半行」的判断对 ACP 会话跳过（ACP 没有半截输入，其他原始写入本来就被 `acp_no_raw_write` 拒绝）。冻结的启动定义 `agentLaunch` 多一个可省字段 `driver`（`"acp"`，缺省是终端，终端计划的 JSON 与摘要不变），建计划时取节点当时的驱动。有活着的会话时**只看当前驱动**：冻结的是 ACP、节点现在是终端而这家在终端里没有通道 → `unsupported`；冻结的是终端、现在是 ACP → 照常放行。冷启动（节点没有会话且计划授权了 `LAUNCH_FROZEN`）：节点数据的 `agent.driver` 必须等于冻结的 `driver`，否则 `unsupported`、`reason: "driver_changed"`；相等且是 ACP 时不拼启动行，走终端域按节点驱动起适配器的同一条路，起来之后同样等一条晚于冷启动的上报才算就绪。
+- **计划任务（自动化）的目标**：按节点**此刻的驱动**判状态通道（§147，`stateChannelOn`），不再只按 provider。没有状态通道的节点（终端驱动的 `agy`；按节点判不成立的终端节点——远程节点、Windows、`grok` 的绑不上，见 §123）**不能做计划任务目标**——回合进行中的节点没有任何上报，探测无从知道它在忙，正文加回车会落进正在工作的 pane。core 的 `TerminalDispatcher.supports` 对它们答 `unsupported`（`reason: "no_state_channel"`），页面的计划向导把这样的节点置灰。**ACP 驱动的节点放行**（#1016）：协议自己报每个回合与审批（`state_source = acp`），通道恒成立，且画面门与「输入框里有半行」的判断对 ACP 会话跳过（ACP 没有半截输入，其他原始写入本来就被 `acp_no_raw_write` 拒绝）。冻结的启动定义 `agentLaunch` 多一个可省字段 `driver`（`"acp"`，缺省是终端，终端计划的 JSON 与摘要不变），建计划时取节点当时的驱动。有活着的会话时**只看当前驱动**：冻结的是 ACP、节点现在是终端而这家在终端里没有通道 → `unsupported`；冻结的是终端、现在是 ACP → 照常放行。冷启动（节点没有会话且计划授权了 `LAUNCH_FROZEN`）：节点数据的 `agent.driver` 必须等于冻结的 `driver`，否则 `unsupported`、`reason: "driver_changed"`；相等且是 ACP 时不拼启动行，走终端域按节点驱动起适配器的同一条路，起来之后同样等一条晚于冷启动的上报才算就绪。
 - **为什么不升协议版本（agy 落地时的决定，2026-11-24；grok 同理）**：`mode` 在共享层是严格的 `z.enum`（`INJECTION_MODES`），旧客户端收到 `"none"` 会让这一条集成状态解析失败。但 agy 这个内置 id 对旧页面本来就是未知值：`agentInfoSchema.id` 用 `agentIdSchema`，按 `AGENT_IDS` 校验，所以**旧页面（含已经装在手机上的）会因为 agy 这一行让整张 `agents.list`（`z.array(agentInfoSchema)`）解析失败**，agent 菜单与设置页的 Agent 列表都会空掉——这是任何新内置 id 都有的已有性质，不是 `"none"` 带来的——`grok` 这个 id 对旧页面同样是未知值，`AGENT_IDS` 多一项的影响与 agy 那一次完全一样，发版时手机端要同步更新。升级页面是前提，**发版时手机端必须同步更新**；协议 minor 只按 `min(页面, core)` 协商，升了也拦不住旧页面去读这一条，所以 `PROTOCOL_MINOR` 不升（仍是 52）。`mode` 以后再多取值时同样要在那个 PR 里决定。
 - **终端 agy 为什么只到展示级（#997，2026-11-24 实测，agy 1.5.16）**：零写入的 hook 只有一条路——`--add-dir <我们的目录>` 加载其中的 `.agents/hooks.json`（实测不需要把该目录放进 `trustedWorkspaces`，hook 照样加载）。但 agy 把 `--add-dir` 与 cwd 合成工作区列表后**按路径字典序排序**，排第一的是主工作区：hook 载荷的 `cwd`、模型写文件与跑 shell 的位置都是它。注入目录在数据目录下，路径排在项目前面时它就成了主工作区，模型看得见也改得动 hooks.json 与 shim，文件落进注入目录。传参顺序没有影响；`agy --help` 没有指定主工作区的开关，`--project` 要写 agy 自己的项目配置。所以终端 agy 没有零写入的状态通道，也就没有会话 id、休眠接回与派发，退回 OSC 7501 的展示级；协作投递只能 `--unverified`。三回合实测（TUI，极短提示）：
 
@@ -7203,7 +7203,7 @@ integrateRun(collab, {
 - 设备可以按种类开关（§27.1 / §74）：在 `PUSH_PREFERENCE_KINDS` 里；存成「全部」与没存过偏好的设备缺省收，已存具体子集的设备不会自动多收。
 - 原生 App 的信封校验（`PushEnvelope` 的种类表）同步认这一种。
 
-## 144. 按驱动判能力：`nodeCapability` / `capabilityOn` / `stateChannelOn`（`#1010`、`#1016`，总 Issue `#1146`）
+## 147. 按驱动判能力：`nodeCapability` / `capabilityOn` / `stateChannelOn`（`#1010`、`#1016`，总 Issue `#1146`）
 
 > 状态：实施契约（多 Agent 目录批 C1）。不加端点、不加迁移、协议版本不变；`GET /api/workspaces/{id}/sessions` 的行多两个可省字段，计划目标的 `agentLaunch` 多一个可省字段 `driver`。
 

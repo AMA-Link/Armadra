@@ -1342,7 +1342,7 @@ export function listSessions(
     const programStatus = program(sessionId);
     const timelineSummary = timeline(sessionId);
     const driver = row.backend_kind === "acp" ? "acp" : "terminal";
-    const linkReason = agentId ? linkDenial(agentId, driver) : undefined; // §144
+    const linkReason = agentId ? linkDenial(agentId, driver) : undefined; // §147
     const stalled = stalledOf({
       nodeId: String(row.node_id),
       ...(state === null ? {} : { state }),
