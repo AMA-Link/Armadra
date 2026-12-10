@@ -410,6 +410,7 @@ export class WorkflowService {
       template: draft,
       params: body.params,
       boardId: caller.boardId,
+      runId: body.runId,
     });
     if (body.dryRun === true) {
       return { dryRun: true, title: draft.title };
@@ -987,6 +988,13 @@ export function stepJson(row: StepRow, run: RunRow): Record<string, unknown> {
       row.verdict === null
         ? null
         : { pass: row.verdict.pass, issues: row.verdict.issues },
+    // 交付结果与汇合结果（契约 §142）；没有就不带。
+    ...(row.outcome?.delivery === undefined
+      ? {}
+      : { delivery: row.outcome.delivery }),
+    ...(row.outcome?.integration === undefined
+      ? {}
+      : { integration: row.outcome.integration }),
   };
 }
 
