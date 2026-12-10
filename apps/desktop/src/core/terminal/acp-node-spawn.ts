@@ -2,13 +2,12 @@ import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
-  acpAdapter,
+  adapterFor,
   agentSettings as acpAgentSettings,
   prepareAcpStart,
   sshHostOf,
 } from "../acp";
 import { acpSpawnOnce } from "../acp/routes";
-import { baseAgent } from "../agent/registry";
 import { loadNode } from "../collab/nodes";
 import type { EnvPairs } from "./environment";
 import type { TerminalManager, TerminalSession } from "./manager";
@@ -50,8 +49,7 @@ export function spawnAcpNode(
       workspaceId: request.workspaceId,
       // 执行主机上的路径不按本机的规则解析。
       cwd: ssh ? request.cwd : resolve(request.cwd),
-      command: acpAdapter(baseAgent(acpAgentSettings(), request.agentId))
-        ?.program,
+      command: adapterFor(acpAgentSettings(), request.agentId)?.program,
       kind: "terminal",
       ownerNodeId: request.nodeId,
       agentId: request.agentId,

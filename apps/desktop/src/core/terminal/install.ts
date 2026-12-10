@@ -23,7 +23,7 @@ import {
 } from "../hook/install/shared";
 import { collab, setTerminalBridge } from "../agent";
 import {
-  acpAdapter,
+  adapterFor,
   agentSettings as acpAgentSettings,
   createAcpBackend,
   provideAcpTerminal,
@@ -50,7 +50,7 @@ import {
 import { installRoutes as installCredentialRoutes } from "../agent/credentials/routes";
 import { type SecretBackend, secretsFor } from "../secrets";
 import { listAgents } from "../agent/list";
-import { baseAgent } from "../agent/registry";
+import { type AgentSettings, baseAgent } from "../agent/registry";
 import { liveAgentSettings } from "../settings/custom-agents";
 import {
   HIBERNATE_INTERVAL_MS,
@@ -143,6 +143,20 @@ export interface TerminalInstallOptions {
   readonly credentialSecrets?: SecretBackend;
   /** Platform the credential domain judges availability by (tests). */
   readonly platform?: NodeJS.Platform;
+}
+
+/** 节点数据里写明以 ACP 驱动的 Agent 节点（缺省按终端，ACP 设计 §4.1）；目录家与内置家一样按 `adapterFor` 判。 */
+export function isDrivenOverAcp(
+  agent: unknown,
+  settings: AgentSettings,
+  agentId: string,
+): boolean {
+  return (
+    agent !== null &&
+    typeof agent === "object" &&
+    (agent as { driver?: unknown }).driver === "acp" &&
+    adapterFor(settings, agentId) !== undefined
+  );
 }
 
 export function install(
@@ -510,16 +524,12 @@ export function install(
       typeLaunchLine(manager, sessionId, generation, line),
     program: programOf,
   });
-  /** 节点数据里写明以 ACP 驱动的 Agent 节点（缺省按终端，ACP 设计 §4.1）。 */
-  const drivenOverAcp = (nodeId: string, agentId: string): boolean => {
-    const agent = loadNode(context.db.database, nodeId)?.data.agent;
-    return (
-      agent !== null &&
-      typeof agent === "object" &&
-      (agent as { driver?: unknown }).driver === "acp" &&
-      acpAdapter(baseAgent(acpAgentSettings(), agentId)) !== undefined
+  const drivenOverAcp = (nodeId: string, agentId: string): boolean =>
+    isDrivenOverAcp(
+      loadNode(context.db.database, nodeId)?.data.agent,
+      acpAgentSettings(),
+      agentId,
     );
-  };
   const spawnAcpForNode = (request: AcpNodeSpawnRequest) =>
     spawnAcpNode(
       context.db.database,
