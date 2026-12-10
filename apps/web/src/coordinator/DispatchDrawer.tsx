@@ -1,7 +1,7 @@
 import { activeSourceId, unscoped } from "@/sources/scope";
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, GitBranch, RotateCw, X } from "lucide-react";
+import { ChevronRight, GitBranch, GitMerge, RotateCw, X } from "lucide-react";
 
 import { onWorkspaceConnection } from "@/api/events";
 import { useT } from "@/app/preferences-store";
@@ -48,6 +48,7 @@ import {
   type DispatchMember,
   type DispatchModel,
   type DeliveryState,
+  type DispatchIntegration,
   type MemberDelivery,
   buildDispatch,
   coordinatorsOf,
@@ -190,6 +191,9 @@ export function DispatchView({
           </Empty>
         ) : (
           <ItemGroup className="gap-1 pl-3" data-slot="dispatch-members">
+            {model.integrations.map((integration) => (
+              <IntegrationRow key={integration.runId} run={integration} />
+            ))}
             {model.members.map((member) => (
               <MemberRow
                 key={member.nodeId}
@@ -449,6 +453,61 @@ function AttentionLine({ member }: { member: DispatchMember }) {
   );
 }
 
+/** 汇合状态 → 徽标变体。 */
+const INTEGRATION_VARIANT = {
+  pending: "outline",
+  merged: "success",
+  conflicted: "destructive",
+  skipped: "outline",
+} as const;
+
+/** 一次运行的汇合摘要：集成分支 @ 短 oid、已合 n / m、检查结果（契约 §138）。 */
+function IntegrationRow({ run }: { run: DispatchIntegration }) {
+  const t = useT();
+  return (
+    <Item
+      size="xs"
+      variant="muted"
+      className="px-2"
+      data-slot="dispatch-integration"
+      data-status={run.status}
+    >
+      <ItemMedia>
+        <GitMerge aria-hidden className="size-4 text-muted-foreground" />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemTitle className="w-full min-w-0 font-normal">
+          <span className="truncate font-mono">
+            {run.branch} @ {run.head}
+          </span>
+        </ItemTitle>
+        <div className="flex flex-wrap items-center gap-1">
+          <Badge
+            variant={run.status === "conflicted" ? "destructive" : "secondary"}
+            size="sm"
+            data-slot="dispatch-integration-progress"
+          >
+            {t("coordinator.integration.progress", {
+              merged: run.merged,
+              total: run.total,
+            })}
+          </Badge>
+          {run.check !== null ? (
+            <Badge
+              variant={run.check === "passed" ? "success" : "destructive"}
+              size="sm"
+              data-slot="dispatch-integration-check"
+              data-check={run.check}
+            >
+              {t(`coordinator.integration.check.${run.check}`)}
+            </Badge>
+          ) : null}
+        </div>
+      </ItemContent>
+    </Item>
+  );
+}
+
 /** 校验状态 → 徽标变体。 */
 const DELIVERY_VARIANT = {
   passed: "success",
@@ -460,6 +519,12 @@ const DELIVERY_VARIANT = {
   DeliveryState,
   "success" | "destructive" | "warn" | "outline"
 >;
+
+function integrationReason(t: ReturnType<typeof useT>, code: string): string {
+  const key = `coordinator.integration.code.${code}`;
+  const text = t(key);
+  return text === key ? code : text;
+}
 
 /** 没有对应文案的码原样显示。 */
 function codeLabel(t: ReturnType<typeof useT>, code: string): string {
@@ -474,8 +539,22 @@ function DeliveryLine({ delivery }: { delivery: MemberDelivery }) {
   const [open, setOpen] = React.useState(false);
   const { branch, state, checks, warnings } = delivery;
   const expandable = checks.length > 0 || warnings.length > 0;
+  const integration = delivery.integration;
   const badges = (
     <>
+      {integration !== null && integration.state !== "pending" ? (
+        <Badge
+          variant={INTEGRATION_VARIANT[integration.state]}
+          size="sm"
+          data-slot="dispatch-integration-state"
+          data-state={integration.state}
+        >
+          {t(`coordinator.integration.${integration.state}`)}
+          {integration.reason !== undefined
+            ? ` · ${integrationReason(t, integration.reason)}`
+            : ""}
+        </Badge>
+      ) : null}
       {state !== null ? (
         <Badge
           variant={DELIVERY_VARIANT[state]}
@@ -649,6 +728,12 @@ export function DispatchDrawer() {
     enabled: open && Boolean(boardId),
     retry: false,
   });
+  const integrations = useQuery({
+    queryKey: coordinatorKeys.integrations(boardId ?? ""),
+    queryFn: () => coordinatorApi.integrations(boardId as string),
+    enabled: open && Boolean(boardId),
+    retry: false,
+  });
 
   // 断线期间的帧收不到：重新连上就重读一次。
   const refetch = tasks.refetch;
@@ -683,12 +768,13 @@ export function DispatchDrawer() {
       nodes: document?.nodes ?? [],
       edges: document?.edges ?? [],
       tasks: tasks.data ?? [],
+      integrations: integrations.data ?? [],
       states,
       stalled,
       limits,
       now,
     });
-  }, [coordinatorId, document, tasks.data, statuses, now]);
+  }, [coordinatorId, document, tasks.data, integrations.data, statuses, now]);
 
   // 打开抽屉就标已读（契约 §101.2）；这一次打开时还没读的那几行高亮到关上。
   const [fresh, setFresh] = React.useState<ReadonlySet<string>>(new Set());

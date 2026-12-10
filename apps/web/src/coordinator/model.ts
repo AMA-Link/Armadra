@@ -17,6 +17,7 @@ import {
   type IntakeSource,
   type SaveSourceInput,
   type DispatchTask,
+  type IntegrationRun,
 } from "./api";
 
 /**
@@ -51,6 +52,11 @@ export interface MemberDelivery {
   readonly attempts: number;
   readonly checks: WorkItemDelivery["checks"];
   readonly warnings: WorkItemDelivery["warnings"];
+  /** 在汇合里的状态（契约 §137）；没进过汇合为 `null`。 */
+  readonly integration: {
+    readonly state: "pending" | "merged" | "conflicted" | "skipped";
+    readonly reason?: string;
+  } | null;
 }
 
 export interface DispatchMember {
@@ -96,6 +102,19 @@ export interface DispatchModel {
   } | null;
   readonly members: readonly DispatchMember[];
   readonly summaries: readonly DispatchSummary[];
+  /** 这个协调者派出的各次运行的汇合记录（契约 §137.5）。 */
+  readonly integrations: readonly DispatchIntegration[];
+}
+
+/** 一次运行的汇合摘要：集成分支 @ 短 oid、已合 n / m、检查结果。 */
+export interface DispatchIntegration {
+  readonly runId: string;
+  readonly branch: string;
+  readonly head: string;
+  readonly status: "idle" | "merged" | "partial" | "conflicted";
+  readonly merged: number;
+  readonly total: number;
+  readonly check: "passed" | "failed" | "timeout" | null;
 }
 
 export interface DispatchInput {
@@ -103,6 +122,7 @@ export interface DispatchInput {
   readonly nodes: readonly CanvasNode[];
   readonly edges: readonly CanvasEdge[];
   readonly tasks: readonly DispatchTask[];
+  readonly integrations?: readonly IntegrationRun[];
   readonly states: Readonly<Record<string, AgentState | undefined>>;
   /** 看门狗的标记，按节点 id；没有的节点省略。 */
   readonly stalled?: Readonly<Record<string, AgentStallKind | undefined>>;
@@ -194,10 +214,26 @@ export function deliveryOf(task: DispatchTask): MemberDelivery | null {
   const delivery = task.delivery ?? null;
   const branch =
     expect?.worktree?.own === true && expect.branch ? expect.branch : null;
+  const integration =
+    task.integration === undefined
+      ? null
+      : {
+          state: task.integration.state,
+          ...(task.integration.reason === undefined
+            ? {}
+            : { reason: task.integration.reason }),
+        };
   if (delivery === null) {
     return branch === null
       ? null
-      : { branch, state: null, attempts: 0, checks: [], warnings: [] };
+      : {
+          branch,
+          state: null,
+          attempts: 0,
+          checks: [],
+          warnings: [],
+          integration,
+        };
   }
   const { checks, warnings } = delivery;
   let state: DeliveryState | null = null;
@@ -209,7 +245,14 @@ export function deliveryOf(task: DispatchTask): MemberDelivery | null {
         : "passed";
     }
   } else state = delivery.declared !== undefined ? "declared" : "rejected";
-  return { branch, state, attempts: delivery.attempts, checks, warnings };
+  return {
+    branch,
+    state,
+    attempts: delivery.attempts,
+    checks,
+    warnings,
+    integration,
+  };
 }
 
 function elapsed(task: DispatchTask, now: number): number | null {
@@ -228,6 +271,31 @@ function stickyTitle(node: CanvasNode): string {
       .find((line) => line.trim() !== "")
       ?.trim() ?? ""
   );
+}
+
+/** 这个协调者派出的运行的汇合摘要，新的在前。 */
+function integrationsOf(
+  runs: readonly IntegrationRun[],
+  mine: ReadonlySet<string>,
+): DispatchIntegration[] {
+  return runs
+    .filter((run) => mine.has(run.runId))
+    .map((run) => ({
+      runId: run.runId,
+      branch: run.branch,
+      head: run.headOid.slice(0, 7),
+      status: run.status,
+      merged: run.items.filter((item) => item.state === "merged").length,
+      total: run.items.length,
+      check:
+        run.check === null
+          ? null
+          : run.check.timedOut
+            ? "timeout"
+            : run.check.exitCode === 0
+              ? "passed"
+              : "failed",
+    }));
 }
 
 export function buildDispatch(input: DispatchInput): DispatchModel {
@@ -258,7 +326,7 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const leadNode = coordinatorId ? byId.get(coordinatorId) : undefined;
   if (!coordinatorId || !leadNode) {
-    return { lead: null, members: [], summaries: [] };
+    return { lead: null, members: [], summaries: [], integrations: [] };
   }
 
   const members: DispatchMember[] = [];
@@ -367,6 +435,14 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
     },
     members,
     summaries,
+    integrations: integrationsOf(
+      input.integrations ?? [],
+      new Set(
+        own
+          .map((task) => task.runId)
+          .filter((id): id is string => typeof id === "string"),
+      ),
+    ),
   };
 }
 
