@@ -801,6 +801,12 @@ const WORKFLOW_V2_MIGRATION = new URL(
   import.meta.url,
 );
 
+/** 运行表的 `delivery_json` 列（契约 §142）在 0081。 */
+const WORKFLOW_RUN_DELIVERY_MIGRATION = new URL(
+  "../db/migrations/0081_workflow_run_delivery.sql",
+  import.meta.url,
+);
+
 const TEMPLATE_BODY: WorkflowDraft = {
   version: 1,
   title: "定时审查",
@@ -826,6 +832,7 @@ function workflowSetUp() {
   const setup = setUp();
   setup.database.exec(readFileSync(WORKFLOW_MIGRATION, "utf8"));
   setup.database.exec(readFileSync(WORKFLOW_V2_MIGRATION, "utf8"));
+  setup.database.exec(readFileSync(WORKFLOW_RUN_DELIVERY_MIGRATION, "utf8"));
   const template = insertTemplate(setup.database, {
     id: "tpl-1",
     name: "定时审查",
