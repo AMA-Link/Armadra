@@ -1,7 +1,7 @@
 import { activeSourceId, unscoped } from "@/sources/scope";
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RotateCw, X } from "lucide-react";
+import { ChevronRight, GitBranch, RotateCw, X } from "lucide-react";
 
 import { onWorkspaceConnection } from "@/api/events";
 import { useT } from "@/app/preferences-store";
@@ -21,6 +21,11 @@ import { AgentTree } from "@/ui/agent-tree";
 import { Alert, AlertAction, AlertTitle } from "@/ui/alert";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/ui/collapsible";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import { IconButton } from "@/ui/icon-button";
 import {
@@ -42,6 +47,8 @@ import { coordinatorApi, coordinatorKeys } from "./api";
 import {
   type DispatchMember,
   type DispatchModel,
+  type DeliveryState,
+  type MemberDelivery,
   buildDispatch,
   coordinatorsOf,
   nodeOfItem,
@@ -322,6 +329,9 @@ function MemberRow({
             )}
           </div>
         ) : null}
+        {member.delivery !== null ? (
+          <DeliveryLine delivery={member.delivery} />
+        ) : null}
         {member.reply !== null ? (
           <ItemDescription
             data-slot="dispatch-reply"
@@ -370,6 +380,143 @@ function MemberRow({
         </ItemActions>
       ) : null}
     </Item>
+  );
+}
+
+/** 校验状态 → 徽标变体。 */
+const DELIVERY_VARIANT = {
+  passed: "success",
+  rejected: "destructive",
+  declared: "warn",
+  unverified: "outline",
+  unreported: "destructive",
+} as const satisfies Record<
+  DeliveryState,
+  "success" | "destructive" | "warn" | "outline"
+>;
+
+/** 没有对应文案的码原样显示。 */
+function codeLabel(t: ReturnType<typeof useT>, code: string): string {
+  const key = `coordinator.delivery.code.${code}`;
+  const text = t(key);
+  return text === key ? code : text;
+}
+
+/** 成员行下的一排徽标：分支、交付校验、警告数；有逐项结果时可展开。 */
+function DeliveryLine({ delivery }: { delivery: MemberDelivery }) {
+  const t = useT();
+  const [open, setOpen] = React.useState(false);
+  const { branch, state, checks, warnings } = delivery;
+  const expandable = checks.length > 0 || warnings.length > 0;
+  const badges = (
+    <>
+      {state !== null ? (
+        <Badge
+          variant={DELIVERY_VARIANT[state]}
+          size="sm"
+          data-slot="dispatch-delivery"
+          data-state={state}
+        >
+          {t(`coordinator.delivery.${state}`, {
+            count: Math.max(1, delivery.attempts),
+          })}
+        </Badge>
+      ) : null}
+      {warnings.length > 0 ? (
+        <Badge variant="warn" size="sm" data-slot="dispatch-warnings">
+          {t("coordinator.delivery.warnings", { count: warnings.length })}
+        </Badge>
+      ) : null}
+    </>
+  );
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      data-slot="dispatch-delivery-line"
+    >
+      <div className="flex flex-wrap items-center gap-1">
+        {branch !== null ? (
+          <Badge variant="secondary" size="sm" data-slot="dispatch-branch">
+            <GitBranch aria-hidden />
+            <span className="max-w-40 truncate">{branch}</span>
+          </Badge>
+        ) : null}
+        {expandable ? (
+          <CollapsibleTrigger asChild>
+            <Button
+              variant="ghost"
+              size="xs"
+              className="h-auto gap-1 rounded-pill p-0 hover:bg-transparent"
+              aria-label={t("coordinator.delivery.details")}
+              data-slot="dispatch-delivery-toggle"
+            >
+              {badges}
+              <ChevronRight
+                aria-hidden
+                className={cn(
+                  "size-3 text-muted-foreground transition-transform",
+                  open && "rotate-90",
+                )}
+              />
+            </Button>
+          </CollapsibleTrigger>
+        ) : (
+          badges
+        )}
+      </div>
+      {expandable ? (
+        <CollapsibleContent>
+          <ul
+            className="mt-1 flex min-w-0 flex-col gap-0.5 text-meta text-muted-foreground"
+            data-slot="dispatch-delivery-details"
+          >
+            {checks.map((check) => (
+              <li
+                key={check.name}
+                className="min-w-0"
+                data-slot="dispatch-delivery-check"
+                data-status={check.status}
+              >
+                <span className="text-foreground">
+                  {t(`coordinator.delivery.check.${check.name}`)}
+                </span>{" "}
+                {t(`coordinator.delivery.status.${check.status}`)}
+                {check.code !== undefined
+                  ? ` · ${codeLabel(t, check.code)}`
+                  : ""}
+                <PathList paths={check.paths} />
+              </li>
+            ))}
+            {warnings.map((warning, index) => (
+              <li
+                key={`${warning.code}:${index}`}
+                className="min-w-0"
+                data-slot="dispatch-delivery-warning"
+              >
+                <span className="text-warn-text">
+                  {codeLabel(t, warning.code)}
+                </span>
+                <PathList paths={warning.paths} />
+              </li>
+            ))}
+          </ul>
+        </CollapsibleContent>
+      ) : null}
+    </Collapsible>
+  );
+}
+
+function PathList({ paths }: { paths: readonly string[] | undefined }) {
+  if (paths === undefined || paths.length === 0) return null;
+  return (
+    <ul className="pl-3">
+      {paths.map((path) => (
+        <li key={path} className="truncate font-mono">
+          {path}
+        </li>
+      ))}
+    </ul>
   );
 }
 
