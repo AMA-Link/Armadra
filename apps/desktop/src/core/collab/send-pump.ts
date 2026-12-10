@@ -15,6 +15,7 @@ import {
 } from "./send-queue";
 import { type CollabContext, nowDate, nowSeconds } from "./service";
 import { type ProgramBlockTracker, programBlocks } from "./program-block";
+import { sweepGrants } from "./refs";
 import { RouterCards } from "./router-cards";
 import { wakeInbox } from "./wake";
 
@@ -258,6 +259,7 @@ export class SendPump {
           writeReceipts(context, now),
         );
       }
+      sweepGrants(context.database, nowSeconds(context));
       for (const id of this.cards.due(context)) void this.drain(id);
       this.releaseProgramBlocks(context);
       this.checkSubmits();

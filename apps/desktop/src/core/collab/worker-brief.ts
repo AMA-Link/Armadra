@@ -2,8 +2,9 @@ import { getContextLinks } from "../canvas/context-links";
 import { runItems, taskRun } from "../workflow/task-runs";
 import { deliveryBriefLines } from "./delivery/brief";
 import { type NodeRef } from "./nodes";
+import { withPointers } from "./refs";
 import type { QueueItem } from "./send-queue";
-import type { CollabContext } from "./service";
+import { type CollabContext, nowSeconds } from "./service";
 
 /**
  * 被派出的 worker 的标准前缀（Armadra#1091）。
@@ -109,6 +110,18 @@ export function taskIdFor(
 
 /** 投递时真正写进终端的正文：该带前缀就带，否则原样。 */
 export function briefedBody(
+  context: CollabContext,
+  item: QueueItem,
+  source: NodeRef | undefined,
+  target: NodeRef,
+  nameOf: (node: NodeRef | undefined, fallback: string) => string,
+): string {
+  const body = briefed(context, item, source, target, nameOf);
+  // 引用的读取指针（契约 §137.4）：投递时才加，不占字数上限，重试不重复。
+  return withPointers(context.database, target.id, body, nowSeconds(context));
+}
+
+function briefed(
   context: CollabContext,
   item: QueueItem,
   source: NodeRef | undefined,

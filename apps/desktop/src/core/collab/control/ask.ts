@@ -4,6 +4,7 @@ import { uuidV7 } from "../../workspaces/support";
 import { ASK_KEY_PREFIX, TTL_SECONDS } from "../mailbox";
 import { type Caller, type NodeRef, loadNode } from "../nodes";
 import { type Args, Refused, nonce } from "../refusals";
+import { checkRefs, grantRefs, revokeRefs, withExtraRefs } from "../refs";
 import { enqueue } from "../send-queue";
 import { type CollabContext, nowSeconds } from "../service";
 import { type Outcome, raw } from "./outcome";
@@ -207,8 +208,16 @@ export async function reply(
   if (rawBody === undefined) {
     throw refuse(400, "bad_request", "reply 需要 --body <回答>。");
   }
-  const answer = checkBody(rawBody, "--body");
   const now = nowSeconds(context);
+  // 引用编号（契约 §137.2）：先校验，再按正文或 `--ref` 补全。
+  const checked = checkRefs(
+    context.database,
+    caller.node.id,
+    rawBody,
+    args.all("ref"),
+    now,
+  );
+  const answer = checkBody(withExtraRefs(rawBody, checked.extra), "--body");
   const row = context.database
     .prepare(
       "SELECT id, source_node_id, body, acknowledged_at FROM agent_mailbox " +
@@ -249,6 +258,13 @@ export async function reply(
       .prepare("UPDATE agent_mailbox SET acknowledged_at = NULL WHERE id = ?")
       .run(row.id);
   };
+  const granted = grantRefs(
+    context.database,
+    checked.refs,
+    worker.id,
+    caller.node.id,
+    now,
+  );
   const inserted = enqueue(context.database, {
     id: uuidV7(),
     workspaceId: caller.node.workspaceId,
@@ -263,6 +279,7 @@ export async function reply(
     state: "queued",
   });
   if (inserted.kind !== "inserted") {
+    revokeRefs(context.database, granted, worker.id);
     reopen();
     throw refuse(
       429,

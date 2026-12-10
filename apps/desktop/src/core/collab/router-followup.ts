@@ -49,9 +49,13 @@ function resolveRef(
 ): TaskRun | undefined {
   let candidate = token;
   while (candidate !== "") {
-    const run = taskRun(database, candidate);
-    if (run !== undefined && run.coordinatorNodeId === coordinatorNodeId) {
-      return run;
+    // 报告 / 交回的编号（`#<id>:r<n>`、`#<id>:h`）算点名了那个工作项（契约 §137.2）。
+    const base = candidate.replace(/:(?:r\d+|h)$/, "");
+    for (const id of base === candidate ? [candidate] : [candidate, base]) {
+      const run = taskRun(database, id);
+      if (run !== undefined && run.coordinatorNodeId === coordinatorNodeId) {
+        return run;
+      }
     }
     if (!/[._:-]$/.test(candidate)) return undefined;
     candidate = candidate.slice(0, -1);

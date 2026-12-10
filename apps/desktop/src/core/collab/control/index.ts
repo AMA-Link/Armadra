@@ -3,7 +3,12 @@ import type { Caller } from "../nodes";
 import { HELP, PROTOCOL, runMailbox } from "../mailbox";
 import { SKILL_TOPICS, isSkillTopic, skillReference } from "../skill";
 import { Args, Refusal, Refused, asRefused } from "../refusals";
-import type { CollabContext, HandoffReadOptions } from "../service";
+import { checkRefs, grantRefs, revokeRefs, withExtraRefs } from "../refs";
+import {
+  type CollabContext,
+  type HandoffReadOptions,
+  nowSeconds,
+} from "../service";
 import { CoreFailure } from "../../http/errors";
 import { isSessionBoard } from "../../canvas/boards";
 import { hiddenOnSessionBoard } from "./session-board-verbs";
@@ -295,7 +300,7 @@ export async function run(
       return close(context, caller, args);
     case "send":
       wakeTarget(context, caller, args);
-      return send(context, caller, args);
+      return sendWithRefs(context, caller, args);
     case "outbox":
       return outbox(context, caller, args);
     case "cancel":
@@ -340,6 +345,49 @@ export async function run(
       return model(context, caller, args);
     default:
       throw Refusal.badRequest(`未知的画布动词 \`${verb}\`。`);
+  }
+}
+
+/**
+ * `send` 加引用编号（契约 §137）：入队前校验，给接收方写读取许可（投递时据此附指
+ * 针）；整件事失败就撤回这一次新建的许可。
+ */
+async function sendWithRefs(
+  context: CollabContext,
+  caller: Caller,
+  args: Args,
+): Promise<Outcome> {
+  const rawBody = args.text("body");
+  let target: ReturnType<typeof resolveTarget>;
+  try {
+    target = resolveTarget(context, caller, args);
+  } catch {
+    return send(context, caller, args);
+  }
+  if (rawBody === undefined || args.flag("dry-run")) {
+    return send(context, caller, args);
+  }
+  const now = nowSeconds(context);
+  const checked = checkRefs(
+    context.database,
+    caller.node.id,
+    rawBody,
+    args.all("ref"),
+    now,
+  );
+  const folded = args.with("body", withExtraRefs(rawBody, checked.extra));
+  const created = grantRefs(
+    context.database,
+    checked.refs,
+    target.id,
+    caller.node.id,
+    now,
+  );
+  try {
+    return await send(context, caller, folded);
+  } catch (error) {
+    revokeRefs(context.database, created, target.id);
+    throw error;
   }
 }
 

@@ -63,6 +63,7 @@ import {
   unverifiableReason,
   warningNotes,
 } from "./delivery-args";
+import { checkRefs, grantRefs } from "../refs";
 import { checkBody } from "./send";
 import {
   checkCwdText,
@@ -395,6 +396,18 @@ async function teamHeld(
       throw asRefusal(error);
     }
   }
+  // 引用编号（契约 §137.2）：任一成员的任务里有认不出的带类型引用，整团不建。
+  const taskRefs = roster.map((role) =>
+    role.task === undefined
+      ? undefined
+      : checkRefs(
+          context.database,
+          caller.node.id,
+          role.task,
+          [],
+          nowSeconds(context),
+        ),
+  );
   // 来源链只查一次：谁的任务都在同一条链上。
   const trail = roster.some((role) => role.task !== undefined)
     ? firstTaskTrail(context, caller)
@@ -635,6 +648,16 @@ async function teamHeld(
             task: role.task,
             trail,
           });
+    const refs = taskRefs[index];
+    if (refs !== undefined) {
+      grantRefs(
+        context.database,
+        refs.refs,
+        node.id,
+        caller.node.id,
+        nowSeconds(context),
+      );
+    }
     const taskId =
       role.task === undefined || dependencies !== undefined
         ? undefined

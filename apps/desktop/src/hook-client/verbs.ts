@@ -221,7 +221,12 @@ const CANVAS: Record<ControlVerb, Row> = {
     properties: {
       to: str("the recipient: a linked node's id, name or title"),
       key: str("idempotency key, so a retry is not a second message"),
-      body: str("the message, 1–2000 characters"),
+      body: str(
+        "the message, 1–2000 characters; cite results by number (#m<seq>, #<item>:r<n>) instead of pasting them",
+      ),
+      ref: strings(
+        "strict references to pass on (#<item>, #<item>:r<n>, #<item>:h, #m<seq>); refused unless you can see each one",
+      ),
     },
     required: ["to", "key", "body"],
   },
@@ -230,6 +235,9 @@ const CANVAS: Record<ControlVerb, Row> = {
     properties: {
       limit: int("how many, 1–32 (default 10)", 1),
       after: int("only messages after this sequence number", 0),
+      id: str(
+        "read one message by number (m<seq>) or id: yours, or one that was passed on to you by reference; does not acknowledge",
+      ),
     },
   },
   ack: {
@@ -276,6 +284,9 @@ const CANVAS: Record<ControlVerb, Row> = {
         "agent id from the list `canvas_help` answers (custom ones look like custom:<id>); an agent the user switched off is refused",
       ),
       task: str("the first task, sent when the node is idle"),
+      ref: strings(
+        "strict references to pass on (#<item>, #<item>:r<n>, #<item>:h, #m<seq>); refused unless you can see each one",
+      ),
       title: str("node title"),
       "item-title": str(
         "one-line title for the work item, at most 80 characters (default: --title)",
@@ -373,7 +384,12 @@ const CANVAS: Record<ControlVerb, Row> = {
       "Type a message into a linked agent's terminal and press Enter; queued while it is busy. Branch on `outcome` and `code`, never on the prose.",
     properties: {
       to: str("a linked node's id, name or title"),
-      body: str("the message"),
+      body: str(
+        "the message; cite another message or report by number (#m<seq>, #<item>:r<n>, #<item>:h) instead of pasting it",
+      ),
+      ref: strings(
+        "strict references to pass on (#<item>, #<item>:r<n>, #<item>:h, #m<seq>); refused unless you can see each one",
+      ),
       key: str("idempotency key"),
       "no-queue": bool("refuse instead of queueing when the target is busy"),
       interrupt: bool("stop the target's current turn first"),
@@ -514,6 +530,9 @@ const CANVAS: Record<ControlVerb, Row> = {
     properties: {
       stage: oneOf(ENUMS.itemStages, "only items in this stage"),
       item: str("one item's detail"),
+      id: str(
+        "read by reference number: <item>, <item>:r<n> (one report) or <item>:h (a handback); yours, or passed on to you",
+      ),
       "bind-pr": str(
         "coordinator only, with item: watch a pull request (number or web URL) on that item; the member gets its reviews, comments and CI, the item does not end with it",
       ),
@@ -565,6 +584,9 @@ const CANVAS: Record<ControlVerb, Row> = {
     properties: {
       ask: str("the ask id from the question"),
       body: str("the answer, at most 2000 characters"),
+      ref: strings(
+        "strict references to pass on (#<item>, #<item>:r<n>, #<item>:h, #m<seq>); refused unless you can see each one",
+      ),
     },
     required: ["ask", "body"],
   },

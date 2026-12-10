@@ -76,6 +76,7 @@
     "0074_board_kind.sql": "d6ddd5ff2a4049784ca4a7da217a25d42f93a724c9471c15c4012315d9fd4b25",
     "0075_delivery_expectations.sql": "7b0b547e728be492257d26f17c748de6daae5654e2363ecf036bcdac98a9d292",
     "0076_agent_status_block_reason.sql": "9ac0555417fe2501174fa57304c2af746b39de4fefa42c3e1265c24914fb0074",
-    "0077_task_run_model_changes.sql": "b3d1e95336f5213af087be95e9195b816888b00ab7f8c80d2843670bcdb07fe5"
+    "0077_task_run_model_changes.sql": "b3d1e95336f5213af087be95e9195b816888b00ab7f8c80d2843670bcdb07fe5",
+    "0078_work_item_references.sql": "c9c96ac59d7c68b8eb1853671445379e1fea086ae2d153939b84c60b65a3ee03"
   }
 }
