@@ -117,7 +117,17 @@ function deliveryArgs(request: SubagentRunRequest): Record<string, JsonValue> {
       ? { run: present.run }
       : {}),
     ...(present.isolation === "worktree" ? { worktree: "auto" } : {}),
+    ...helperArgs(request),
   };
+}
+
+/**
+ * 成员加帮手（契约 §140）：`SubagentRunRequest.helper`（`verifier` / `writer`）原样转成
+ * `--helper`。探测式：旧版 ama 的类型里没有这个字段，缺了就不传。
+ */
+function helperArgs(request: SubagentRunRequest): Record<string, JsonValue> {
+  const helper = (request as { readonly helper?: unknown }).helper;
+  return helper === "verifier" || helper === "writer" ? { helper } : {};
 }
 
 /** ama's permission mode → the canvas CLI's (§5.3's table). */

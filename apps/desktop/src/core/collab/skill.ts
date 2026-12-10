@@ -274,6 +274,11 @@ armadra-hook canvas items                                    # 只读：你名�
 - 派发时声明了交付要求（简报里的 Done means）：**先提交，再报告**。\`report --state ready\` 与结果 \`post\`（键 \`task:<id>:result\`）会先核对；没过就被拒（\`delivery_rejected\`），逐项写着缺什么，什么都没记下，按它说的修好再报一次。做不成就 \`report --state blocked|failed\`，或在结果末行写 \`STATUS: failed\`，这些不核对。一轮结束了却没有报告，会收到一次提醒；再结束仍没报告，这件事转给人。
   If the dispatch declared delivery requirements (the "Done means" line in your brief): commit first, then report. \`report --state ready\` and a result \`post\` are checked first; a rejection (\`delivery_rejected\`) lists what is missing and records nothing, so fix it and report again. If you cannot finish, report blocked/failed or end the result with \`STATUS: failed\`; those are not checked. A turn that ends without a report gets one reminder; ending again without one hands the item to a person.
 
+## 帮手 / Helpers
+
+任务前缀里写了你可以加帮手时，才能用：\`armadra-hook canvas open-agent --agent <cli> --helper verifier|writer --task '<任务>'\`，一次加一个。验证者在你当前改动的只读快照里（可以跑命令、跑测试，改了也不会回到你这里），只报告不修；写者有自己的 worktree，你自己整合它的结果。帮手向你 \`report\`，不经协调者；你名下还有帮手在跑时 \`report --state ready\` 会被拒（\`helpers_running\`），先等或用 \`canvas interrupt\` 停掉。同时最多 3 个帮手，帮手不能再加帮手，权限不得比你的宽。被拒时：\`helpers_off\` 这次任务没开帮手，不要自己建节点，需要就 \`canvas ask\`；\`helper_kind_refused\` 只允许验证者；\`helper_depth\` / \`helper_limit\` / \`run_member_limit\` 到了上限，等一个做完；\`permission_mode_escalation\` 换窄一点的权限模式。你结束时还在跑的帮手会被连带停掉。
+When your task head says you may add helpers: \`open-agent --helper verifier|writer --task '<task>'\`, one at a time. A verifier works in a read-only snapshot of your changes and only reports; a writer has its own worktree and you integrate its result. Helpers report to you, not to the coordinator; \`report --state ready\` is refused (\`helpers_running\`) while any still runs. At most 3 at a time, no helpers of helpers, never a wider permission mode than yours. \`helpers_off\`: none were enabled for this task, do not open nodes yourself, \`canvas ask\` instead. Helpers still running when you end are stopped.
+
 ## 提问与回答 / Ask and reply
 
 被别的 Agent 派出来干活（任务开头写着「You are a worker dispatched by …」）、任务不清楚又没法继续时，别猜，问派你的上级：
@@ -305,6 +310,7 @@ The \`wait\` result and a sub-agent's completion note carry \`endReason\` (repor
 
 ## 拆分与交付 / Splitting and delivery
 
+- 成员能不能加帮手由节点设置（只有人能改）与派发时的 \`--helpers off|verifier|any\`（团里每个成员也可以写 \`|helpers=…\`）决定，缺省 \`off\`；\`--helpers\` 只能调低，高于设置答 \`helpers_exceeds_setting\`。帮手的事件归加它的成员，不到你这里；\`canvas items\` 里能看到它们（带 \`helper\`），\`canvas interrupt\` 能停它们。每个 \`--task\` 派发都有一个工作项。
 - 几个成员要同时改代码时，按文件或目标拆开，不要让两个成员改同一个文件。并行的写者不用自己建 worktree：\`team\`（非 \`--chain\`）里有两个以上会改文件的成员，或 \`open-agent\` 带 \`--run <运行 id>\`，每个写者缺省在自己的 \`.worktrees/<工作项>\`（分支 \`armadra/<工作项>\`）里，从带着你当前未提交改动的快照起；成员放进绑着那条检出的 Frame，终端开在检出里。只读成员（审查、调查、验证）写 \`access=read\`（\`open-agent\` 用 \`--access read\`，\`--permission-mode plan\` 也算只读），不建；单个成员同目录。\`worktree=none\` / \`--no-worktree\` 强制同目录，\`worktree=auto\` 强制建，\`worktree=名字\`（\`--worktree 名字\`）指定名字：先找分支名或目录名是它的现有 worktree，没有就在 \`.worktrees/名字\` 新建同名分支，也可以写工作区内的路径。\`--no-carry\` 让新检出从 HEAD 起、不带你的未提交改动。工作区在远端或不是 git 仓库时不建，答复的 \`warnings\` 里是 \`worktree_skipped\` 与原因；显式写名字时仍整队拒绝。Git 拒绝（分支已存在、目录被占）时整队不建。
 - 派发时写明各自负责什么：\`owns=src/auth/**\`（\`--owns\`，路径或 glob，逗号分隔）；同一运行里两个成员的归属重叠，答复的 \`warnings\` 里有 \`owns_overlap\`，不拒绝，改一下再派。\`expect=commit\`、\`expect=files=a.md,b.md\`、\`expect=note\`（\`--expect\`，可重复；\`none\` 关掉）写下做完是什么样；缺省 worktree 里的成员缺省带 \`commit\`。这些记在工作项上（\`canvas items\` 看得到），简报里会写成「你负责什么、不要碰什么、做完是什么样」。
 

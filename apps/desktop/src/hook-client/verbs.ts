@@ -193,6 +193,10 @@ const LAUNCH_OPTIONS: Record<string, JsonSchema> = {
     ["write", "read"],
     "write (default; read when the permission mode is plan) or read; only members that write get a worktree by default",
   ),
+  helpers: oneOf(
+    ["off", "verifier", "any"],
+    "coordinator only: the helpers each member may add (default: this node's setting, which only a person changes); can only lower it, a higher value is refused (helpers_exceeds_setting)",
+  ),
   "no-worktree": bool(
     "stay in the dispatcher's directory even where an own worktree would be the default",
   ),
@@ -307,6 +311,10 @@ const CANVAS: Record<ControlVerb, Row> = {
       candidate: str(
         "coordinator only: dispatch this accepted intake candidate (auto sources only; not with --origin)",
       ),
+      helper: oneOf(
+        ["verifier", "writer"],
+        "member only, when the task head allows helpers: the kind of helper to add (verifier reads a snapshot and only reports; writer has its own worktree); refused with helpers_off otherwise",
+      ),
       ...LAUNCH_OPTIONS,
       "dry-run": DRY_RUN,
     },
@@ -417,7 +425,7 @@ const CANVAS: Record<ControlVerb, Row> = {
       "Open up to 6 agents at once, optionally chained or gathered, each linked as your sub.",
     properties: {
       member: strings(
-        'one per agent: "AGENT[@MODEL]|TITLE|TASK[|worktree=DIR|auto|none][|cwd=DIR][|resume=SESSION][|expect=commit|files=A,B|note|none][|owns=GLOB,…][|access=read|write]"',
+        'one per agent: "AGENT[@MODEL]|TITLE|TASK[|worktree=DIR|auto|none][|cwd=DIR][|resume=SESSION][|expect=commit|files=A,B|note|none][|owns=GLOB,…][|access=read|write][|helpers=off|verifier|any]"',
         1,
       ),
       cwd: str(
