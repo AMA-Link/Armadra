@@ -7202,6 +7202,7 @@ integrateRun(collab, {
 - `confirmed` 与没有 `delivery` 的答复（普通审批、ACP、文件路径）不推；「版本未验证 / 模式不代答」没有审批记录，也不推。
 - 设备可以按种类开关（§27.1 / §74）：在 `PUSH_PREFERENCE_KINDS` 里；存成「全部」与没存过偏好的设备缺省收，已存具体子集的设备不会自动多收。
 - 原生 App 的信封校验（`PushEnvelope` 的种类表）同步认这一种。
+
 ## 144. 配对通道上的 Worker 与机器登记（`#1104`，总 Issue `#1103`）
 
 跨机器 Agent 的第一批（W1）：Worker 不再只能经 `ssh … worker --stdio` 连接。控制端用已有的配对凭据，经局域网 Gateway 或端到端通道，连到对方 core；对方起本机的 `worker --stdio` 并转发字节。**Worker 协议不变**：帧、握手、能力、重放与 `unknown_outcome` 的判定都沿用 §21。实现：`core/remote/{transport,paired-transport,link-host,machines}.ts`、`core/sources/{service,source-client,index}.ts`（`workerEndpoint`、`capabilities`、`authed`、`sourceLinkClient`）。
