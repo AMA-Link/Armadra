@@ -287,9 +287,9 @@ describe("integrate", () => {
 
     const third = result(await run(lead, "integrate", { run: runId }));
     expect(third.status).toBe("merged");
-    expect(readFileSync(join(checkout, "shared.txt"), "utf8")).toBe(
-      "resolved\n",
-    );
+    expect(
+      readFileSync(join(checkout, "shared.txt"), "utf8").replace(/\r\n/g, "\n"),
+    ).toBe("resolved\n");
     expect(git(checkout, "log", "--first-parent", "--format=%s", "-1")).toBe(
       `Merge ${c.branch}`,
     );
@@ -429,7 +429,11 @@ describe("integrate", () => {
     }
 
     it("records the exit code and duration, never the output", async () => {
-      configure("echo secret-output; exit 3");
+      configure(
+        process.platform === "win32"
+          ? "echo secret-output & exit /b 3"
+          : "echo secret-output; exit 3",
+      );
       const { runId, members } = await team(2);
       commitIn(members[0]!, "a.txt", "a\n");
       await deliver(members[0]!, 1);
@@ -465,7 +469,9 @@ describe("integrate", () => {
     });
 
     it("records a timeout", async () => {
-      configure("sleep 30");
+      configure(
+        process.platform === "win32" ? "ping -n 30 127.0.0.1 >nul" : "sleep 30",
+      );
       const { runId, members } = await team(2);
       commitIn(members[0]!, "a.txt", "a\n");
       await deliver(members[0]!, 1);
