@@ -35,6 +35,8 @@ export interface DisplayStatus {
   state?: string | undefined;
   stateSource?: string | undefined;
   pendingId?: string | undefined;
+  /** `blocked` 却没有审批：提供方拒了这一轮（契约 §133）。 */
+  blockReason?: string | undefined;
   errored?: boolean | undefined;
   interrupted?: boolean | undefined;
   unread?: boolean | undefined;
@@ -145,6 +147,7 @@ function reportedLive(status: DisplayStatus | undefined): boolean {
 interface Effective {
   state: string | undefined;
   pendingId: string | undefined;
+  blockReason: string | undefined;
   errored: boolean;
   interrupted: boolean;
   restored: boolean;
@@ -158,6 +161,7 @@ function effective(input: SessionDisplayInput): Effective {
   const base = {
     state: status?.state,
     pendingId: status?.pendingId,
+    blockReason: status?.blockReason,
     errored: status?.errored === true || status?.state === "error",
     interrupted: status?.interrupted === true,
     restored: status?.restored === true,
@@ -216,6 +220,7 @@ export function sessionDisplay(input: SessionDisplayInput): SessionDisplay {
   let need = agentHumanNeed({
     state: eff.state,
     pendingId: eff.pendingId,
+    blockReason: eff.blockReason,
     errored,
     unread,
     alive: input.alive,

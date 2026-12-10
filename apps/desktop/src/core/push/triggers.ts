@@ -31,7 +31,15 @@ export interface Draft {
    * 同一种类里换一句正文（契约 §27.3）：调度的「失败」「要人处理」与「到点」
    * 同属 `schedule`，设备偏好按种类开关，正文按这个分。
    */
-  readonly variant?: "failed" | "attention" | "idleWaiting" | "needsHuman";
+  readonly variant?:
+    | "failed"
+    | "attention"
+    | "idleWaiting"
+    | "needsHuman"
+    | "needsHumanLimit"
+    | "quota"
+    | "rateLimited"
+    | "auth";
   /** 只发给这些 principal（评论提及）；不给就是全部有权限的人。 */
   readonly principals?: readonly string[];
 }
@@ -62,6 +70,11 @@ const STALL_VARIANTS: ReadonlySet<string> = new Set([
   "idleWaiting",
   "needsHuman",
 ]);
+
+/** 限流原因 → 正文变体。 */
+const LIMIT_VARIANTS: Readonly<
+  Record<string, "quota" | "rateLimited" | "auth" | undefined>
+> = { quota: "quota", rate_limited: "rateLimited", auth: "auth" };
 
 /** 状态帧上的「需要人处理」→ 通知种类；审批不在其中（见 `agent.approval`）。 */
 const AGENT_NEED_KIND: Readonly<Record<string, PushKind | undefined>> = {
@@ -118,6 +131,7 @@ export class TriggerRules {
         const need = agentHumanNeed({
           state: str(status.state),
           pendingId: str(status.pendingId),
+          blockReason: str(status.blockReason),
           errored: status.errored === true,
           unread: status.unread === true,
           alive,
@@ -138,7 +152,15 @@ export class TriggerRules {
             workspaceId,
             nodeId,
             agentId: str(status.agentId),
-            ...(stalled === "stalled" ? {} : { variant: stalled }),
+            ...(stalled === "stalled"
+              ? {}
+              : {
+                  variant:
+                    stalled === "needsHuman" &&
+                    str(status.blockReason) !== undefined
+                      ? "needsHumanLimit"
+                      : stalled,
+                }),
             tag: `stalled:${nodeId}`,
           };
         }
@@ -146,11 +168,16 @@ export class TriggerRules {
         if (status.restored === true || previous === need) return undefined;
         const kind = AGENT_NEED_KIND[need ?? ""];
         if (kind === undefined) return undefined;
+        const limit = LIMIT_VARIANTS[str(status.blockReason) ?? ""];
         return {
           kind,
           workspaceId,
           nodeId,
           agentId: str(status.agentId),
+          // 额度 / 限流 / 未登录的 `blocked` 按原因写死一句（契约 §133），不读原文。
+          ...(limit === undefined || need !== "error"
+            ? {}
+            : { variant: limit }),
           tag: `status:${nodeId}`,
         };
       }
@@ -286,7 +313,11 @@ type BodyKey =
   | "scheduleFailed"
   | "scheduleAttention"
   | "stalledIdleWaiting"
-  | "stalledNeedsHuman";
+  | "stalledNeedsHuman"
+  | "stalledNeedsHumanLimit"
+  | "agentQuota"
+  | "agentRateLimited"
+  | "agentAuth";
 
 const BODIES: Record<Locale, Record<BodyKey, string>> = {
   "zh-CN": {
@@ -296,6 +327,10 @@ const BODIES: Record<Locale, Record<BodyKey, string>> = {
     stalled: "{agent} 很久没有进展",
     stalledIdleWaiting: "{agent} 已空闲，任务还没有结论",
     stalledNeedsHuman: "{agent} 等你处理已经很久",
+    stalledNeedsHumanLimit: "{agent} 的额度问题等你处理已经很久",
+    agentQuota: "{agent} 额度用尽了",
+    agentRateLimited: "{agent} 被限流了",
+    agentAuth: "{agent} 需要重新登录",
     agentError: "{agent} 出错了",
     deliveryFailed: "有一条投递没有送达",
     schedule: "定时任务到点了",
@@ -316,6 +351,11 @@ const BODIES: Record<Locale, Record<BodyKey, string>> = {
     stalled: "{agent} has made no progress for a while",
     stalledIdleWaiting: "{agent} is idle and its task has no conclusion",
     stalledNeedsHuman: "{agent} has been waiting for you for a while",
+    stalledNeedsHumanLimit:
+      "{agent} has had a quota problem waiting for you for a while",
+    agentQuota: "{agent} ran out of quota",
+    agentRateLimited: "{agent} was rate limited",
+    agentAuth: "{agent} needs to sign in again",
     agentError: "{agent} hit an error",
     deliveryFailed: "A delivery was not accepted",
     schedule: "A scheduled task is due",
@@ -380,7 +420,15 @@ export function render(
           ? "stalledIdleWaiting"
           : draft.kind === "stalled" && draft.variant === "needsHuman"
             ? "stalledNeedsHuman"
-            : draft.kind;
+            : draft.kind === "stalled" && draft.variant === "needsHumanLimit"
+              ? "stalledNeedsHumanLimit"
+              : draft.kind === "agentError" && draft.variant === "quota"
+                ? "agentQuota"
+                : draft.kind === "agentError" && draft.variant === "rateLimited"
+                  ? "agentRateLimited"
+                  : draft.kind === "agentError" && draft.variant === "auth"
+                    ? "agentAuth"
+                    : draft.kind;
   const body = BODIES[language][key].replace("{agent}", names.agent(draft));
   return {
     v: 1,

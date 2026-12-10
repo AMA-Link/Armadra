@@ -51,6 +51,33 @@ describe("agentHumanNeed", () => {
   });
 });
 
+describe("限流停住的 blocked（契约 §133）", () => {
+  it("带原因又没有审批：按出错叫人，不按审批", () => {
+    expect(agentHumanNeed({ state: "blocked", blockReason: "quota" })).toBe(
+      "error",
+    );
+    expect(
+      agentHumanNeed({ state: "blocked", blockReason: "auth", unread: false }),
+    ).toBe("error");
+  });
+
+  it("带原因但有挂起的审批：还是审批", () => {
+    expect(
+      agentHumanNeed({
+        state: "blocked",
+        blockReason: "quota",
+        pendingId: "p1",
+      }),
+    ).toBe("approval");
+  });
+
+  it("仍挡写入：blocked 就是 blocked", () => {
+    expect(
+      isAwaitingHuman({ state: "blocked", blockReason: "rate_limited" }),
+    ).toBe(true);
+  });
+});
+
 describe("handoffHumanNeed", () => {
   it("只有冻结未批准的交接要人处理", () => {
     expect(handoffHumanNeed("prepared")).toBe("handoff");
