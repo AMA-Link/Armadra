@@ -148,9 +148,9 @@ describe("WorkspaceEventStream", () => {
     expect(changed.mtime).toBeNull();
   });
 
-  it("carries the 21 contractual type strings, plus node.created, terminal.lease, canvas.presence, terminal.hibernation, terminal.program, the seven workflow events, delivery.changed, the four G5 schedule / resources events, cloud.tunnel and the three device events, connect.used and no others", () => {
-    expect(WORKSPACE_EVENT_TYPES).toHaveLength(43);
-    expect(new Set(WORKSPACE_EVENT_TYPES).size).toBe(43);
+  it("carries the 21 contractual type strings, plus node.created, terminal.lease, canvas.presence, terminal.hibernation, terminal.program, the seven workflow events, delivery.changed, the four G5 schedule / resources events, cloud.tunnel and the three device events, connect.used, host.status and no others", () => {
+    expect(WORKSPACE_EVENT_TYPES).toHaveLength(44);
+    expect(new Set(WORKSPACE_EVENT_TYPES).size).toBe(44);
     // A rename here is a break in `packages/shared`'s discriminated union and
     // in every front-end reducer that switches on it (contract §5).
     expect([...WORKSPACE_EVENT_TYPES]).toEqual([
@@ -197,6 +197,7 @@ describe("WorkspaceEventStream", () => {
       "devices.changed",
       "devices.endorsed",
       "connect.used",
+      "host.status",
     ]);
   });
 
@@ -204,6 +205,7 @@ describe("WorkspaceEventStream", () => {
     expect([...OWNER_ONLY_EVENTS]).toEqual([
       "devices.endorsed",
       "connect.used",
+      "host.status",
     ]);
     const stream = new WorkspaceEventStream();
     const owner = immediate();

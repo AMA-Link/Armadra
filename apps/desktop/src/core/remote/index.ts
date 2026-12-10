@@ -36,8 +36,10 @@
 
 import { VERSION } from "../instance";
 import { coreError } from "../http/errors";
+import { requestIdentity } from "../identity/gate";
 import type { CoreContext } from "../main";
 import { settingsDomain } from "../settings";
+import { getExecutionHost } from "../settings/execution-hosts";
 import {
   parseHosts,
   type SshHost,
@@ -76,6 +78,24 @@ import { remoteResources } from "../resources/remote";
 import { missingCapability } from "./handshake";
 import { capabilityOf } from "./operations";
 import { RemoteWorker, RemoteWorkers, unsupported } from "./worker";
+import { registerCapability } from "../schedule/capabilities";
+import { SourcesStore } from "../sources/store";
+import { sourceLinkClient } from "../sources";
+import {
+  LINK_CAPABILITY,
+  LINK_MAX_PAYLOAD_BYTES,
+  LINK_PATH,
+  LINK_STATE_PATH,
+  WorkerLinkHost,
+} from "./link-host";
+import {
+  ExecutionLinks,
+  type PairedMachines,
+  pairable,
+  pairedMachines,
+  setPairedMachines,
+} from "./machines";
+import { PairedTransport } from "./paired-transport";
 import { RemoteIntegration } from "./integration";
 import { setFleetHooks, workerFleet } from "./fleet";
 import { setCaptureHosts } from "../handoff/remote-capture";
@@ -153,6 +173,48 @@ export function install(context: CoreContext): RemoteDomain {
 
   // 每台主机两条连接：控制连接（文件、Git、资源、监听）与语言连接。两者的推送
   // 与起落都交给同一个事件口，各域按 `channel` 取自己的那部分。
+  const hostStatus = (hostId: string, online: boolean): void => {
+    // 工作空间无关的广播（契约 §143）：节点头据此刷新机器标识。
+    context.bus.emit("workspace.event", {
+      workspaceId: "",
+      event: {
+        type: "host.status",
+        hostId,
+        online,
+        outdated: workerFleet().status(hostId)?.outdated === true,
+      },
+    });
+  };
+  const callbacks = (channel: RemoteChannel, hostId: string) => ({
+    onEvent: (event: unknown) => remotePushed(hostId, channel, event),
+    // 舰队只看控制连接：语言连接是同一台主机上的第二个 Worker 进程，
+    // 版本相同，能力表却是另一张。
+    ...(channel === "control"
+      ? {
+          onHandshake: (probe: {
+            runtimeVersion: string;
+            capabilities: Iterable<string>;
+            platform: string;
+            architecture: string;
+          }) =>
+            workerFleet().handshake(hostId, {
+              runtimeVersion: probe.runtimeVersion,
+              capabilities: probe.capabilities,
+              platform: probe.platform,
+              architecture: probe.architecture,
+            }),
+        }
+      : {}),
+    onConnected: () => {
+      remoteConnected(hostId, channel);
+      if (channel === "control") hostStatus(hostId, true);
+    },
+    onDisconnected: () => {
+      if (channel === "control") workerFleet().disconnected(hostId);
+      remoteDisconnected(hostId, channel);
+      if (channel === "control") hostStatus(hostId, false);
+    },
+  });
   const make =
     (channel: RemoteChannel) =>
     (entry: SshHost, worker: SshWorker): RemoteWorker =>
@@ -164,26 +226,45 @@ export function install(context: CoreContext): RemoteDomain {
         version: VERSION,
         ...(launcher === undefined ? {} : { launcher }),
         languageLink: channel === "language",
-        onEvent: (event) => remotePushed(entry.id, channel, event),
-        // 舰队只看控制连接：语言连接是同一台主机上的第二个 Worker 进程，
-        // 版本相同，能力表却是另一张。
-        ...(channel === "control"
-          ? {
-              onHandshake: (probe) =>
-                workerFleet().handshake(entry.id, {
-                  runtimeVersion: probe.runtimeVersion,
-                  capabilities: probe.capabilities,
-                }),
-            }
-          : {}),
-        onConnected: () => remoteConnected(entry.id, channel),
-        onDisconnected: () => {
-          if (channel === "control") workerFleet().disconnected(entry.id);
-          remoteDisconnected(entry.id, channel);
-        },
+        ...callbacks(channel, entry.id),
       });
-  const workers = new RemoteWorkers(make("control"));
-  const languageLinks = new RemoteWorkers(make("language"));
+
+  // 机器登记（迁移 0082）：配对电脑开为执行主机，id 是 `p-<sourceId>`。
+  const links = new ExecutionLinks(context.db.database);
+  const sourceRows = new SourcesStore(context.db.database);
+  const paired: PairedMachines = {
+    list: () =>
+      links.list().flatMap((machine) => {
+        const source = sourceRows.get(machine.sourceId);
+        return source === undefined ? [] : [{ ...machine, name: source.label }];
+      }),
+  };
+  setPairedMachines(paired);
+  const makePaired =
+    (channel: RemoteChannel) =>
+    (hostId: string): RemoteWorker | undefined => {
+      const machine = paired
+        .list()
+        .find((entry) => entry.hostId === hostId && entry.enabled);
+      if (machine === undefined) return undefined;
+      return new RemoteWorker({
+        dataDir: context.dataDir,
+        host: { id: hostId, name: machine.name },
+        version: VERSION,
+        transport: new PairedTransport(
+          machine.sourceId,
+          machine.name,
+          sourceLinkClient,
+        ),
+        languageLink: channel === "language",
+        ...callbacks(channel, hostId),
+      });
+    };
+  const workers = new RemoteWorkers(make("control"), makePaired("control"));
+  const languageLinks = new RemoteWorkers(
+    make("language"),
+    makePaired("language"),
+  );
 
   const deps: SshRouteDeps = {
     dataDir: context.dataDir,
@@ -288,6 +369,146 @@ export function install(context: CoreContext): RemoteDomain {
       }
     },
   );
+
+  /* ------------------------- 被控端：/api/worker/link ------------------------- */
+
+  const settingsNow = () => settingsDomain()?.settings;
+  const linkHost = new WorkerLinkHost({
+    allowed: () => settingsNow()?.get("host.allowExecute") === true,
+    dataDir: context.dataDir,
+  });
+  const offSettings = settingsNow()?.onChange(() => {
+    if (!linkHost.enabled) linkHost.closeAll();
+  });
+  const unregisterCapability = registerCapability(LINK_CAPABILITY);
+  router.handle("GET", LINK_PATH, () =>
+    coreError(426, "upgrade_required", "这条路径只接 WebSocket 升级"),
+  );
+  router.handle("GET", LINK_STATE_PATH, () => {
+    const refused = linkHost.identityRefusal(requestIdentity());
+    if (refused !== undefined) {
+      return coreError(403, refused, "只有 owner 的配对设备能查询被控状态");
+    }
+    return {
+      status: 200,
+      body: { enabled: linkHost.enabled, capability: LINK_CAPABILITY },
+    };
+  });
+  context.server.stream(
+    LINK_PATH,
+    (socket, _params, request) => linkHost.attach(socket, request),
+    (_params, request) => linkHost.admit(request),
+    { maxPayload: LINK_MAX_PAYLOAD_BYTES },
+  );
+
+  /* -------------------------- 控制端：机器登记 API -------------------------- */
+
+  const bound = (hostId: string): number => {
+    const row = context.db.database
+      .prepare(
+        "SELECT COUNT(*) AS n FROM workspaces WHERE execution_host_id = ?",
+      )
+      .get(hostId) as { n: number } | undefined;
+    return row?.n ?? 0;
+  };
+  const pairedRow = (hostId: string) =>
+    paired.list().find((entry) => entry.hostId === hostId);
+  /** 机器列表里的那一行（与 `GET /api/execution-hosts/{id}` 同一份）。 */
+  const rowOf = (hostId: string): unknown => {
+    const settings = settingsNow();
+    if (settings === undefined) return { executionHostId: hostId };
+    return (
+      getExecutionHost(
+        {
+          settings,
+          workspaceCounts: () => new Map([[hostId, bound(hostId)]]),
+        },
+        hostId,
+      ).body ?? { executionHostId: hostId }
+    );
+  };
+  const publish = (hostId: string): void => {
+    const online = workerFleet().status(hostId)?.connected === true;
+    hostStatus(hostId, online);
+  };
+  router.handle("POST", "/api/execution-hosts/paired", (_match, request) => {
+    let body: unknown;
+    try {
+      body = request.json();
+    } catch {
+      return coreError(400, "bad_request", "请求体不是 JSON");
+    }
+    const sourceId = (body as { sourceId?: unknown } | null)?.sourceId;
+    if (typeof sourceId !== "string") {
+      return coreError(400, "bad_request", "缺 sourceId");
+    }
+    const source = sourceRows.get(sourceId);
+    if (source === undefined) {
+      return coreError(404, "not_found", "没有这个源");
+    }
+    if (!pairable(source)) {
+      return coreError(409, "not_pairable", "只有我自己的配对电脑能当执行主机");
+    }
+    const machine = links.enable(sourceId);
+    publish(machine.hostId);
+    return {
+      status: 200,
+      body: rowOf(machine.hostId),
+    };
+  });
+  router.handle(
+    "PATCH",
+    "/api/execution-hosts/paired/{hostId}",
+    (match, request) => {
+      const hostId = match.params.hostId ?? "";
+      let body: unknown;
+      try {
+        body = request.json();
+      } catch {
+        return coreError(400, "bad_request", "请求体不是 JSON");
+      }
+      const enabled = (body as { enabled?: unknown } | null)?.enabled;
+      if (typeof enabled !== "boolean") {
+        return coreError(400, "bad_request", "缺 enabled");
+      }
+      if (!enabled && bound(hostId) > 0) {
+        return coreError(
+          409,
+          "conflict",
+          "还有工作空间在这台电脑上运行，先把它们移走",
+        );
+      }
+      const updated = links.setEnabled(hostId, enabled);
+      if (updated === undefined) {
+        return coreError(404, "not_found", "没有这台机器");
+      }
+      if (!enabled) {
+        workers.forget(hostId);
+        languageLinks.forget(hostId);
+      }
+      publish(hostId);
+      return { status: 200, body: rowOf(hostId) };
+    },
+  );
+  router.handle("DELETE", "/api/execution-hosts/paired/{hostId}", (match) => {
+    const hostId = match.params.hostId ?? "";
+    if (pairedRow(hostId) === undefined) {
+      return coreError(404, "not_found", "没有这台机器");
+    }
+    if (bound(hostId) > 0) {
+      return coreError(
+        409,
+        "conflict",
+        "还有工作空间在这台电脑上运行，先把它们移走",
+      );
+    }
+    workers.forget(hostId);
+    languageLinks.forget(hostId);
+    links.remove(hostId);
+    workerFleet().forget(hostId);
+    hostStatus(hostId, false);
+    return { status: 200, body: {} };
+  });
 
   const call: Parameters<typeof setRemoteCaller>[0] = async (
     hostId,
@@ -416,6 +637,10 @@ export function install(context: CoreContext): RemoteDomain {
     stop: async () => {
       clearInterval(idleTimer);
       unlisten();
+      offSettings?.();
+      unregisterCapability();
+      linkHost.closeAll();
+      if (pairedMachines() === paired) setPairedMachines(undefined);
       integration.stop();
       const currentHooks = setFleetHooks(undefined);
       if (currentHooks !== fleetHooks) setFleetHooks(currentHooks);
