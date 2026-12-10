@@ -777,3 +777,41 @@ describe("Windows npm wrappers and Eco quitting", () => {
     });
   });
 });
+
+describe("customAgentSchema kinds", () => {
+  const base = { id: "custom:fx", label: "Fx", launchCmd: "/opt/fx/bin/fx" };
+
+  it("leaves the old shape alone: no kind, no acp, base defaults to claude", () => {
+    const parsed = customAgentSchema.parse(base);
+    expect(parsed.kind).toBeUndefined();
+    expect(parsed.acp).toBeUndefined();
+    expect(parsed.baseAgent).toBe("claude");
+  });
+
+  it("accepts kind acp with both bits defaulting to false", () => {
+    const parsed = customAgentSchema.parse({ ...base, kind: "acp", acp: {} });
+    expect(parsed.kind).toBe("acp");
+    expect(parsed.acp).toEqual({ mcp: false, load: false });
+    expect(
+      customAgentSchema.parse({ ...base, kind: "acp" }).acp,
+    ).toBeUndefined();
+  });
+
+  it("rejects an unknown kind", () => {
+    expect(customAgentSchema.safeParse({ ...base, kind: "pty" }).success).toBe(
+      false,
+    );
+  });
+
+  it("only constrains the command of an acp entry to a program", () => {
+    for (const launchCmd of ["fx; ls", "fx | y", "$(fx)", "fx\nls"]) {
+      expect(
+        customAgentSchema.safeParse({ ...base, launchCmd, kind: "acp" })
+          .success,
+      ).toBe(false);
+      expect(customAgentSchema.safeParse({ ...base, launchCmd }).success).toBe(
+        true,
+      );
+    }
+  });
+});

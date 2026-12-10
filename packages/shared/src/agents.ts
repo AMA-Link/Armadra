@@ -592,30 +592,61 @@ export const customAgentEnvSchema = lazySchema(() =>
   ),
 );
 
-/** A user-defined CLI that borrows a built-in agent's hook adapter. */
-export const customAgentSchema = lazySchema(() =>
+/** 自定义 Agent 的两种形状：借内置 CLI 的 hook 适配器（缺省），或自己说 ACP。 */
+export const CUSTOM_AGENT_KINDS = ["cli", "acp"] as const;
+export type CustomAgentKind = (typeof CUSTOM_AGENT_KINDS)[number];
+
+/**
+ * `kind: "acp"` 的命令只是一个程序（路径或 PATH 上的名字），参数另放数组：不经 shell，
+ * 所以换行、空字节与 shell 的拼接符都不收。
+ */
+export const ACP_LAUNCH_FORBIDDEN = /[\n\r\0;&|<>`$]/;
+
+/**
+ * 用户自己声明的 ACP 能力（契约 §145.7）：都缺省为假，由人自己打开。`mcp` 打开才带
+ * `mcpServers` 并算有画布工具；`load` 打开才用 `session/load` 接回。
+ */
+export const customAgentAcpSchema = lazySchema(() =>
   z.object({
-    id: z.string().regex(/^custom:[A-Za-z0-9._:-]{1,64}$/),
-    label: z.string().min(1).max(80),
-    color: z.string().min(1).max(32).default("#a78bfa"),
-    launchCmd: z.string().min(1).max(1_024),
-    args: z.array(z.string().max(1_024)).max(64).default([]),
-    /**
-     * Extra environment for the PTY, merged by the runtime when the terminal is
-     * created — never written onto the launch line, where it would end up in the
-     * user's shell history. Values may reference the runtime's own environment
-     * with `${env:VAR}` / `${env:VAR:fallback}`.
-     */
-    env: customAgentEnvSchema.optional(),
-    /** Which built-in agent's hook/prompt behaviour this custom entry reuses. */
-    baseAgent: z.enum(AGENT_IDS).default("claude"),
-    disabledCapabilities: z
-      .array(z.enum(AGENT_CAPABILITIES))
-      .max(AGENT_CAPABILITIES.length)
-      .optional(),
-    promptMode: z.enum(PROMPT_MODES).optional(),
-    permissionMode: permissionModeSchema.optional(),
+    mcp: z.boolean().default(false),
+    load: z.boolean().default(false),
   }),
+);
+export type CustomAgentAcp = z.infer<typeof customAgentAcpSchema>;
+
+/** A user-defined CLI that borrows a built-in agent's hook adapter, or an ACP agent of its own. */
+export const customAgentSchema = lazySchema(() =>
+  z
+    .object({
+      id: z.string().regex(/^custom:[A-Za-z0-9._:-]{1,64}$/),
+      /** 缺省 `cli`，即今天的形状；`acp` 不借内置家，只用程序、参数、环境与 `acp`。 */
+      kind: z.enum(CUSTOM_AGENT_KINDS).optional(),
+      acp: customAgentAcpSchema.optional(),
+      label: z.string().min(1).max(80),
+      color: z.string().min(1).max(32).default("#a78bfa"),
+      launchCmd: z.string().min(1).max(1_024),
+      args: z.array(z.string().max(1_024)).max(64).default([]),
+      /**
+       * Extra environment for the PTY, merged by the runtime when the terminal is
+       * created — never written onto the launch line, where it would end up in the
+       * user's shell history. Values may reference the runtime's own environment
+       * with `${env:VAR}` / `${env:VAR:fallback}`.
+       */
+      env: customAgentEnvSchema.optional(),
+      /** Which built-in agent's hook/prompt behaviour this custom entry reuses. */
+      baseAgent: z.enum(AGENT_IDS).default("claude"),
+      disabledCapabilities: z
+        .array(z.enum(AGENT_CAPABILITIES))
+        .max(AGENT_CAPABILITIES.length)
+        .optional(),
+      promptMode: z.enum(PROMPT_MODES).optional(),
+      permissionMode: permissionModeSchema.optional(),
+    })
+    .refine(
+      (agent) =>
+        agent.kind !== "acp" || !ACP_LAUNCH_FORBIDDEN.test(agent.launchCmd),
+      { message: "launchCmd must be a program, not a shell command line" },
+    ),
 );
 
 export type CustomAgent = z.infer<typeof customAgentSchema>;
