@@ -1,7 +1,14 @@
 import { activeSourceId, unscoped } from "@/sources/scope";
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, GitBranch, GitMerge, RotateCw, X } from "lucide-react";
+import {
+  ChevronRight,
+  GitBranch,
+  GitMerge,
+  Replace,
+  RotateCw,
+  X,
+} from "lucide-react";
 
 import { onWorkspaceConnection } from "@/api/events";
 import { useT } from "@/app/preferences-store";
@@ -12,7 +19,7 @@ import { useAgentStatusStore } from "@/agent/status-store";
 import { useAgentTree } from "@/agent/use-agent-tree";
 import { requestCenterOnNode } from "@/canvas/flow/flow-context";
 import { cn } from "@/lib/cn";
-import { formatDuration } from "@/lib/format";
+import { formatDuration, formatRelativeTime } from "@/lib/format";
 import { terminalHandle } from "@/nodes/terminal-registry";
 import { WorkPanelSheet } from "@/panels/WorkPanelSheet";
 import { useCanvasStore } from "@/store/canvas-store";
@@ -37,19 +44,27 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/ui/item";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { ScrollArea } from "@/ui/scroll-area";
 import { SheetTitle } from "@/ui/sheet";
 import { SkeletonList } from "@/ui/skeletons";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 import { StatusLine } from "@/ui/status-pill";
 import { toast } from "@/ui/toast";
-import { coordinatorApi, coordinatorKeys } from "./api";
+import { errorCode } from "@/api/client";
+import {
+  type NumberedReport,
+  REPORTS_PAGE_SIZE,
+  coordinatorApi,
+  coordinatorKeys,
+} from "./api";
 import {
   type DispatchMember,
   type DispatchModel,
   type DeliveryState,
   type DispatchIntegration,
   type MemberDelivery,
+  type MemberModelChange,
   buildDispatch,
   coordinatorsOf,
   nodeOfItem,
@@ -292,6 +307,9 @@ function MemberRow({
               {member.title || t("coordinator.untitled")}
             </span>
           </Button>
+          {member.modelChanges.length > 0 ? (
+            <ModelChanges changes={member.modelChanges} />
+          ) : null}
         </ItemTitle>
         <StatusLine
           tone={member.status.tone}
@@ -397,6 +415,8 @@ function AttentionLine({ member }: { member: DispatchMember }) {
   const t = useT();
   const [open, setOpen] = React.useState(false);
   const { sourceRef, report, question } = member;
+  /** 来源编号指向的最近一条报告的 `n`；更早的报告从它往前数。 */
+  const latest = reportNumber(sourceRef);
   const text =
     sourceRef !== null && sourceRef.includes(":r")
       ? [report?.summary, question].filter(Boolean).join(" · ")
@@ -449,9 +469,175 @@ function AttentionLine({ member }: { member: DispatchMember }) {
           >
             {text}
           </p>
+          {member.taskId !== null && latest !== null && latest > 1 ? (
+            <OlderReports taskId={member.taskId} latest={latest} />
+          ) : null}
         </CollapsibleContent>
       ) : null}
     </Collapsible>
+  );
+}
+
+/** `<工作项>:r<n>` → `n`；交回等别的编号为 `null`。 */
+function reportNumber(ref: string | null): number | null {
+  const found = ref === null ? null : /:r(\d+)$/.exec(ref);
+  return found === null ? null : Number(found[1]);
+}
+
+/** 成员行标题后的「换过模型」：当前模型名，点开逐条看旧 → 新、谁换的、原因、时间。 */
+function ModelChanges({ changes }: { changes: readonly MemberModelChange[] }) {
+  const t = useT();
+  const current = changes.at(-1)?.to ?? "";
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="xs"
+          className="h-auto shrink-0 rounded-pill p-0 hover:bg-transparent"
+          aria-label={t("coordinator.model.changed", { model: current })}
+          data-slot="dispatch-model-trigger"
+        >
+          <Badge variant="outline" size="sm" data-slot="dispatch-model">
+            <Replace aria-hidden />
+            <span className="max-w-32 truncate">{current}</span>
+          </Badge>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" data-slot="dispatch-model-changes">
+        <ol className="flex min-w-0 flex-col gap-2">
+          {changes.map((change, index) => (
+            <li
+              key={`${change.at}:${index}`}
+              className="flex min-w-0 flex-col gap-0.5 text-meta"
+              data-slot="dispatch-model-change"
+            >
+              <span className="min-w-0 break-words font-mono">
+                {change.from ?? t("coordinator.model.default")}
+                {" → "}
+                <span className="text-foreground">{change.to}</span>
+              </span>
+              <span className="text-muted-foreground">
+                {change.by ?? t("coordinator.model.you")}
+                {" · "}
+                {formatRelativeTime(change.at)}
+              </span>
+              {change.reason !== null && change.reason !== "" ? (
+                <span className="min-w-0 break-words text-muted-foreground">
+                  {change.reason}
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * 最近一条报告下方的「更早」：每点一次按编号往前取 10 条（契约 §143）。旧 core
+ * 没有这条 procedure（`not_found`）就收起按钮。
+ */
+function OlderReports({ taskId, latest }: { taskId: string; latest: number }) {
+  const t = useT();
+  const [items, setItems] = React.useState<readonly NumberedReport[]>([]);
+  const [more, setMore] = React.useState(true);
+  const [loading, setLoading] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+  const before = items.at(-1)?.n ?? latest;
+  const load = React.useCallback(async () => {
+    setLoading(true);
+    setFailed(false);
+    try {
+      const page = await coordinatorApi.reports(taskId, {
+        before,
+        limit: REPORTS_PAGE_SIZE,
+      });
+      setItems((current) => [...current, ...page.reports]);
+      setMore(page.hasMore);
+    } catch (error) {
+      if (errorCode(error) === "not_found") setMore(false);
+      else setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [taskId, before]);
+  return (
+    <div
+      className="mt-1 flex min-w-0 flex-col gap-1"
+      data-slot="dispatch-older-reports"
+    >
+      {items.length > 0 ? (
+        <ul className="flex min-w-0 flex-col gap-1">
+          {items.map((report) => (
+            <OlderReport key={report.n} report={report} />
+          ))}
+        </ul>
+      ) : null}
+      {failed ? (
+        <span className="text-meta text-destructive" role="status">
+          {t("coordinator.reports.failed")}
+        </span>
+      ) : null}
+      {more ? (
+        <Button
+          variant="link"
+          size="xs"
+          className="h-auto w-fit p-0 text-meta"
+          loading={loading}
+          data-slot="dispatch-older-reports-more"
+          onClick={() => void load()}
+        >
+          {t("coordinator.reports.older")}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** 一条旧报告：编号（可选中复制）、状态胶囊、时间；点状态与时间展开摘要。 */
+function OlderReport({ report }: { report: NumberedReport }) {
+  const t = useT();
+  const [open, setOpen] = React.useState(false);
+  return (
+    <li data-slot="dispatch-older-report" data-n={report.n}>
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
+          <span
+            className="min-w-0 select-text break-all font-mono text-meta text-muted-foreground"
+            data-slot="dispatch-older-report-ref"
+          >
+            #{report.ref}
+          </span>
+          <CollapsibleTrigger asChild>
+            <Button
+              variant="ghost"
+              size="xs"
+              className="h-auto gap-1 rounded-pill p-0 hover:bg-transparent"
+              aria-label={t("coordinator.reports.open", {
+                ref: `#${report.ref}`,
+              })}
+            >
+              <Badge variant="secondary" size="sm" data-state={report.state}>
+                {t(`coordinator.reports.state.${report.state}`)}
+              </Badge>
+              <span className="text-meta font-normal text-muted-foreground">
+                {formatRelativeTime(report.at)}
+              </span>
+            </Button>
+          </CollapsibleTrigger>
+        </div>
+        <CollapsibleContent>
+          <p
+            className="mt-1 min-w-0 break-words text-meta text-muted-foreground"
+            data-slot="dispatch-older-report-text"
+          >
+            {report.summary}
+          </p>
+        </CollapsibleContent>
+      </Collapsible>
+    </li>
   );
 }
 
@@ -516,6 +702,7 @@ const DELIVERY_VARIANT = {
   rejected: "destructive",
   declared: "warn",
   unverified: "outline",
+  reminded: "warn",
   unreported: "destructive",
 } as const satisfies Record<
   DeliveryState,
@@ -563,6 +750,13 @@ function DeliveryLine({ delivery }: { delivery: MemberDelivery }) {
           size="sm"
           data-slot="dispatch-delivery"
           data-state={state}
+          title={
+            state === "reminded" && delivery.remindedAt !== null
+              ? t("coordinator.delivery.remindedAt", {
+                  time: formatRelativeTime(delivery.remindedAt),
+                })
+              : undefined
+          }
         >
           {t(`coordinator.delivery.${state}`, {
             count: Math.max(1, delivery.attempts),
