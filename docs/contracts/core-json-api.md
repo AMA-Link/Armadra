@@ -7009,3 +7009,42 @@ core 不读、不改冲突内容。
 ### 138.8 文本
 
 `SKILLS_REVISION` 33：协调者一节加 `integrate` 的用法、冲突后怎么续、`notify --purpose result` 带集成分支（主技能正文不加，受「比拆分前短 40%」的限制）；ama 协调者段加 `canvas_integrate` 一句；`armadra-hook canvas` 用法与 MCP 清单加 `integrate` / `canvas_integrate`（`execute` 类）。
+
+## 140. 成员加帮手：`helpers` 三档、`open-agent --helper`、帮手的账本行与回流（`#1124`，总 Issue `#1126`）
+
+迁移 `0080_task_run_helpers.sql`：`workflow_task_runs` 加 `helpers`（空 = `off`）、`helper_role`（`verifier` / `writer`，空 = 不是帮手）、`parent_task_id`、`root_node_id`、`depth`（缺省 1），与 `(root_node_id, status)`、`(parent_task_id)` 两个索引。
+
+### 140.1 档位
+
+- 节点设置 `data.agent.helpers`：`off`（缺省）/ `verifier` / `any`，是这个节点派出去的成员的**上限**，只有人能改（节点设置对话框），画布动词改不到。
+- 派发时 `open-agent` / `team` 的 `--helpers off|verifier|any`（`team` 成员段 `|helpers=…`）：不给取上限；高于上限 `400 helpers_exceeds_setting`。结果写进成员任务行，之后不改；成员行的 `root_node_id` 是派发它的节点。
+- **每个 `--task` 都有工作项**：`open-agent` 带 `--task` 而没给 `--task-id` 时 core 铸 `item-<13 位>`，所以档位与帮手有处可记；这意味着这类成员由 core 起终端（与带 `--task-id` 的成员同一条路）。
+
+### 140.2 `open-agent --helper verifier|writer`（成员加帮手）
+
+没有新动词。判定在建任何东西之前，按顺序：
+
+1. 调用者没有进行中的、自己是成员的任务行：不是成员，走原路；带了 `--helper` 则 `400 bad_request`。
+2. 行的 `helpers` 为 `off` → `403 helpers_off`；没给 `--helper` → `400 bad_request`；`verifier` 档下要 `writer` → `403 helper_kind_refused`。`team` 对成员一律 `403 helpers_off`。
+3. 上限（常量）：层级 `depth + 1 > 2` → `409 helper_depth`；调用者名下进行中的帮手 ≥ 3 → `409 helper_limit`；同一根协调者下进行中的行 ≥ 12 → `409 run_member_limit`。
+4. 权限模式不得比调用者的宽（`plan < default < auto-edit < full-auto`），否则 `403 permission_mode_escalation`；不给就取调用者的，该 CLI 没有同样窄的模式也是这个码。
+5. 目录：帮手永远在 core 定的目录里（`--worktree` / `--cwd` / `--resume` 给了 `400`）。`verifier` 在派发者检出的一次性快照 worktree 里（带未提交改动，分支 `armadra/<工作项>`），读写记 `read`、不带交付要求，改动不回到作者那里；`writer` 在自己的 worktree，读写记 `write`。建不了 worktree 时：`writer` → `409 helper_worktree_unavailable`；`verifier` 退到计划权限模式，该 CLI 没有计划模式 → `409 helper_readonly_unsupported`。
+
+通过后照常建节点、连 `supervises`（调用者 → 帮手）、排第一条任务。任务行：`coordinator_node_id` = 调用者，`parent_task_id`、`root_node_id`、`depth = 2`、`helper_role`，`helpers` 恒为 `off`，授权继承成员的（`scope` 前加 `helper:`）。答复多 `helper: { role, parent }`。
+
+### 140.3 归属、回流与权力
+
+- 帮手的 `report` / `handback` / `task-done` / `stalled` / `limited` 事件写给**加它的成员**（它是行的协调者）；成员空闲时收到的卡片首行写「你的帮手的事件」。下级回流因 `coordinatedBy` 跳过，不重复。协调者不收帮手的事件。
+- 成员 `report --state ready` 时仍有进行中的帮手 → `409 helpers_running`（先于交付校验；`blocked` / `failed` 不拦）。
+- `canvas items`：根协调者看得到帮手行（`root_node_id = 调用者`），行 JSON 多 `helper: { role, parent }`，列表行末标「帮手 <角色> ← <成员行>」。
+- `interrupt`：根协调者可以停它名下进行中的帮手，不要求直接连线（按节点 id 或标题认，仅限帮手）。
+- 成员的行落 `done` / `failed` / `stopped` 时，它名下进行中的帮手行一并落 `stopped`（`result.result = "parent_ended"`），core 给它们的终端发一次 Escape，节点留在画布上。
+- 审批与额度：帮手的权限提示只交给人；每个帮手用它那家 CLI 自己的账户，只计入运行的成员上限。
+
+### 140.4 任务行与页面
+
+`GET /api/workflows/tasks` 每行可选 `helpers`（`verifier` / `any`，`off` 不带）与 `helper: { role, parentTaskId, depth }`。分派抽屉把帮手行缩进挂在加它的成员那一行下面，不参与按类排序。节点设置对话框多一组 `helpers` 三档开关。
+
+### 140.5 文本
+
+`SKILLS_REVISION` 加一（35）：`worker` 参考加「帮手」一节，`coordinator` 参考加 `--helpers` 一条；任务前缀按档位多一句（`off` 的前缀一字不改），帮手的前缀带「You are a helper of …」；ama 指令加一段，`task` 的 `helper` 字段转成 `--helper`；MCP 动词表给 `open-agent` 加 `helper`，给 `open-agent` / `team` 加 `helpers`。
