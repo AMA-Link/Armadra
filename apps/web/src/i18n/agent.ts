@@ -33,6 +33,15 @@ const zh = {
   "agent.stall.stalled": "停滞",
   "agent.stall.idleWaiting": "空等",
   "agent.stall.needsHuman": "久未处理",
+  "agent.stall.allWaiting": "全员空等",
+
+  /* 额度、限流、未登录（契约 §133）：`blocked` 但没有审批可答。 */
+  "agent.limit.quota": "额度用尽",
+  "agent.limit.rate_limited": "被限流",
+  "agent.limit.auth": "未登录",
+  "agent.limit.suspect.quota": "疑似额度用尽",
+  "agent.limit.suspect.rate_limited": "疑似被限流",
+  "agent.limit.suspect.auth": "疑似未登录",
 } as const;
 
 const en: Record<keyof typeof zh, string> = {
@@ -62,6 +71,14 @@ const en: Record<keyof typeof zh, string> = {
   "agent.stall.stalled": "Stalled",
   "agent.stall.idleWaiting": "Idle, no result",
   "agent.stall.needsHuman": "Waiting too long",
+  "agent.stall.allWaiting": "All waiting",
+
+  "agent.limit.quota": "Out of quota",
+  "agent.limit.rate_limited": "Rate limited",
+  "agent.limit.auth": "Signed out",
+  "agent.limit.suspect.quota": "Maybe out of quota",
+  "agent.limit.suspect.rate_limited": "Maybe rate limited",
+  "agent.limit.suspect.auth": "Maybe signed out",
 };
 
 export const agent: MessageModule = { "zh-CN": zh, en };

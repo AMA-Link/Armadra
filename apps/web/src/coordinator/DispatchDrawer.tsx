@@ -331,6 +331,16 @@ function MemberRow({
           </ItemDescription>
         ) : null}
       </ItemContent>
+      {member.blockReason !== undefined ? (
+        <Badge
+          variant="outline"
+          size="sm"
+          data-slot="dispatch-limit"
+          data-reason={member.blockReason}
+        >
+          {t(`agent.limit.${member.blockReason}`)}
+        </Badge>
+      ) : null}
       {member.stalled !== undefined ? (
         <Badge
           variant="outline"
@@ -443,6 +453,7 @@ export function DispatchDrawer() {
   const model = React.useMemo(() => {
     const states: Record<string, (typeof statuses)[string]["state"]> = {};
     const stalled: Record<string, (typeof statuses)[string]["stalled"]> = {};
+    const limits: Record<string, (typeof statuses)[string]["blockReason"]> = {};
     // 只取当前源的那些，键还原成节点 id。
     const here = activeSourceId();
     for (const [key, status] of Object.entries(statuses)) {
@@ -450,6 +461,8 @@ export function DispatchDrawer() {
       if (sourceId === here) {
         states[id] = status.state;
         stalled[id] = status.stalled;
+        limits[id] =
+          status.state === "blocked" ? status.blockReason : undefined;
       }
     }
     return buildDispatch({
@@ -459,6 +472,7 @@ export function DispatchDrawer() {
       tasks: tasks.data ?? [],
       states,
       stalled,
+      limits,
       now,
     });
   }, [coordinatorId, document, tasks.data, statuses, now]);
