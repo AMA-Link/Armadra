@@ -163,16 +163,18 @@ export function VirtualTurnList<T>({
         </div>
       </div>
       {away && (
-        <Button
-          variant="outline"
-          size="icon-sm"
-          aria-label={t("timeline.toBottom")}
-          data-slot="timeline-to-bottom"
-          className="absolute right-3 bottom-3 rounded-pill shadow-overlay"
-          onClick={toBottom}
-        >
-          <ArrowDown />
-        </Button>
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 mx-auto flex max-w-(--timeline-measure) justify-end px-3 @min-[640px]/timeline:px-6">
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={t("timeline.toBottom")}
+            data-slot="timeline-to-bottom"
+            className="pointer-events-auto rounded-pill shadow-overlay"
+            onClick={toBottom}
+          >
+            <ArrowDown />
+          </Button>
+        </div>
       )}
     </div>
   );

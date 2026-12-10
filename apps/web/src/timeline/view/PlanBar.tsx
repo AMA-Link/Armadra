@@ -1,4 +1,11 @@
-import { ArrowDown, ArrowUp, ChevronDown, Minus } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  Circle,
+  CircleCheck,
+  Minus,
+} from "lucide-react";
 import type {
   TimelineItem,
   TimelinePlanEntry,
@@ -10,7 +17,8 @@ import { cn } from "@/lib/cn";
 import { Button } from "@/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { Progress } from "@/ui/progress";
-import { StatusDot, type StatusTone } from "@/ui/status-pill";
+import { Spinner } from "@/ui/spinner";
+import type { StatusTone } from "@/ui/status-pill";
 
 /** 条目里最新的一份计划（计划整份替换，取最后一条）；没有返回 `null`。 */
 export function latestPlan(
@@ -43,9 +51,25 @@ export function toneOfEntry(status: string | undefined): StatusTone {
   return "queued";
 }
 
-function EntryDot({ status }: { status: string | undefined }) {
+/** 16px 的状态图标：完成是对勾圆、进行中是转圈、未开始是空心圆；形状本身就是第二通道。 */
+function EntryIcon({ status }: { status: string | undefined }) {
   const tone = toneOfEntry(status);
-  return <StatusDot tone={tone} size={6} pulse={false} />;
+  return (
+    <span
+      aria-hidden
+      data-slot="timeline-plan-icon"
+      data-tone={tone}
+      className="flex size-4 shrink-0 items-center justify-center"
+    >
+      {tone === "done" ? (
+        <CircleCheck className="size-4 text-success-text" />
+      ) : tone === "working" ? (
+        <Spinner size={12} className="text-muted-foreground" />
+      ) : (
+        <Circle className="size-4 text-faint" />
+      )}
+    </span>
+  );
 }
 
 const PRIORITY_ICONS = {
@@ -93,54 +117,56 @@ export function PlanBar({
   const { done, total, current } = planProgress(plan.entries);
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          data-slot="timeline-plan-bar"
-          aria-label={t("timeline.plan")}
-          className={cn(
-            "w-full min-w-0 justify-start gap-2 px-2 font-normal",
-            className,
-          )}
-        >
-          <EntryDot status={current?.status} />
-          <span className="min-w-0 flex-1 truncate text-left text-meta">
-            {current?.content}
-          </span>
-          <Progress
-            variant="ticks"
-            tone="brand"
-            value={(done / total) * 100}
-            aria-hidden
-            className="w-24 shrink-0"
-          />
-          <span
-            data-numeric
-            className="shrink-0 font-mono text-caption text-muted-foreground"
+      <div className="mx-auto w-full max-w-(--timeline-measure) px-3 @min-[640px]/timeline:px-6">
+        <PopoverTrigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            data-slot="timeline-plan-bar"
+            aria-label={t("timeline.plan")}
+            className={cn(
+              "w-full min-w-0 justify-start gap-2 px-1.5 font-normal",
+              className,
+            )}
           >
-            {done} / {total}
-          </span>
-          <ChevronDown className="text-muted-foreground" />
-        </Button>
-      </PopoverTrigger>
+            <EntryIcon status={current?.status} />
+            <span className="min-w-0 flex-1 truncate text-left text-meta">
+              {current?.content}
+            </span>
+            <Progress
+              variant="ticks"
+              tone="brand"
+              value={(done / total) * 100}
+              aria-hidden
+              className="w-24 shrink-0"
+            />
+            <span
+              data-numeric
+              className="shrink-0 font-mono text-caption text-muted-foreground"
+            >
+              {done} / {total}
+            </span>
+            <ChevronDown className="text-muted-foreground" />
+          </Button>
+        </PopoverTrigger>
+      </div>
       <PopoverContent
         side="top"
         align="start"
         className="max-h-64 w-80 gap-1 p-2"
       >
-        <ul data-slot="timeline-plan-list" className="flex flex-col gap-1">
+        <ul data-slot="timeline-plan-list" className="flex flex-col gap-1.5">
           {plan.entries.map((entry, index) => (
             <li
               key={index}
               data-status={entry.status}
-              className="flex items-start gap-2 text-meta [&>[data-slot=status-dot]]:mt-[5px]"
+              className="flex items-start gap-2 text-body"
             >
-              <EntryDot status={entry.status} />
+              <EntryIcon status={entry.status} />
               <span
                 className={
                   entry.status === "completed"
-                    ? "min-w-0 flex-1 text-muted-foreground line-through"
+                    ? "min-w-0 flex-1 text-muted-foreground"
                     : "min-w-0 flex-1"
                 }
               >
