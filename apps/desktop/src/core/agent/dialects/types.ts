@@ -1,3 +1,4 @@
+import type { AgentBlockReason } from "@armadra/shared";
 import type { AcpAdapter } from "../../acp/adapters";
 
 /**
@@ -49,6 +50,19 @@ export interface PromptSignature extends SignatureOrigin {
   readonly pattern: RegExp;
 }
 
+/**
+ * 一条「错误文本 → 额度 / 限流 / 未登录」的特征（Armadra#1123，契约 §133）。
+ * `verified` 为真才允许据此改状态；为假只在节点头显示「疑似」，不改状态、不进阶段、
+ * 不写事件。`source` 同 {@link SignatureOrigin}：写明版本与出处，装机后回来核实。
+ */
+export interface LimitSignature extends SignatureOrigin {
+  /** 稳定的标识，进追溯与日志：`<cli>.<特征>`。 */
+  readonly id: string;
+  /** 错误文本（一行，已小写化前的原文）的特征。 */
+  readonly pattern: RegExp;
+  readonly reason: AgentBlockReason;
+}
+
 /** 一家 CLI 登记的全部画面特征（含没核实的）。 */
 export interface ScreenSignatures {
   readonly dialogs: readonly DialogSignature[];
@@ -65,6 +79,8 @@ export interface AgentDialect {
   readonly approvalKeys: { readonly allow: string; readonly deny: string };
   /** 画面特征；缺席 = 没有登记（这家整条画面门不跑）。 */
   readonly screen?: ScreenSignatures;
+  /** 错误文本特征（`agent/limit-reason.ts::classifyLimit` 查）；缺席 = 只有通用词组。 */
+  readonly limits?: readonly LimitSignature[];
   /** 状态通道（`hook` / `extension` / `transcript`）；缺席 = 没有适配。 */
   readonly stateSource?: string;
   /** 启动闸策略；缺席 = 不排队。 */

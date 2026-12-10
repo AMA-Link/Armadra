@@ -13,6 +13,7 @@ export type {
   AgentDialect,
   DialogSignature,
   GatePolicy,
+  LimitSignature,
   PromptSignature,
   ScreenSignatures,
   SignatureOrigin,
