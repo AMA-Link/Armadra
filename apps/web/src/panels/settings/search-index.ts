@@ -74,7 +74,11 @@ export const SETTINGS_SEARCH: Readonly<Record<string, readonly string[]>> = {
     "settings.shortcut.transfer",
   ],
   agents: ["agents.row.mode", "integration.row.canvasAgents"],
-  customAgents: ["settings.customAgent.base", "settings.customAgent.env"],
+  customAgents: [
+    "settings.customAgent.base",
+    "settings.customAgent.env",
+    "settings.customAgent.kind",
+  ],
   sessions: [
     "settings.autoTitle.label",
     "settings.conversations.scope",

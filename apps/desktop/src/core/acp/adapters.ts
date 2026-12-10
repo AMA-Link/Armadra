@@ -12,13 +12,15 @@ import {
 import type { AcpExtRequestSpec } from "./ext-requests";
 import { type AcpSessionMeta } from "./session-meta";
 import { DIALECTS } from "../agent/dialects";
-import { storedDegraded, storedProbe } from "../agent/probe";
+import { UNVERSIONED, storedDegraded, storedProbe } from "../agent/probe";
 import { type PermissionMode, PERMISSION_MODES } from "../agent/launch";
 import {
   type AgentId,
   type AgentSettings,
   baseAgent,
   customAgent,
+  isAcpCustom,
+  type CustomAgent,
 } from "../agent/registry";
 
 /**
@@ -71,7 +73,7 @@ export { systemPromptAppendMeta } from "./session-meta";
 
 export interface AcpAdapter {
   /** 内置 id、目录 id（`acp:<名>`）；`ama` 在 core 的注册表补上之前单列（G1-7）。 */
-  readonly agentId: AgentId | CatalogAgentId | "ama";
+  readonly agentId: AgentId | CatalogAgentId | `custom:${string}` | "ama";
   readonly support: AcpSupport;
   /** 在补齐过的 PATH 上找的程序名。 */
   readonly program: string;
@@ -319,9 +321,55 @@ export function catalogAdapterOf(entry: CatalogAgent): AcpAdapter {
   );
 }
 
+/** 自定义 ACP 条目里人声明的两位，减去运行里失败过的，剩下生效的。 */
+export interface CustomAcpEffective {
+  readonly mcp: boolean;
+  readonly load: boolean;
+}
+
 /**
- * 这个 Agent 以 ACP 起时用哪一行适配器。次序：内置 → 目录 → 借内置的自定义。
- * 自定义 ACP Agent（A3）在目录之后、借内置之前插入。`custom:` 条目借它基础 CLI 的；基础
+ * 自己说 ACP 的自定义条目的适配器行（设计 §2.4）：纯函数。没有 `verified` 位，能力
+ * 就是人声明的两位（缺省都假）与失败记录的交集；其余一律最保守：只有 `default`
+ * 模式、没有登录探测、没有注入、会话 id 对不上 CLI 自己的。命令只是一个程序，
+ * 参数是数组，起进程不经 shell。环境变量由会话层并入子进程，不放在这一行里。
+ */
+export function customAcpAdapter(
+  custom: Pick<CustomAgent, "id" | "launchCmd" | "args">,
+  effective: CustomAcpEffective,
+): AcpAdapter {
+  const modes = Object.fromEntries(
+    PERMISSION_MODES.map((mode) => [mode, mode === "default" ? {} : null]),
+  ) as AcpAdapter["modes"];
+  return {
+    agentId: custom.id as `custom:${string}`,
+    support: "native",
+    program: custom.launchCmd,
+    args: [...(custom.args ?? [])],
+    sessionId: "opaque",
+    resume: effective.load ? "load" : "none",
+    modes,
+    injection: { mcp: effective.mcp, reuse: [] },
+    expectedProcess: [
+      custom.launchCmd.split(/[/\\]/).pop() ?? custom.launchCmd,
+    ],
+    canvasTools: effective.mcp ? "mcp" : "none",
+  };
+}
+
+/** 声明的位减去这一版（没读出版本就是 {@link UNVERSIONED}）上失败过的。 */
+export function customAcpEffective(custom: CustomAgent): CustomAcpEffective {
+  const version = storedProbe(custom.id)?.version ?? UNVERSIONED;
+  const failures = storedDegraded(custom.id);
+  const failed = failures?.version === version ? failures.bits : [];
+  return {
+    mcp: custom.acp?.mcp === true && !failed.includes("mcp"),
+    load: custom.acp?.load === true && !failed.includes("load"),
+  };
+}
+
+/**
+ * 这个 Agent 以 ACP 起时用哪一行适配器。次序：内置 → 目录 → 自己说 ACP 的自定义 →
+ * 借内置的自定义。`custom:` 条目借它基础 CLI 的；基础
  * CLI 自己就是 ACP 入口（`native`）时，条目的启动程序与参数顶替表里的程序——
  * 一个包装了 `opencode` 的自定义条目，它的 ACP 入口就是那个包装。
  */
@@ -331,6 +379,10 @@ export function adapterFor(
 ): AcpAdapter | undefined {
   const listed = catalogAgent(agentId);
   if (listed !== undefined) return catalogAdapterOf(listed);
+  const own = customAgent(settings, agentId);
+  if (own !== undefined && isAcpCustom(own)) {
+    return customAcpAdapter(own, customAcpEffective(own));
+  }
   const adapter = acpAdapter(baseAgent(settings, agentId));
   if (adapter === undefined) return undefined;
   const custom = customAgent(settings, agentId);

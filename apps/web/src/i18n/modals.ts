@@ -136,6 +136,11 @@ export const modals: MessageModule = {
     "settings.customAgent.args": "参数",
     "settings.customAgent.env": "环境变量",
     "settings.customAgent.base": "基础 Agent", // i18n-exempt
+    "settings.customAgent.kind": "类型",
+    "settings.customAgent.kind.cli": "CLI", // i18n-exempt
+    "settings.customAgent.kind.acp": "ACP", // i18n-exempt
+    "settings.customAgent.acpMcp": "画布工具",
+    "settings.customAgent.acpLoad": "恢复会话",
     "settings.customAgent.delete": "删除",
     "settings.customAgent.deleteTitle": "删除 {name}？",
     "settings.customAgent.invalid": "填写有误",
@@ -428,6 +433,11 @@ export const modals: MessageModule = {
     "settings.customAgent.args": "Arguments",
     "settings.customAgent.env": "Environment",
     "settings.customAgent.base": "Base agent",
+    "settings.customAgent.kind": "Type",
+    "settings.customAgent.kind.cli": "CLI",
+    "settings.customAgent.kind.acp": "ACP",
+    "settings.customAgent.acpMcp": "Canvas tools",
+    "settings.customAgent.acpLoad": "Resume sessions",
     "settings.customAgent.delete": "Delete",
     "settings.customAgent.deleteTitle": "Delete {name}?",
     "settings.customAgent.invalid": "Check the fields",

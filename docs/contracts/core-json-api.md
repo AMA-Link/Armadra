@@ -7321,6 +7321,19 @@ owner 的配对设备会话才答（否则 `403 host_forbidden`）：`{ enabled:
 - **驱动**：目录家只有 ACP 驱动。`POST /api/acp/nodes/{nodeId}/driver` 切到 `terminal` 答 400 `driver_unsupported`；`newNodeView` 对目录家恒返回 `{ driver: "acp" }`，指定终端形态答 `driver_unsupported`，带首任务而 ACP 入口没装答 `target_surface_unsupported`。
 - `canvas/validation.ts::validAgentId` 认 `acp:<名>` 的写法（与 `agentIdSchema` 一致），目录节点才存得进画布。
 
+### 145.7 用户自定义 ACP Agent（批 A3）
+
+设计：`agent-catalog-acp.md` §2.4、§11.1 的 A3。无迁移、协议 minor 不变。
+
+- **形状**：`settings.agents.custom[]` 的条目多可省字段 `kind: "cli" | "acp"`（缺省 `cli`，即原来的形状，序列化逐字节不变）。`kind: "acp"` 的条目用 `launchCmd`（只是一个程序：路径或 PATH 上的名字）、`args`（数组）、`env`、`label`、`color`，另有 `acp: { mcp, load }`，两位都缺省为假，由人自己打开；不要求也不写 `baseAgent`，`promptMode`、`permissionMode`、`disabledCapabilities` 被忽略。未知的 `kind` 读成 `cli`。
+- **命令不经 shell**：`kind: "acp"` 的 `launchCmd` 含换行、空字节或 `;` `&` `|` `<` `>` `$` 与反引号一律不收（共享层 schema 拒绝，core 清洗时丢掉整条）；参数只走 `args` 数组。`cli` 条目照旧。
+- **适配器行**：`acp/adapters.ts::customAcpAdapter(custom, effective)`，纯函数：`support: native`、`sessionId: opaque`、`resume` 随 `load`、`modes` 只有 `default`、`injection: { mcp, reuse: [] }`、`canvasTools` 随 `mcp`、没有 `sessionMeta`。`adapterFor` 的次序：内置 → 目录 → `kind: "acp"` 的自定义 → 借内置的自定义。生效值 = 声明的位减去失败记录（`agent/probe.ts` 的 `storedDegraded`，挂在探测到的版本上；程序不报版本时挂在占位版本 `unversioned` 上）。
+- **注册表**：core 里 `baseAgent(settings, id)` 对 ACP 条目答 id 自己；`hasCapability` 只认人打开的位（`mcp` → `contextLink`、`browser`；`load` → `resume`），其余都没有；`capabilityOn` 没打开的位答 `disabled`，打开但失败过答 `no_canvas_tools`。`agents.list` 的行 `kind: "custom"`、没有 `baseAgent`，`capabilities` 同上，**不回传环境变量**（键值都不回）。
+- **失败记录与登录记忆**：`acp/host.ts` 对「只说 ACP 的家」（目录家与 ACP 自定义条目，`agent/probe.ts::acpOnlyAgent`）记 `load` / `mcp` 失败、写登录记忆、被拒的 `mcpServers` 降级重试一次、对端协议版本非 1 时答 `acp_protocol_unsupported`。借内置家的自定义条目不受影响。
+- **驱动与派活**：ACP 条目只有 ACP 驱动（同目录家）：`POST /api/acp/nodes/{nodeId}/driver` 切 `terminal` 与指定终端形态都答 400 `driver_unsupported`。`newNodeView` 带首任务（`open-agent --task`、`team`）而 `contextLink` 不成立（`mcp` 没打开、或这一版 `mcp` 失败过）时答 400 `target_surface_unsupported`：没有画布工具的成员报不了结果；人新建的空节点不受影响。目录家同一规则。
+- **环境变量**：键必须 `^[A-Z_][A-Z0-9_]*$` 且不以 `ARMADRA_` 开头，值至多 4 KiB；并进 ACP 子进程环境（`acp/index.ts`，原来 `custom:` 条目就这样），不写日志、不进 `agents.list`、不放在启动行上。存储与现有 `custom:` 条目一致（本机设置文档）。
+- **页面**：设置 › 自定义 Agent 的表单多 `类型` 选择（CLI / ACP）；选 ACP 时隐藏基础 Agent 与能力继承，多 `画布工具`、`恢复会话` 两个开关。设置页 Agent 列表与导航徽标不把 `kind: "custom"` 的行当内置家。
+
 ## 146. 分派抽屉读更早的报告：`coordinator.reports`（`#1141`，总 Issue `#1145`）
 
 > 状态：实施契约（会话界面改版 E1）。没有迁移；只读，只加不改，协议版本不变。

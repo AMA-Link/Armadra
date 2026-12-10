@@ -10,11 +10,15 @@
  *   --reject-mcp        带了非空 `mcpServers` 的 `session/new` 答 -32602
  *   --log=<path>        每个请求追加一行 JSON（方法名、`mcpServers` 条数）
  *   --env=<NAME>        `initialize` 的日志行里带上这个环境变量的值
+ *
+ * 一轮对话（`session/prompt`，端到端探针用）：回 `echo: <文本>` 然后 `end_turn`；文本里
+ * 有 `[permission]` 时先发一次 `session/request_permission`（一个 `allow`、一个
+ * `reject`），答完回 `answered <optionId>`。
  */
 
 import { appendFileSync } from "node:fs";
 
-import { JsonRpcPeer, RpcError } from "@armadra/agent/acp";
+import { ACP_METHODS, JsonRpcPeer, RpcError } from "@armadra/agent/acp";
 
 const flags = new Map(
   process.argv.slice(2).map((arg) => {
@@ -70,6 +74,41 @@ const peer = new JsonRpcPeer({
         if (flags.has("load-fail"))
           throw new RpcError(-32002, "no such session");
         return {};
+      case "session/prompt": {
+        const sessionId = params.sessionId;
+        const text = (params.prompt ?? [])
+          .map((block) => (block.type === "text" ? block.text : ""))
+          .join("");
+        const say = (line) =>
+          peer.notify(ACP_METHODS.sessionUpdate, {
+            sessionId,
+            update: {
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: line },
+            },
+          });
+        if (text.includes("[permission]")) {
+          const answer = await peer.request(ACP_METHODS.requestPermission, {
+            sessionId,
+            toolCall: {
+              toolCallId: "call-1",
+              title: "Write note.txt",
+              kind: "edit",
+              status: "pending",
+            },
+            options: [
+              { optionId: "allow", name: "Allow", kind: "allow_once" },
+              { optionId: "reject", name: "Reject", kind: "reject_once" },
+            ],
+          });
+          await say(
+            `answered ${answer.outcome.optionId ?? answer.outcome.outcome}`,
+          );
+        } else {
+          await say(`echo: ${text}`);
+        }
+        return { stopReason: "end_turn" };
+      }
       default:
         throw new RpcError(-32601, method);
     }

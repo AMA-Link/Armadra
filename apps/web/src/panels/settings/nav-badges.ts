@@ -37,7 +37,9 @@ export function useSettingsNavBadges(visible: ReadonlySet<string>): NavBadges {
   const builtins = React.useMemo(
     () =>
       agentsVisible
-        ? (agents.data ?? []).filter((agent) => !agent.baseAgent)
+        ? (agents.data ?? []).filter(
+            (agent) => !agent.baseAgent && agent.kind !== "custom",
+          )
         : [],
     [agentsVisible, agents.data],
   );

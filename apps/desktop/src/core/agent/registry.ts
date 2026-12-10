@@ -374,6 +374,33 @@ export interface CustomAgent {
    * put on the launch line (设计 `agent-delivery.md` §8.2 E2).
    */
   readonly promptMode?: "argv" | "flag-prompt" | "stdin-after-start";
+  /** 缺席 = `cli`（借内置家）；`acp` 自己说 ACP，不借内置家（契约 §145.7）。 */
+  readonly kind?: "acp";
+  /** 只在 `kind: "acp"` 时有：人自己声明的 `mcp`、`load`，缺省都假。 */
+  readonly acp?: { readonly mcp: boolean; readonly load: boolean };
+}
+
+/** 这个 `custom:` 条目是自己说 ACP 的那种吗。 */
+export function isAcpCustom(custom: CustomAgent | undefined): boolean {
+  return custom?.kind === "acp";
+}
+
+/**
+ * 自己说 ACP 的自定义条目声明的能力：只有人打开的才算（没有 `verified` 位，默认
+ * 保守）。画布通道（`contextLink`、`browser`）随 `mcp`，接回随 `load`。
+ */
+export function acpCustomCapabilities(
+  custom: CustomAgent,
+): readonly AgentCapability[] {
+  return [
+    ...(custom.acp?.mcp === true
+      ? ([
+          "contextLink",
+          "browser",
+        ] as const satisfies readonly AgentCapability[])
+      : []),
+    ...(custom.acp?.load === true ? (["resume"] as const) : []),
+  ];
 }
 
 /** The settings this domain reads. Injected, so a test can pass a literal. */
@@ -503,6 +530,11 @@ export function hasCapability(
   }
   const custom = customAgent(settings, agentId);
   if (custom === undefined) return false;
+  if (isAcpCustom(custom)) {
+    return acpCustomCapabilities(custom).includes(
+      capability as AgentCapability,
+    );
+  }
   const base = definition(custom.baseAgent);
   if (base === undefined) return false;
   if (!base.capabilities.includes(capability as AgentCapability)) return false;
@@ -607,6 +639,19 @@ export function catalogInfo(
  * the canvas; `settings.color` is only the settings-page dot.
  */
 export function customInfo(custom: CustomAgent): AgentInfo {
+  if (isAcpCustom(custom)) {
+    return {
+      id: custom.id,
+      label: custom.label,
+      color: custom.color ?? "#a78bfa",
+      launchCmd: custom.launchCmd,
+      promptMode: "argv",
+      capabilities: [...acpCustomCapabilities(custom)],
+      args: [...(custom.args ?? [])],
+      kind: "custom",
+      ...located(custom.launchCmd),
+    };
+  }
   const base = definition(custom.baseAgent);
   const disabled = custom.disabledCapabilities ?? [];
   const info: AgentInfo = {

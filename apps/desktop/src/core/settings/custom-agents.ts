@@ -12,6 +12,7 @@
  */
 
 import {
+  ACP_LAUNCH_FORBIDDEN,
   bareLaunchOf,
   isCatalogAgentId,
   supportsBareLaunch,
@@ -88,6 +89,13 @@ export interface CustomAgent {
   readonly disabledCapabilities: readonly string[];
   /** Overrides the base adapter's prompt shape; absent means "inherit". */
   readonly promptMode?: PromptMode;
+  /**
+   * 缺席 = `cli`（今天的形状：借内置家）。`acp`（契约 §145.7）自己说 ACP：不借内置家，
+   * 内存里的 `baseAgent` 就是 id 本身，`disabledCapabilities` 恒空。
+   */
+  readonly kind?: "acp";
+  /** 只在 `kind: "acp"` 时有：人自己声明的两位，缺省都假。 */
+  readonly acp?: { readonly mcp: boolean; readonly load: boolean };
 }
 
 /**
@@ -136,8 +144,17 @@ export function sanitizeCustomAgent(raw: JsonValue): CustomAgent | undefined {
   if (launchCmd.length > MAX_CUSTOM_COMMAND) return undefined;
   if (/[\n\r\0]/.test(launchCmd)) return undefined;
 
-  const baseAgent = trimmed(raw, "baseAgent") ?? DEFAULT_BASE_AGENT;
-  if (!(BUILTIN_AGENT_IDS as readonly string[]).includes(baseAgent)) {
+  const acpKind = raw.kind === "acp";
+  // ACP 条目的命令只是一个程序：参数另放数组，不经 shell，拼接符一律不收。
+  if (acpKind && ACP_LAUNCH_FORBIDDEN.test(launchCmd)) return undefined;
+
+  const baseAgent = acpKind
+    ? id
+    : (trimmed(raw, "baseAgent") ?? DEFAULT_BASE_AGENT);
+  if (
+    !acpKind &&
+    !(BUILTIN_AGENT_IDS as readonly string[]).includes(baseAgent)
+  ) {
     return undefined;
   }
 
@@ -178,25 +195,43 @@ export function sanitizeCustomAgent(raw: JsonValue): CustomAgent | undefined {
   }
 
   const rawDisabled = raw.disabledCapabilities;
-  const disabledCapabilities = Array.isArray(rawDisabled)
-    ? rawDisabled
-        .filter(
-          (value): value is string =>
-            typeof value === "string" &&
-            (AGENT_CAPABILITIES as readonly string[]).includes(value),
-        )
-        .slice(0, AGENT_CAPABILITIES.length)
-    : [];
+  const disabledCapabilities = acpKind
+    ? []
+    : Array.isArray(rawDisabled)
+      ? rawDisabled
+          .filter(
+            (value): value is string =>
+              typeof value === "string" &&
+              (AGENT_CAPABILITIES as readonly string[]).includes(value),
+          )
+          .slice(0, AGENT_CAPABILITIES.length)
+      : [];
 
   // An unreadable value inherits the base's shape rather than dropping the
   // agent: "I do not understand this field" is not a reason to make the CLI
   // unstartable.
   const rawPromptMode = trimmed(raw, "promptMode");
-  const promptMode = (PROMPT_MODES as readonly string[]).includes(
-    rawPromptMode ?? "",
-  )
-    ? (rawPromptMode as PromptMode)
-    : undefined;
+  const promptMode =
+    !acpKind &&
+    (PROMPT_MODES as readonly string[]).includes(rawPromptMode ?? "")
+      ? (rawPromptMode as PromptMode)
+      : undefined;
+
+  if (acpKind) {
+    const rawAcp = isJsonObject(raw.acp) ? raw.acp : {};
+    return {
+      id,
+      label,
+      color,
+      launchCmd,
+      args,
+      env,
+      baseAgent,
+      disabledCapabilities,
+      kind: "acp",
+      acp: { mcp: rawAcp.mcp === true, load: rawAcp.load === true },
+    };
+  }
 
   return {
     id,
@@ -245,6 +280,11 @@ export function customAgentToJson(agent: CustomAgent): JsonObject {
     args: [...agent.args],
   };
   if (Object.keys(agent.env).length > 0) json.env = { ...agent.env };
+  if (agent.kind === "acp") {
+    json.kind = "acp";
+    json.acp = { mcp: agent.acp?.mcp === true, load: agent.acp?.load === true };
+    return json;
+  }
   json.baseAgent = agent.baseAgent;
   if (agent.disabledCapabilities.length > 0) {
     json.disabledCapabilities = [...agent.disabledCapabilities];

@@ -10,6 +10,7 @@ import {
   type AgentSettings,
   baseAgent,
   customAgent,
+  isAcpCustom,
   resolveCommand,
 } from "../../agent/registry";
 import { capabilityOn } from "../../agent/node-capability";
@@ -75,7 +76,11 @@ export function newNodeView(
 ): { driver?: AgentDriver; view?: AgentView } {
   // 目录家只有 ACP 驱动（设计 D2）：指定终端形态直接拒绝；其余恒走 ACP，不看
   // 用户的默认视图偏好。适配器程序没装时带着任务建节点同样当场拒绝。
-  if (catalogAgent(agentId) !== undefined) {
+  // 自己说 ACP 的自定义条目（契约 §145.7）同理：没有终端启动行与画面特征。
+  if (
+    catalogAgent(agentId) !== undefined ||
+    isAcpCustom(customAgent(settings, agentId))
+  ) {
     if (options.surface === "terminal") {
       throw new Refused(
         400,
@@ -88,6 +93,19 @@ export function newNodeView(
         400,
         "target_surface_unsupported",
         `${agentId} 的 ACP 入口在这台机器上不可用；先装好它再派任务。`,
+      );
+    }
+    // 没有画布工具（`mcp` 没打开或失败过）的成员报不了结果：派活当场拒绝，宁可
+    // 少一个能派的（设计 D4）。人新建的空节点不受影响。
+    if (
+      options.withTask === true &&
+      capabilityOn(settings, { agentId, driver: "acp" }, "contextLink") !==
+        undefined
+    ) {
+      throw new Refused(
+        400,
+        "target_surface_unsupported",
+        `${agentId} 的 ACP 会话没有画布工具，收不到任务也报不了结果；先在设置里打开画布工具，或去掉任务只开一个空节点。`,
       );
     }
     return { driver: "acp" };

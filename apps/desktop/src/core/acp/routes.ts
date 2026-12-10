@@ -10,8 +10,9 @@
 
 import type { DatabaseSync } from "node:sqlite";
 
-import { MAX_ACP_ATTACHMENTS, catalogAgent } from "@armadra/shared";
+import { MAX_ACP_ATTACHMENTS } from "@armadra/shared";
 
+import { acpOnlyAgent } from "../agent/probe";
 import {
   agentRoleOf,
   canvasLaunchLine,
@@ -884,7 +885,7 @@ export function installRoutes(context: CoreContext, deps: AcpRouteDeps): void {
       driver === "terminal" &&
       nodeAgent !== null &&
       nodeAgent !== undefined &&
-      catalogAgent(nodeAgent) !== undefined
+      acpOnlyAgent(nodeAgent)
     ) {
       throw domain(
         400,

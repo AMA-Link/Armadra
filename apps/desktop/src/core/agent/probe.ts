@@ -29,6 +29,7 @@ import { parseCustomAgents } from "../settings/custom-agents";
 import { isJsonObject } from "../settings/local";
 import {
   AGENT_CATALOG,
+  catalogAgent,
   type CatalogDegraded,
   CATALOG_VERIFIED_BITS,
 } from "@armadra/shared";
@@ -237,6 +238,23 @@ export function storedDegraded(agentId: string): CatalogDegraded | undefined {
   );
   return { version: degraded.version, bits };
 }
+
+/**
+ * 只说 ACP、没有内置转录与终端的家：目录条目，和 `kind: "acp"` 的自定义条目（契约
+ * §145.7）。会话层只对这些记失败与登录、拒绝 ACP v2、被拒 `mcpServers` 时降级重试。
+ */
+export function acpOnlyAgent(agentId: string): boolean {
+  if (catalogAgent(agentId) !== undefined) return true;
+  if (!agentId.startsWith("custom:")) return false;
+  return (
+    parseCustomAgents(settingsDomain()?.settings.snapshot() ?? {}).find(
+      (entry) => entry.id === agentId,
+    )?.kind === "acp"
+  );
+}
+
+/** 读不出版本的自定义 ACP 条目，失败记录挂在这个占位版本上。 */
+export const UNVERSIONED = "unversioned";
 
 /** 记下这一版上失败的位；同一版已记过的并起来，换了版本从头记。 */
 export function rememberDegraded(
