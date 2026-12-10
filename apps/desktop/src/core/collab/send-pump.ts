@@ -54,6 +54,11 @@ export class SendPump {
   private timer: NodeJS.Timeout | undefined;
   private probeTimer: NodeJS.Timeout | undefined;
   private readonly running = new Set<string>();
+  /**
+   * 出队进行中又收到的唤醒：那一次出队的门链可能在唤醒（租约放开、轮末）之前就判过
+   * 了，结果是「租约被占」。不补一次的话，这条唤醒就丢了，排队项要等下一个状态事件。
+   */
+  private readonly again = new Set<string>();
   /** 协调者的批卡片（契约 §93）；退避到点时回到 {@link drain}。 */
   readonly cards = new RouterCards((nodeId) => {
     void this.drain(nodeId);
@@ -172,7 +177,10 @@ export class SendPump {
    * 个答案。这里只保证同一个目标不会有两次并发的出队。
    */
   async drain(targetNodeId: string): Promise<void> {
-    if (this.running.has(targetNodeId)) return;
+    if (this.running.has(targetNodeId)) {
+      this.again.add(targetNodeId);
+      return;
+    }
     const context = this.context();
     if (context === undefined) return;
     // 唤醒在出队**之前**（§5 第 1 条）：它塞的是同一条队列里的一条普通排队
@@ -220,6 +228,7 @@ export class SendPump {
       this.onError(error);
     } finally {
       this.running.delete(targetNodeId);
+      if (this.again.delete(targetNodeId)) void this.drain(targetNodeId);
     }
   }
 
