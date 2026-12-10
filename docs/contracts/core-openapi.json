@@ -76601,6 +76601,103 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "delivery": {
+                                  "type": "object",
+                                  "properties": {
+                                    "item": {
+                                      "type": "string"
+                                    },
+                                    "headOid": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "warnings": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": ["item", "headOid", "warnings"]
+                                },
+                                "integration": {
+                                  "type": "object",
+                                  "properties": {
+                                    "run": {
+                                      "type": "string"
+                                    },
+                                    "branch": {
+                                      "type": "string"
+                                    },
+                                    "head": {
+                                      "type": "string"
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "merged",
+                                        "partial",
+                                        "conflicted"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "merged": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "total": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "check": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "exitCode": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "integer",
+                                                  "minimum": -9007199254740991,
+                                                  "maximum": 9007199254740991
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "timedOut": {
+                                              "type": "boolean"
+                                            }
+                                          },
+                                          "required": ["exitCode", "timedOut"]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "waived": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "run",
+                                    "branch",
+                                    "head",
+                                    "status",
+                                    "merged",
+                                    "total",
+                                    "check",
+                                    "waived"
+                                  ]
                                 }
                               },
                               "required": [
@@ -77022,6 +77119,99 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "delivery": {
+                                "type": "object",
+                                "properties": {
+                                  "item": {
+                                    "type": "string"
+                                  },
+                                  "headOid": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "warnings": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": ["item", "headOid", "warnings"]
+                              },
+                              "integration": {
+                                "type": "object",
+                                "properties": {
+                                  "run": {
+                                    "type": "string"
+                                  },
+                                  "branch": {
+                                    "type": "string"
+                                  },
+                                  "head": {
+                                    "type": "string"
+                                  },
+                                  "status": {
+                                    "enum": ["merged", "partial", "conflicted"],
+                                    "type": "string"
+                                  },
+                                  "merged": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "check": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "exitCode": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "timedOut": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": ["exitCode", "timedOut"]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "waived": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "run",
+                                  "branch",
+                                  "head",
+                                  "status",
+                                  "merged",
+                                  "total",
+                                  "check",
+                                  "waived"
+                                ]
                               }
                             },
                             "required": [
@@ -77387,6 +77577,99 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "delivery": {
+                                "type": "object",
+                                "properties": {
+                                  "item": {
+                                    "type": "string"
+                                  },
+                                  "headOid": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "warnings": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": ["item", "headOid", "warnings"]
+                              },
+                              "integration": {
+                                "type": "object",
+                                "properties": {
+                                  "run": {
+                                    "type": "string"
+                                  },
+                                  "branch": {
+                                    "type": "string"
+                                  },
+                                  "head": {
+                                    "type": "string"
+                                  },
+                                  "status": {
+                                    "enum": ["merged", "partial", "conflicted"],
+                                    "type": "string"
+                                  },
+                                  "merged": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "check": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "exitCode": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "timedOut": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": ["exitCode", "timedOut"]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "waived": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "run",
+                                  "branch",
+                                  "head",
+                                  "status",
+                                  "merged",
+                                  "total",
+                                  "check",
+                                  "waived"
+                                ]
                               }
                             },
                             "required": [
@@ -77730,6 +78013,99 @@
                                   {
                                     "type": "null"
                                   }
+                                ]
+                              },
+                              "delivery": {
+                                "type": "object",
+                                "properties": {
+                                  "item": {
+                                    "type": "string"
+                                  },
+                                  "headOid": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "warnings": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": ["item", "headOid", "warnings"]
+                              },
+                              "integration": {
+                                "type": "object",
+                                "properties": {
+                                  "run": {
+                                    "type": "string"
+                                  },
+                                  "branch": {
+                                    "type": "string"
+                                  },
+                                  "head": {
+                                    "type": "string"
+                                  },
+                                  "status": {
+                                    "enum": ["merged", "partial", "conflicted"],
+                                    "type": "string"
+                                  },
+                                  "merged": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "check": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "exitCode": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "timedOut": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": ["exitCode", "timedOut"]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "waived": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "run",
+                                  "branch",
+                                  "head",
+                                  "status",
+                                  "merged",
+                                  "total",
+                                  "check",
+                                  "waived"
                                 ]
                               }
                             },
@@ -78094,6 +78470,99 @@
                                   {
                                     "type": "null"
                                   }
+                                ]
+                              },
+                              "delivery": {
+                                "type": "object",
+                                "properties": {
+                                  "item": {
+                                    "type": "string"
+                                  },
+                                  "headOid": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "warnings": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": ["item", "headOid", "warnings"]
+                              },
+                              "integration": {
+                                "type": "object",
+                                "properties": {
+                                  "run": {
+                                    "type": "string"
+                                  },
+                                  "branch": {
+                                    "type": "string"
+                                  },
+                                  "head": {
+                                    "type": "string"
+                                  },
+                                  "status": {
+                                    "enum": ["merged", "partial", "conflicted"],
+                                    "type": "string"
+                                  },
+                                  "merged": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "check": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "exitCode": {
+                                            "anyOf": [
+                                              {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "timedOut": {
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": ["exitCode", "timedOut"]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "waived": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "run",
+                                  "branch",
+                                  "head",
+                                  "status",
+                                  "merged",
+                                  "total",
+                                  "check",
+                                  "waived"
                                 ]
                               }
                             },
