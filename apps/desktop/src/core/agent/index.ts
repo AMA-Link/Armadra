@@ -4,6 +4,7 @@ import {
   createControlDispatcher,
   setControlDispatcher,
 } from "../collab/control";
+import { DeliveryCleaner } from "../collab/delivery/cleanup";
 import { runContextLink } from "../collab/context-link";
 import { SendPump, programFreeHook } from "../collab/send-pump";
 import { installCollaborationSkill } from "../collab/skill";
@@ -316,6 +317,15 @@ export function install(context: CoreContext): CollabContext {
     }
   });
   pump.start();
+  // 交付产物（派发基线、缺省 worktree、汇合检出）的回收：任务结束时与定时清扫。
+  const cleaner = new DeliveryCleaner({
+    database: () => assembled?.database,
+    log: (message, detail) => {
+      context.log.info(message, detail);
+    },
+  });
+  cleaner.start();
+  context.onStop?.(() => cleaner.stop());
 
   // A client that was killed mid-wait leaves a pending request and its answer
   // behind, and they contain the tool call the agent wanted to make.

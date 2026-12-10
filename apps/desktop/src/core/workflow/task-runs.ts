@@ -635,6 +635,26 @@ export function reopenRound(
   return Number(changes.changes) > 0;
 }
 
+/**
+ * 任务行落到终态时通知谁（交付产物的回收，Armadra#1141）。一个进程一个听者，没有
+ * 就不通知；听者自己异步干活，不拖结束这一步。
+ */
+let terminalListener: ((taskId: string) => void) | undefined;
+
+export function setTaskTerminalListener(
+  listener: ((taskId: string) => void) | undefined,
+): void {
+  terminalListener = listener;
+}
+
+function notifyTerminal(taskId: string): void {
+  try {
+    terminalListener?.(taskId);
+  } catch {
+    // 回收是尽力而为，不影响任务结束。
+  }
+}
+
 /** 结束一次任务。只有还在 `running` 的才改，答有没有改到。 */
 export function finishTask(
   database: DatabaseSync,
@@ -665,7 +685,12 @@ export function finishTask(
     );
   const done = Number(changes.changes) > 0;
   // 成员结束：它名下的帮手一并停（契约 §140）。
-  if (done) stoppedHelpers.push(...stopHelpersOf(database, taskId, now));
+  if (done) {
+    const stopped = stopHelpersOf(database, taskId, now);
+    stoppedHelpers.push(...stopped);
+    notifyTerminal(taskId);
+    for (const row of stopped) notifyTerminal(row.taskId);
+  }
   return done;
 }
 
