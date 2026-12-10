@@ -100,6 +100,10 @@ export type AcpErrorCode =
   | "acp_not_installed"
   // CLI 本体低于适配器要求的最低版本（`@armadra/shared` 的 `ACP_CLI_FLOOR`）。
   | "acp_cli_outdated"
+  // 目录家要的 Node 区间不满足（PATH 上的 `node`）；不起进程。
+  | "acp_node_outdated"
+  // 对端 `initialize` 答的协议版本不是 1。
+  | "acp_protocol_unsupported"
   // ama 的 pi 桥在 `session/new` 里答的 `error.data.code`：Pi 过旧、没装、没有可用模型。
   | "pi_outdated"
   | "pi_missing"

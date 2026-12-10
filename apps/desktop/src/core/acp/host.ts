@@ -25,6 +25,7 @@
 import { RPC_ERRORS, RpcError } from "@armadra/agent/acp";
 import {
   type AgentRole,
+  catalogAgent,
   type TimelineConfigOption,
   acpModeIdOf,
   acpModeSource,
@@ -32,6 +33,7 @@ import {
 } from "@armadra/shared";
 
 import type { PermissionMode } from "../agent/launch";
+import { rememberAuth, rememberDegraded, storedProbe } from "../agent/probe";
 import { launchTargetOf, resolveCommand } from "../agent/registry";
 import {
   agentPath,
@@ -46,7 +48,7 @@ import {
   acpLaunchPlan,
   acpSessionMeta,
 } from "./adapters";
-import { checkCliFloor } from "./cli-floor";
+import { checkCatalogNode, checkCliFloor } from "./cli-floor";
 import {
   type CanvasMcpInput,
   acpMcpServers,
@@ -487,6 +489,36 @@ export function forgetAcpVersions(): void {
   noted.clear();
 }
 
+/* ----------------------- 目录家的失败记录与登录记忆 ----------------------- */
+
+/**
+ * 只对目录家（`acp:` id）记，写进 `agent/probe.ts` 的 `degraded` / `auth`（A1）。
+ * 记在「探测到的版本」上：读不出版本就不记（没有可以对上的版本，记了也作废）。
+ * 失败记录只收紧，不放宽；写不进设置不影响这一次会话。
+ */
+function noteDegraded(agentId: string | undefined, bit: "load" | "mcp") {
+  if (agentId === undefined || catalogAgent(agentId) === undefined) return;
+  const version = storedProbe(agentId)?.version;
+  if (version === null || version === undefined) return;
+  try {
+    rememberDegraded(agentId, version, bit);
+  } catch {
+    // 只是记忆。
+  }
+}
+
+function noteAuth(agentId: string | undefined, required: boolean) {
+  if (agentId === undefined || catalogAgent(agentId) === undefined) return;
+  try {
+    rememberAuth(agentId, required, new Date());
+  } catch {
+    // 只是记忆。
+  }
+}
+
+/** JSON-RPC 的 `Invalid params`：带了 `mcpServers` 的 `session/new` 被它拒绝。 */
+const INVALID_PARAMS = -32602;
+
 /* --------------------------------- 协商 ---------------------------------- */
 
 export function capabilitiesOf(result: AcpInitializeResult): AcpCapabilities {
@@ -603,7 +635,7 @@ export async function startAcp(
     remember(options.agentId, capabilities);
 
     clock.phase("session");
-    const opener = sessionOpener(
+    let opener = sessionOpener(
       process_.client,
       options.mcpServers ?? [],
       undefined,
@@ -611,6 +643,8 @@ export async function startAcp(
       undefined,
       options.sessionMetaOnNew === true,
     );
+    // 带的 `mcpServers` 被这家拒了（目录家）：之后不再带。
+    let mcpRejected = false;
     let opened: AcpOpenMethod = "new";
     let sessionId: string | undefined;
     let modes: AcpSessionModeState | null = null;
@@ -663,6 +697,8 @@ export async function startAcp(
           sessionId = id;
         } catch (error) {
           if (await gone(process_, error)) throw exitedError(process_);
+          // 声明了 `loadSession` 却回放不全、被拒或超时：这一版上不再信 `load`。
+          if (method === "load") noteDegraded(options.agentId, "load");
           resumeError = {
             code: "acp_resume_failed",
             message: messageOf(error),
@@ -675,10 +711,39 @@ export async function startAcp(
 
     if (sessionId === undefined) {
       try {
-        const result = await withDeadline(
-          opener.newSession(options.cwd),
-          options.sessionTimeoutMs ?? SESSION_NEW_TIMEOUT_MS,
-        );
+        const open = () =>
+          withDeadline(
+            opener.newSession(options.cwd),
+            options.sessionTimeoutMs ?? SESSION_NEW_TIMEOUT_MS,
+          );
+        let result: Awaited<ReturnType<typeof open>>;
+        try {
+          result = await open();
+        } catch (first) {
+          const carried = (options.mcpServers?.length ?? 0) > 0;
+          if (
+            !carried ||
+            opener.mcpInjected !== true ||
+            rpcCode(first) !== INVALID_PARAMS ||
+            options.agentId === undefined ||
+            catalogAgent(options.agentId) === undefined
+          ) {
+            throw first;
+          }
+          // 参数错误且带了 `mcpServers`：记下这一版的 `mcp` 失败，不带它重试一次。
+          noteDegraded(options.agentId, "mcp");
+          mcpRejected = true;
+          opener = sessionOpener(
+            process_.client,
+            [],
+            undefined,
+            options.sessionMeta,
+            undefined,
+            options.sessionMetaOnNew === true,
+          );
+          result = await open();
+        }
+        noteAuth(options.agentId, false);
         sessionId = result.sessionId;
         modes = reportedModes(options.agentId, result.modes, "new");
         config = configOptionsOf(result);
@@ -687,6 +752,7 @@ export async function startAcp(
         if (error instanceof AcpError) throw error;
         if (await gone(process_, error)) throw exitedError(process_);
         if (rpcCode(error) === -32000) {
+          noteAuth(options.agentId, true);
           // 把 Agent 声明的登录方式一并交给页面（不含 terminal 型的 argv / env）。
           throw new AcpError(
             "acp_auth_required",
@@ -790,7 +856,7 @@ export async function startAcp(
       ...(modelApplied === undefined ? {} : { modelApplied }),
       ...((options.mcpServers?.length ?? 0) === 0
         ? {}
-        : { mcpInjected: opener.mcpInjected }),
+        : { mcpInjected: mcpRejected ? false : opener.mcpInjected }),
       ...(options.sessionMeta === undefined
         ? {}
         : { metaInjected: opener.metaInjected }),
@@ -950,7 +1016,7 @@ function launchOf(
 
 export async function negotiate(
   process_: AcpProcess,
-  options: Pick<AcpStartOptions, "initializeTimeoutMs">,
+  options: Pick<AcpStartOptions, "initializeTimeoutMs" | "agentId">,
 ): Promise<{
   capabilities: AcpCapabilities;
   initialized: AcpInitializeResult;
@@ -971,6 +1037,15 @@ export async function negotiate(
     }
     const message = messageOf(error);
     if (message.includes("incompatible ACP protocol version")) {
+      // 目录家（设计 §3.1）：只说 v1，对端答别的版本时给结构化的拒绝。
+      if (options.agentId !== undefined && catalogAgent(options.agentId)) {
+        const offered = /agent (\S+?),/.exec(message)?.[1];
+        throw new AcpError(
+          "acp_protocol_unsupported",
+          `${options.agentId} speaks ACP v${offered ?? "?"}; only v1 is supported`,
+          { agentId: options.agentId, offered: offered ?? null },
+        );
+      }
       throw new AcpError("acp_protocol_version", message);
     }
     throw new AcpError("acp_initialize_failed", message);
@@ -1178,6 +1253,15 @@ export async function startAdapter(
       await options.prestarted?.process.terminate().catch(() => undefined);
       throw outdated;
     }
+    // 目录家的 Node 区间：不满足不起进程（预启动领来的同样收掉）。
+    const nodeOutdated = await checkCatalogNode(
+      adapter.agentId,
+      options.env ?? process.env,
+    );
+    if (nodeOutdated !== undefined) {
+      await options.prestarted?.process.terminate().catch(() => undefined);
+      throw nodeOutdated;
+    }
   }
   return startAcp(plan);
 }
@@ -1235,6 +1319,8 @@ export function adapterStartOptions(
     options.transport === undefined
       ? {
           ...ambient,
+          // 目录条目固定的环境变量（值不进日志）；先于 PATH 与身份变量，不被它们覆盖。
+          ...adapter.env,
           PATH: agentPath(ambient, hookDirectoryOf(hookBin)),
           ...(hookBin === undefined || ambient.ARMADRA_HOOK_BIN !== undefined
             ? {}
