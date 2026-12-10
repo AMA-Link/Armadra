@@ -25,6 +25,7 @@ import { useCanvasStore } from "@/store/canvas-store";
 import { agentTreeOf } from "@/agent/agent-tree-model";
 import { scoped } from "@/sources/scope";
 import type { MirroredStatus } from "@/agent/status-store";
+import type { WorkItemDelivery, WorkItemExpect } from "@armadra/shared";
 import type { DispatchTask } from "./api";
 
 function mirrored(state: string, extra: Partial<MirroredStatus> = {}) {
@@ -453,6 +454,174 @@ describe("看门狗的标记（契约 §91）", () => {
         container.ownerDocument.querySelector('[data-slot="dispatch-stalled"]'),
       ).toBeNull(),
     );
+  });
+});
+
+describe("交付与 worktree（#1120 / #1121）", () => {
+  const EXPECT: WorkItemExpect = {
+    commit: true,
+    files: [],
+    note: false,
+    owns: [],
+    access: "write",
+    cwd: "/w/.worktrees/a",
+    baseline: "abc",
+    branch: "armadra/a",
+    worktree: { relative: ".worktrees/a", own: true, carried: false },
+  };
+  const DELIVERY: WorkItemDelivery = {
+    accepted: true,
+    at: "2026-10-04T08:04:00.000Z",
+    via: "report",
+    headOid: "def",
+    attempts: 0,
+    checks: [{ name: "commit", status: "passed" }],
+    warnings: [],
+  };
+
+  function rowOf(patch: Partial<DispatchTask>) {
+    const model = buildDispatch({
+      coordinatorId: ID.lead,
+      nodes: NODES,
+      edges: EDGES,
+      tasks: [task(ID.codex, "codex", patch)],
+      states: {},
+      now: NOW,
+    });
+    const view = render(
+      <TestProviders>
+        <DispatchView model={model} />
+      </TestProviders>,
+    );
+    return { model, ...view };
+  }
+
+  it("没有 expect 与 delivery 的老行不画任何东西", () => {
+    const { model, container } = rowOf({});
+    expect(model.members[0]!.delivery).toBeNull();
+    expect(
+      container.querySelector('[data-slot="dispatch-delivery-line"]'),
+    ).toBeNull();
+  });
+
+  it("有自己的 worktree 时显示分支名", () => {
+    const { container } = rowOf({ expect: EXPECT });
+    expect(
+      container.querySelector('[data-slot="dispatch-branch"]')?.textContent,
+    ).toBe("armadra/a");
+    expect(
+      container.querySelector('[data-slot="dispatch-delivery"]'),
+    ).toBeNull();
+  });
+
+  it("三种校验状态：通过、被拒 n 次、未核对", () => {
+    const passed = rowOf({ expect: EXPECT, delivery: DELIVERY });
+    expect(
+      passed.container.querySelector('[data-slot="dispatch-delivery"]')
+        ?.textContent,
+    ).toBe("已通过");
+    cleanup();
+
+    const rejected = rowOf({
+      expect: EXPECT,
+      delivery: {
+        ...DELIVERY,
+        accepted: false,
+        attempts: 2,
+        checks: [
+          { name: "commit", status: "failed", code: "DIRTY", paths: ["a.ts"] },
+        ],
+      },
+    });
+    const badge = rejected.container.querySelector(
+      '[data-slot="dispatch-delivery"]',
+    );
+    expect(badge?.textContent).toBe("被拒 2 次");
+    expect(badge?.getAttribute("data-state")).toBe("rejected");
+    cleanup();
+
+    const unverified = rowOf({
+      expect: EXPECT,
+      delivery: {
+        ...DELIVERY,
+        checks: [{ name: "commit", status: "skipped", code: "NOT_GIT" }],
+      },
+    });
+    expect(
+      unverified.container.querySelector('[data-slot="dispatch-delivery"]')
+        ?.textContent,
+    ).toBe("未核对");
+  });
+
+  it("展开看逐项结果与警告的文件列表", () => {
+    const { container } = rowOf({
+      expect: EXPECT,
+      delivery: {
+        ...DELIVERY,
+        accepted: false,
+        attempts: 1,
+        checks: [
+          { name: "commit", status: "failed", code: "DIRTY", paths: ["a.ts"] },
+          { name: "note", status: "passed" },
+        ],
+        warnings: [
+          { code: "TOUCHES_OTHERS", detail: "x", paths: ["src/b.ts"] },
+        ],
+      },
+    });
+    expect(
+      container.querySelector('[data-slot="dispatch-warnings"]')?.textContent,
+    ).toBe("1 条警告");
+    expect(
+      container.querySelector('[data-slot="dispatch-delivery-details"]'),
+    ).toBeNull();
+    fireEvent.click(
+      container.querySelector('[data-slot="dispatch-delivery-toggle"]')!,
+    );
+    const details = container.querySelector(
+      '[data-slot="dispatch-delivery-details"]',
+    )!;
+    expect(details.textContent).toContain("提交 未通过 · 有未提交的改动");
+    expect(details.textContent).toContain("a.ts");
+    expect(details.textContent).toContain("改了别人归属的文件");
+    expect(details.textContent).toContain("src/b.ts");
+    expect(
+      container.querySelectorAll('[data-slot="dispatch-delivery-check"]'),
+    ).toHaveLength(2);
+  });
+
+  it("升级为未报告的行用本地化文案，不用 core 写的摘要", () => {
+    const { container } = rowOf({
+      expect: EXPECT,
+      stage: "person/blocked",
+      report: {
+        state: "blocked",
+        summary: "未报告：成员两次结束都没有交付报告。",
+        at: "2026-10-04T08:04:00.000Z",
+      },
+      delivery: {
+        ...DELIVERY,
+        accepted: false,
+        unreported: {
+          remindedAt: "2026-10-04T08:02:00.000Z",
+          escalatedAt: "2026-10-04T08:04:00.000Z",
+        },
+      },
+    });
+    const badge = container.querySelector('[data-slot="dispatch-delivery"]');
+    expect(badge?.textContent).toBe("未报告");
+    expect(badge?.getAttribute("data-state")).toBe("unreported");
+    expect(container.textContent).not.toContain("成员两次结束");
+  });
+
+  it("成员自己声明失败：显示未通过交付，不算被拒", () => {
+    const { container } = rowOf({
+      expect: EXPECT,
+      delivery: { ...DELIVERY, accepted: false, declared: "failed" },
+    });
+    expect(
+      container.querySelector('[data-slot="dispatch-delivery"]')?.textContent,
+    ).toBe("未通过交付");
   });
 });
 
