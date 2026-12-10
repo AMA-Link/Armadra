@@ -66,6 +66,9 @@
 //      无许可与再转交被拒，不要登录与真模型。
 //   25. 汇合（#1122）：见 agent-e2e/scenario-25-integrate.mjs；`--only 25` 单跑，假 CLI 协调者派四个
 //      成员（各自 worktree），汇合、冲突交回、成员解决后续上，不要登录与真模型。
+//   26. 成员加帮手（#1124）：见 agent-e2e/scenario-26-helpers.mjs；`--only 26` 单跑，假 CLI：
+//      协调者派成员并调低帮手档，成员加验证者成功、加写者与再加帮手被拒，帮手的报告归成员，
+//      有帮手在跑时 ready 被拒，off 档成员自己开节点被拒，不要登录与真模型。
 //   10. 六家互读（设计 cli-collaboration §8）：六种 CLI 各起一个交互式 TUI 节点
 //      连成环，下游 `context summary / transcript` 读上游、沿环 send、拒收一条
 //      排队看回执、交接 prepare → accept、会话索引与成本每家都有。没装或认证
@@ -137,6 +140,7 @@ import scenario22 from "./agent-e2e/scenario-22-limit-reason.mjs";
 import scenario23 from "./agent-e2e/scenario-23-delivery-checks.mjs";
 import scenario24 from "./agent-e2e/scenario-24-refs.mjs";
 import scenario25 from "./agent-e2e/scenario-25-integrate.mjs";
+import scenario26 from "./agent-e2e/scenario-26-helpers.mjs";
 import { cliPrerequisites, planScenarios } from "./agent-e2e/preflight.mjs";
 import { homedir } from "node:os";
 
@@ -170,6 +174,7 @@ const STANDALONE = new Set([
   "23",
   "24",
   "25",
+  "26",
 ]);
 
 async function main() {
@@ -302,6 +307,11 @@ async function main() {
   if (only.has("25")) {
     report.safety.before ??= fingerprint();
     await scenario25();
+  }
+  // 场景 26：成员加帮手（#1124），假 CLI、自己起 core，约 3 分钟。
+  if (only.has("26")) {
+    report.safety.before ??= fingerprint();
+    await scenario26();
   }
   for (const [id, reason] of Object.entries(plan.skip))
     scenario(id).skip(reason);
