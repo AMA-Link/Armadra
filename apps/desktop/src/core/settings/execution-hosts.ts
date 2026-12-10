@@ -39,6 +39,7 @@
 import { badRequest, coreError, type ErrorResponse } from "../http/errors";
 import type { CoreRequest, HandlerResult } from "../http/router";
 import { fleetHooks, workerFleet } from "../remote/fleet";
+import { type PairedEntry, pairedMachines } from "../remote/machines";
 import { isJsonObject, type JsonObject, type JsonValue } from "./local";
 import { isParseFailure, readJsonBody } from "./routes";
 import {
@@ -90,6 +91,7 @@ function view(
       executionHostId: "",
       name: "",
       kind: "local",
+      transport: "local",
       // Nothing to configure: this is where the core itself runs.
       workerConfigured: true,
       workspaceCount: counts.get("") ?? 0,
@@ -99,6 +101,7 @@ function view(
     executionHostId: host.id,
     name: host.name,
     kind: "ssh",
+    transport: "ssh",
     ssh: hostToJson(host),
     // Without a worker the host runs terminals only: a workspace cannot execute
     // on it, and asking is `UNSUPPORTED` rather than a quiet fall back here.
@@ -106,6 +109,27 @@ function view(
     workspaceCount: counts.get(host.id) ?? 0,
     ...workerField(host.id),
     ...healthField(host.id),
+  };
+}
+
+/** 一台配对电脑，机器列表里的一行（契约 §143）。 */
+function pairedView(
+  entry: PairedEntry,
+  counts: ReadonlyMap<string, number>,
+): JsonObject {
+  return {
+    executionHostId: entry.hostId,
+    name: entry.name,
+    kind: "paired",
+    transport: "paired",
+    sourceId: entry.sourceId,
+    enabled: entry.enabled,
+    // 开着才能在上面执行工作空间；握手之前也先当「能」，连不上是另一回事。
+    workerConfigured: entry.enabled,
+    workspaceCount: counts.get(entry.hostId) ?? 0,
+    online: false,
+    ...workerField(entry.hostId),
+    ...healthField(entry.hostId),
   };
 }
 
@@ -117,7 +141,7 @@ function healthField(hostId: string): { health?: JsonObject[] } {
 }
 
 /** 上次握手见到的 Worker；没握过手不出现（契约 §21.2）。 */
-function workerField(hostId: string): { worker?: JsonObject } {
+function workerField(hostId: string): JsonObject {
   const status = workerFleet().status(hostId);
   if (status === undefined) return {};
   return {
@@ -128,6 +152,11 @@ function workerField(hostId: string): { worker?: JsonObject } {
       connected: status.connected,
       checkedAt: status.checkedAt,
     },
+    ...(status.platform === undefined ? {} : { platform: status.platform }),
+    ...(status.architecture === undefined
+      ? {}
+      : { architecture: status.architecture }),
+    online: status.connected,
   };
 }
 
@@ -150,7 +179,11 @@ function single(
   const counts = deps.workspaceCounts();
   if (hostId === "") return view(null, counts);
   const host = parseRegistry(deps).find((entry) => entry.id === hostId);
-  return host === undefined ? undefined : view(host, counts);
+  if (host !== undefined) return view(host, counts);
+  const paired = pairedMachines()
+    ?.list()
+    .find((entry) => entry.hostId === hostId);
+  return paired === undefined ? undefined : pairedView(paired, counts);
 }
 
 /**
@@ -163,10 +196,13 @@ export async function resyncExecutionHost(
   hostId: string,
 ): Promise<HandlerResult | ErrorResponse> {
   const host = parseRegistry(deps).find((entry) => entry.id === hostId);
-  if (host === undefined) {
+  const paired = pairedMachines()
+    ?.list()
+    .find((entry) => entry.hostId === hostId && entry.enabled);
+  if (host === undefined && paired === undefined) {
     return coreError(404, "not_found", "No such execution host");
   }
-  if (host.worker === undefined) {
+  if (host !== undefined && host.worker === undefined) {
     return coreError(
       501,
       "unsupported",
@@ -204,7 +240,13 @@ export function listExecutionHosts(deps: ExecutionHostDeps): HandlerResult {
 function listing(deps: ExecutionHostDeps): JsonValue {
   const counts = deps.workspaceCounts();
   const hosts = parseRegistry(deps);
-  return [view(null, counts), ...hosts.map((host) => view(host, counts))];
+  return [
+    view(null, counts),
+    ...hosts.map((host) => view(host, counts)),
+    ...(pairedMachines()?.list() ?? []).map((entry) =>
+      pairedView(entry, counts),
+    ),
+  ];
 }
 
 function parseRegistry(deps: ExecutionHostDeps): SshHost[] {
