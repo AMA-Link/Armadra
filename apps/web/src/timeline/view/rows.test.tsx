@@ -1272,6 +1272,21 @@ describe("无框行与气泡（Armadra#1145）", () => {
     expect(bubble?.nextElementSibling).toBe(bar);
   });
 
+  it("别的 Agent 送来的消息是左对齐气泡，上方头像与名称，没有编辑后重发", () => {
+    const item = { ...as(userItem(1, "ping"), "user"), author: "codex" };
+    withServices(<UserRow item={item} onEdit={() => undefined} />);
+    const row = document.querySelector("[data-slot=timeline-user]");
+    expect(row?.className).toContain("items-start");
+    expect(row?.className).not.toContain("items-end");
+    const author = document.querySelector("[data-slot=timeline-author]");
+    expect(author?.querySelector("[data-agent=codex]")).not.toBeNull();
+    expect(author?.textContent).toContain("Codex");
+    expect(screen.queryByRole("button", { name: /编辑|Edit/ })).toBeNull();
+    expect(document.querySelector("[data-role=user]")?.textContent).toBe(
+      "ping",
+    );
+  });
+
   it("活动组的成员没有各自的边框", () => {
     const entry = activityGroups(
       [

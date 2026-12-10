@@ -7,6 +7,7 @@ import { ElicitationCard } from "@/acp/ElicitationCard";
 import { ExportMenu } from "@/acp/ExportMenu";
 import { PermissionCard } from "@/acp/PermissionCard";
 import { ApprovalCard, ToolLookupProvider } from "@/acp/TimelineCards";
+import { SessionEmpty } from "@/acp/EmptyState";
 import { PromptBox } from "@/acp/PromptBox";
 import { PlanBar } from "@/timeline/view/PlanBar";
 import { TimelineView } from "@/timeline/view/TimelineView";
@@ -74,6 +75,24 @@ function Frame({
   );
 }
 
+/** 输入框占位的各种状态（设计 §2.13 的表）。 */
+const COMPOSER_IDLE = {
+  offline: false,
+  awaitingApproval: false,
+  rejected: false,
+  streaming: false,
+  noTurns: false,
+};
+const COMPOSER_STATES = {
+  reply: COMPOSER_IDLE,
+  first: { ...COMPOSER_IDLE, noTurns: true },
+  busy: { ...COMPOSER_IDLE, streaming: true },
+  approval: { ...COMPOSER_IDLE, awaitingApproval: true },
+  rejected: { ...COMPOSER_IDLE, rejected: true },
+  quota: { ...COMPOSER_IDLE, blockReason: "quota" },
+  offline: { ...COMPOSER_IDLE, offline: true },
+};
+
 const noop = () => undefined;
 const sent = async () => true;
 
@@ -127,6 +146,69 @@ export default function AcpSection() {
             </div>
           </Frame>
         </ToolLookupProvider>
+      </div>
+      <div
+        data-showcase="acp-composer"
+        className="grid min-w-0 gap-4 lg:col-span-2 lg:grid-cols-[minmax(0,1fr)_390px]"
+      >
+        <Frame page>
+          <PromptBox
+            sessionId={null}
+            disabled={false}
+            streaming={false}
+            modes={ACP_MODES}
+            models={ACP_MODELS}
+            configOptions={ACP_CONFIG}
+            usage={ACP_USAGE}
+            onSubmit={sent}
+            onCancel={noop}
+            onMode={noop}
+            onModel={noop}
+            onConfig={noop}
+            agentId="claude"
+            placeholderState={COMPOSER_STATES.reply}
+          />
+        </Frame>
+        <Frame page>
+          <PromptBox
+            sessionId={null}
+            disabled={false}
+            streaming={false}
+            modes={ACP_MODES}
+            models={ACP_MODELS}
+            configOptions={ACP_CONFIG}
+            onSubmit={sent}
+            onCancel={noop}
+            onMode={noop}
+            onModel={noop}
+            onConfig={noop}
+            compact
+            agentId="claude"
+            placeholderState={COMPOSER_STATES.rejected}
+          />
+        </Frame>
+        {(["first", "busy", "approval", "quota", "offline"] as const).map(
+          (state) => (
+            <Frame key={state} page>
+              <PromptBox
+                sessionId={null}
+                disabled={state === "offline"}
+                streaming={state === "busy"}
+                modes={null}
+                onSubmit={sent}
+                onCancel={noop}
+                onMode={noop}
+                agentId="codex"
+                placeholderState={COMPOSER_STATES[state]}
+              />
+            </Frame>
+          ),
+        )}
+        <Frame page>
+          <div className="flex h-[240px] flex-col">
+            <SessionEmpty agentId="codex" />
+          </div>
+        </Frame>
       </div>
       <div className="flex min-w-0 flex-col gap-4">
         <Frame>

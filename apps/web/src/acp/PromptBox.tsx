@@ -7,6 +7,7 @@ import type {
   TimelineConfigOption,
 } from "@armadra/shared";
 
+import { agentLabel } from "@/agent/launch";
 import { usePreferencesStore, useT } from "@/app/preferences-store";
 import { cn } from "@/lib/cn";
 import { formatTokens } from "@/lib/cost";
@@ -18,7 +19,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { Progress, progressToneFor } from "@/ui/progress";
 import { Textarea } from "@/ui/textarea";
 import { filesOf } from "@/terminal/file-paste";
+import { TIMELINE_COLUMN } from "@/timeline/view/entry";
 import { acpApi } from "./api";
+import { composerPlaceholder, type PlaceholderState } from "./placeholder";
 import { ModelPopover } from "./ComposerPickers";
 import {
   AttachmentTray,
@@ -255,6 +258,8 @@ export function PromptBox({
   usage = null,
   prefill = null,
   attachments: controlled,
+  agentId,
+  placeholderState,
 }: {
   sessionId: string | null;
   disabled: boolean;
@@ -285,6 +290,10 @@ export function PromptBox({
    * 视图任何地方的文件都进这里；不给时没有回形针、粘不进附件。
    */
   attachments?: PromptAttachments;
+  /** 本会话的 Agent：模型按钮前的头像，与「给 {agent} 发消息」的占位。 */
+  agentId?: string | undefined;
+  /** 占位要看的会话状态（设计 §2.13）；不给就只有斜杠命令的参数提示。 */
+  placeholderState?: Omit<PlaceholderState, "hint"> | undefined;
 }) {
   const t = useT();
   const narrow = useCompactLayout();
@@ -385,193 +394,216 @@ export function PromptBox({
 
   // 斜杠命令后面该输入什么（`input.hint`）：刚选中命令、还没输入参数时当占位。
   const hint = commands.find((command) => text === `/${command.name} `)?.hint;
+  const holder =
+    placeholderState === undefined
+      ? hint === undefined
+        ? undefined
+        : composerPlaceholder({
+            offline: false,
+            awaitingApproval: false,
+            rejected: false,
+            streaming: false,
+            noTurns: false,
+            hint,
+          })
+      : composerPlaceholder({ ...placeholderState, hint });
+  const placeholder =
+    holder === undefined
+      ? undefined
+      : (holder.hint ??
+        (holder.key === undefined
+          ? undefined
+          : t(holder.key, { agent: agentLabel(agentId) })));
 
   return (
-    <div className="relative border-t border-border p-1.5">
-      {listOpen && (
-        <Command
-          shouldFilter={false}
-          value={matches[picked]?.name ?? ""}
-          data-slot="acp-commands"
-          aria-label={t("acp.commands.label")}
-          className="absolute right-1.5 bottom-full left-1.5 z-10 mb-1 h-auto rounded-card! border border-border shadow-overlay"
-        >
-          <CommandList className="max-h-56">
-            <CommandEmpty className="py-3">
-              {t("acp.commands.empty")}
-            </CommandEmpty>
-            {matches.map((command) => (
-              <CommandItem
-                key={command.name}
-                value={command.name}
-                className="h-auto min-h-8 items-baseline py-1"
-                onMouseDown={(event) => event.preventDefault()}
-                onSelect={() => insert(command)}
-              >
-                <span className="shrink-0 font-mono text-body">
-                  /{command.name}
-                </span>
-                <span className="min-w-0 truncate text-caption text-muted-foreground">
-                  {command.description}
-                </span>
-                {command.hint && (
-                  <span
-                    data-slot="acp-command-hint"
-                    className="ml-auto max-w-[40%] shrink-0 truncate font-mono text-caption text-muted-foreground"
-                  >
-                    {command.hint}
-                  </span>
-                )}
-              </CommandItem>
-            ))}
-          </CommandList>
-        </Command>
-      )}
-      <div
-        data-slot="acp-composer"
-        data-disabled={disabled || undefined}
-        className="flex flex-col rounded-card border border-input bg-sunken transition-[border-color] duration-(--dur-fast) focus-within:border-ring data-disabled:opacity-60"
-      >
-        <AttachmentTray
-          items={attachments.items}
-          onRemove={attachments.remove}
-          disabled={disabled}
-        />
-        <Textarea
-          ref={setRefs}
-          aria-label={t("acp.prompt.label")}
-          rows={1}
-          value={text}
-          placeholder={hint}
-          disabled={disabled}
-          className="max-h-[calc(8lh+1rem)] min-h-0 resize-none overflow-y-auto border-0 bg-transparent pt-2 pb-1 focus-visible:ring-0 disabled:bg-transparent"
-          onChange={(event) => setText(event.target.value)}
-          onPaste={(event) => {
-            const files = filesOf(event.clipboardData);
-            if (files.length === 0 || !controlled) return;
-            // 截图或复制的文件：成附件，不粘出一个文件名。
-            event.preventDefault();
-            attachments.add(files);
-          }}
-          onFocus={take}
-          onBlur={release}
-          onKeyDown={(event) => {
-            if (listOpen && !event.nativeEvent.isComposing) {
-              const count = matches.length;
-              if (event.key === "ArrowDown" && count > 0) {
-                event.preventDefault();
-                setPicked((index) => (index + 1) % count);
-                return;
-              }
-              if (event.key === "ArrowUp" && count > 0) {
-                event.preventDefault();
-                setPicked((index) => (index - 1 + count) % count);
-                return;
-              }
-              if (
-                (event.key === "Enter" || event.key === "Tab") &&
-                !event.shiftKey &&
-                matches[picked]
-              ) {
-                event.preventDefault();
-                insert(matches[picked]);
-                return;
-              }
-              if (event.key === "Escape") {
-                event.preventDefault();
-                setDismissed(text);
-                return;
-              }
-            }
-            if (event.key === "Escape" && streaming) {
-              event.preventDefault();
-              onCancel();
-              return;
-            }
-            if (event.key !== "Enter" || event.shiftKey) return;
-            if (event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            void submit();
-          }}
-        />
-        <div
-          data-slot="acp-composer-actions"
-          className="@container/composer flex min-w-0 items-end gap-1 px-1 pb-1"
-        >
-          {attachable && (
-            <>
-              <input
-                ref={pickerRef}
-                type="file"
-                multiple
-                hidden
-                tabIndex={-1}
-                onChange={(event) => {
-                  attachments.add(Array.from(event.target.files ?? []));
-                  event.target.value = "";
-                }}
-              />
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label={t("acp.attach")}
-                disabled={disabled}
-                className="text-muted-foreground"
-                onClick={() => pickerRef.current?.click()}
-              >
-                <Paperclip />
-              </Button>
-            </>
-          )}
-          {/* 模型、思考强度、速度、权限与其余配置项都在这一个弹层里（#970）；用量与发送始终在右侧。 */}
-          <div
-            data-slot="acp-composer-pickers"
-            className="flex min-w-0 flex-1 items-center"
+    <div data-slot="acp-prompt" className={cn(TIMELINE_COLUMN, "pb-3")}>
+      <div className="relative">
+        {listOpen && (
+          <Command
+            shouldFilter={false}
+            value={matches[picked]?.name ?? ""}
+            data-slot="acp-commands"
+            aria-label={t("acp.commands.label")}
+            className="absolute inset-x-0 bottom-full z-10 mb-1 h-auto rounded-card! border border-border shadow-overlay"
           >
-            <ModelPopover
-              models={models}
-              onModel={onModel}
-              modes={modes}
-              onMode={onMode}
-              options={configOptions}
-              onConfig={onConfig}
-              disabled={disabled}
-              compact={compact}
-            />
+            <CommandList className="max-h-56">
+              <CommandEmpty className="py-3">
+                {t("acp.commands.empty")}
+              </CommandEmpty>
+              {matches.map((command) => (
+                <CommandItem
+                  key={command.name}
+                  value={command.name}
+                  className="h-auto min-h-8 items-baseline py-1"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onSelect={() => insert(command)}
+                >
+                  <span className="shrink-0 font-mono text-body">
+                    /{command.name}
+                  </span>
+                  <span className="min-w-0 truncate text-caption text-muted-foreground">
+                    {command.description}
+                  </span>
+                  {command.hint && (
+                    <span
+                      data-slot="acp-command-hint"
+                      className="ml-auto max-w-[40%] shrink-0 truncate font-mono text-caption text-muted-foreground"
+                    >
+                      {command.hint}
+                    </span>
+                  )}
+                </CommandItem>
+              ))}
+            </CommandList>
+          </Command>
+        )}
+        <div
+          data-slot="acp-composer"
+          data-disabled={disabled || undefined}
+          className="flex min-h-14 flex-col rounded-card bg-card shadow-card transition-shadow duration-(--dur-fast) focus-within:ring-1 focus-within:ring-ring data-disabled:opacity-60"
+        >
+          <AttachmentTray
+            items={attachments.items}
+            onRemove={attachments.remove}
+            disabled={disabled}
+          />
+          <Textarea
+            ref={setRefs}
+            aria-label={t("acp.prompt.label")}
+            rows={1}
+            value={text}
+            placeholder={placeholder}
+            disabled={disabled}
+            className="max-h-[calc(8lh+1rem)] min-h-0 resize-none overflow-y-auto border-0 bg-transparent pt-2 pb-1 focus-visible:ring-0 disabled:bg-transparent"
+            onChange={(event) => setText(event.target.value)}
+            onPaste={(event) => {
+              const files = filesOf(event.clipboardData);
+              if (files.length === 0 || !controlled) return;
+              // 截图或复制的文件：成附件，不粘出一个文件名。
+              event.preventDefault();
+              attachments.add(files);
+            }}
+            onFocus={take}
+            onBlur={release}
+            onKeyDown={(event) => {
+              if (listOpen && !event.nativeEvent.isComposing) {
+                const count = matches.length;
+                if (event.key === "ArrowDown" && count > 0) {
+                  event.preventDefault();
+                  setPicked((index) => (index + 1) % count);
+                  return;
+                }
+                if (event.key === "ArrowUp" && count > 0) {
+                  event.preventDefault();
+                  setPicked((index) => (index - 1 + count) % count);
+                  return;
+                }
+                if (
+                  (event.key === "Enter" || event.key === "Tab") &&
+                  !event.shiftKey &&
+                  matches[picked]
+                ) {
+                  event.preventDefault();
+                  insert(matches[picked]);
+                  return;
+                }
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  setDismissed(text);
+                  return;
+                }
+              }
+              if (event.key === "Escape" && streaming) {
+                event.preventDefault();
+                onCancel();
+                return;
+              }
+              if (event.key !== "Enter" || event.shiftKey) return;
+              if (event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              void submit();
+            }}
+          />
+          <div
+            data-slot="acp-composer-actions"
+            className="@container/composer flex min-w-0 items-end gap-1 px-1 pb-1"
+          >
+            {attachable && (
+              <>
+                <input
+                  ref={pickerRef}
+                  type="file"
+                  multiple
+                  hidden
+                  tabIndex={-1}
+                  onChange={(event) => {
+                    attachments.add(Array.from(event.target.files ?? []));
+                    event.target.value = "";
+                  }}
+                />
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={t("acp.attach")}
+                  disabled={disabled}
+                  className="text-muted-foreground"
+                  onClick={() => pickerRef.current?.click()}
+                >
+                  <Paperclip />
+                </Button>
+              </>
+            )}
+            {/* 模型、思考强度、速度、权限与其余配置项都在这一个弹层里（#970）；用量与发送始终在右侧。 */}
+            <div
+              data-slot="acp-composer-pickers"
+              className="flex min-w-0 flex-1 items-center"
+            >
+              <ModelPopover
+                models={models}
+                onModel={onModel}
+                modes={modes}
+                onMode={onMode}
+                agentId={agentId}
+                options={configOptions}
+                onConfig={onConfig}
+                disabled={disabled}
+                compact={compact}
+              />
+            </div>
+            {usage && usage.size > 0 && (
+              <Usage
+                usage={usage}
+                canCompact={commands.some(
+                  (command) => command.name === COMPACT_COMMAND,
+                )}
+                busy={disabled || streaming}
+                onCompact={() => void onSubmit(`/${COMPACT_COMMAND}`)}
+                compact={compact}
+              />
+            )}
+            {streaming ? (
+              <Button
+                size={compact ? "icon-sm" : "sm"}
+                variant="outline"
+                aria-label={t("acp.prompt.stop")}
+                disabled={disabled}
+                {...(compact ? {} : { shortcut: "Esc" })}
+                onClick={onCancel}
+              >
+                {compact ? <Square /> : t("acp.prompt.stop")}
+              </Button>
+            ) : (
+              <Button
+                size={compact ? "icon-sm" : "sm"}
+                aria-label={t("acp.prompt.send")}
+                disabled={disabled || !canSend}
+                {...(compact ? {} : { shortcut: "↵" })}
+                onClick={() => void submit()}
+              >
+                {compact ? <ArrowUp /> : t("acp.prompt.send")}
+              </Button>
+            )}
           </div>
-          {usage && usage.size > 0 && (
-            <Usage
-              usage={usage}
-              canCompact={commands.some(
-                (command) => command.name === COMPACT_COMMAND,
-              )}
-              busy={disabled || streaming}
-              onCompact={() => void onSubmit(`/${COMPACT_COMMAND}`)}
-              compact={compact}
-            />
-          )}
-          {streaming ? (
-            <Button
-              size={compact ? "icon-sm" : "sm"}
-              variant="outline"
-              aria-label={t("acp.prompt.stop")}
-              disabled={disabled}
-              {...(compact ? {} : { shortcut: "Esc" })}
-              onClick={onCancel}
-            >
-              {compact ? <Square /> : t("acp.prompt.stop")}
-            </Button>
-          ) : (
-            <Button
-              size={compact ? "icon-sm" : "sm"}
-              aria-label={t("acp.prompt.send")}
-              disabled={disabled || !canSend}
-              {...(compact ? {} : { shortcut: "↵" })}
-              onClick={() => void submit()}
-            >
-              {compact ? <ArrowUp /> : t("acp.prompt.send")}
-            </Button>
-          )}
         </div>
       </div>
     </div>

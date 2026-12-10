@@ -83,6 +83,83 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+const IDLE = {
+  offline: false,
+  awaitingApproval: false,
+  rejected: false,
+  streaming: false,
+  noTurns: false,
+};
+
+describe("PromptBox 外形与占位", () => {
+  it("输入面是抬起的卡片：没有边框，聚焦时一圈 ring；与时间线同栏", () => {
+    renderBox();
+    const composer = document.querySelector("[data-slot=acp-composer]");
+    expect(composer?.className).toContain("shadow-card");
+    expect(composer?.className).toContain("bg-card");
+    expect(composer?.className).toContain("min-h-14");
+    expect(composer?.className).not.toMatch(/\bborder\b/);
+    expect(
+      document.querySelector("[data-slot=acp-prompt]")?.className,
+    ).toContain("max-w-(--timeline-measure)");
+  });
+
+  it("占位随状态变：还没有回合是「给 {agent} 发消息」，其余是「回复」，进行中是「本轮进行中」", () => {
+    const view = renderBox({
+      agentId: "codex",
+      placeholderState: { ...IDLE, noTurns: true },
+    });
+    const input = screen.getByLabelText("消息") as HTMLTextAreaElement;
+    expect(input.placeholder).toBe("给 Codex 发消息");
+    view.rerender(
+      <PromptBox
+        sessionId="s1"
+        disabled={false}
+        streaming
+        modes={null}
+        onSubmit={onSubmit}
+        onCancel={onCancel}
+        onMode={onMode}
+        agentId="codex"
+        placeholderState={{ ...IDLE, streaming: true }}
+      />,
+    );
+    expect(input.placeholder).toBe("本轮进行中");
+    view.rerender(
+      <PromptBox
+        sessionId="s1"
+        disabled
+        streaming={false}
+        modes={null}
+        onSubmit={onSubmit}
+        onCancel={onCancel}
+        onMode={onMode}
+        agentId="codex"
+        placeholderState={{ ...IDLE, offline: true }}
+      />,
+    );
+    expect(input.placeholder).toBe("已离线");
+  });
+
+  it("斜杠命令的参数提示压过状态占位", () => {
+    renderBox({
+      agentId: "codex",
+      placeholderState: IDLE,
+      commands: [{ name: "review", description: "d", hint: "pr number" }],
+    });
+    const input = screen.getByLabelText("消息") as HTMLTextAreaElement;
+    expect(input.placeholder).toBe("回复");
+    fireEvent.change(input, { target: { value: "/review " } });
+    expect(input.placeholder).toBe("pr number");
+  });
+
+  it("模型按钮前有本会话 Agent 的头像", () => {
+    renderBox({ agentId: "codex", models: MODELS, onModel });
+    const trigger = modelTrigger();
+    expect(trigger.querySelector("[data-agent=codex]")).not.toBeNull();
+  });
+});
+
 describe("PromptBox", () => {
   it("sends on Enter and keeps Shift+Enter for a new line", async () => {
     renderBox();

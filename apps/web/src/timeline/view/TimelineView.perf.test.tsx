@@ -17,6 +17,7 @@ import {
   assistantItem,
   longSession,
   resetFixtureCounter,
+  toolItem,
   userItem,
 } from "./fixtures";
 
@@ -31,7 +32,30 @@ afterEach(() => {
  * 会话里，一个流式分块进来，整棵树提交一次要花多久。阈值留足 CI 的余量；真实
  * 数字在 PR 描述里，对照旧的整表重渲染。
  */
-describe("streaming cost", () => {
+/** 每个回合都改了一个文件：结束的回合都带着回合改动卡。 */
+function withEdits(items: TimelineItem[]): TimelineItem[] {
+  return items.flatMap((item): TimelineItem[] =>
+    item.kind === "turn"
+      ? [
+          toolItem(item.turn, `edit${item.turn}`, {
+            toolKind: "edit",
+            title: `Edit src/file-${item.turn}.ts`,
+            content: [
+              {
+                type: "diff",
+                path: `/repo/src/file-${item.turn}.ts`,
+                oldText: "a\nb\nc\n".repeat(40),
+                newText: "a\nB\nc\n".repeat(40),
+              },
+            ],
+          }),
+          item,
+        ]
+      : [item],
+  );
+}
+
+describe.each([false, true])("streaming cost (edits: %s)", (edits) => {
   // 基准本身是固有的长活：短、长各渲染三遍（长的一遍有 300 轮），单跑约 0.6 秒，
   // 机器忙时放大到 5 秒以上。给 30 秒；通过的用例不会因此变慢。
   it(
@@ -41,7 +65,7 @@ describe("streaming cost", () => {
       const measure = (turns: number): number => {
         cleanup();
         resetFixtureCounter();
-        const base = longSession(turns);
+        const base = edits ? withEdits(longSession(turns)) : longSession(turns);
         const rect = { width: 600, height: 600 };
         let text = "";
         const frame = (n: number): TimelineItem[] => {
@@ -82,7 +106,7 @@ describe("streaming cost", () => {
       const short = Math.min(...shorts);
       const long = Math.min(...longs);
       process.stderr.write(
-        `stream chunk commit median (best of 3): 20 turns ${short.toFixed(2)} ms, 300 turns ${long.toFixed(2)} ms\n`,
+        `stream chunk commit median (best of 3, edits ${edits}): 20 turns ${short.toFixed(2)} ms, 300 turns ${long.toFixed(2)} ms\n`,
       );
       expect(long).toBeLessThan(Math.max(short * 6, 12));
     },

@@ -20,6 +20,7 @@ import type {
 import { useT } from "@/app/preferences-store";
 import { isMacPlatform } from "@/keybindings/chords";
 import { cn } from "@/lib/cn";
+import { AgentAvatar } from "@/ui/agent-avatar";
 import { Button } from "@/ui/button";
 import {
   DropdownMenu,
@@ -761,9 +762,12 @@ export function ModelPopover({
   onConfig,
   disabled,
   compact,
+  agentId,
 }: {
   models: AcpModelState | null;
   onModel?: ((modelId: string) => void) | undefined;
+  /** 本会话的 Agent：给了就在触发器前画它的头像（Agent 本身不在这里切换）。 */
+  agentId?: string | undefined;
   modes: AcpModeState | null;
   onMode: (modeId: string) => void;
   options: readonly TimelineConfigOption[];
@@ -842,6 +846,9 @@ export function ModelPopover({
           disabled={disabled}
           className={cn(QUIET_TRIGGER, compact ? "max-w-44" : "max-w-64")}
         >
+          {agentId !== undefined && agentId !== "" && (
+            <AgentAvatar agentId={agentId} size={20} />
+          )}
           {triggerName !== null && (
             <span className="min-w-0 truncate text-foreground">
               {triggerName}

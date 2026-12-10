@@ -1,6 +1,13 @@
 import * as React from "react";
 import { displayName } from "@/sidebar/display-name";
-import { ArrowLeft, Crosshair, Ellipsis, Pin, PinOff } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowUp,
+  Crosshair,
+  Ellipsis,
+  Pin,
+  PinOff,
+} from "lucide-react";
 
 import { SessionSkeleton } from "@/acp/SessionSkeleton";
 import { driverOf } from "@/acp/driver";
@@ -32,6 +39,8 @@ import { toast } from "@/ui/toast";
 import type { AgentSessionItem } from "./model";
 import { useNodeBodyMode } from "@/nodes/node-body-mode";
 import { terminalSchemeAttribute } from "@/terminal/surface/appearance";
+import { TIMELINE_COLUMN } from "@/timeline/view/entry";
+import { SessionChangesButton } from "./SessionChanges";
 import { useSessionPage } from "./store";
 import { useSessionHeader } from "./use-session-header";
 
@@ -122,6 +131,7 @@ export function SessionPane({
         <DeliveryQueueBadge nodeId={item.nodeId} workspaceId={workspaceId} />
         <ContextReadsBadge nodeId={item.nodeId} visible />
         <div className="flex-1" />
+        {sessionId !== null && <SessionChangesButton sessionId={sessionId} />}
         <SessionMore
           workspaceId={workspaceId}
           nodeId={item.nodeId}
@@ -155,7 +165,7 @@ export function SessionPane({
               />
             </div>
           ) : (
-            <div className="flex h-full flex-col">
+            <div className="@container/timeline flex h-full flex-col">
               <div className="min-h-0 flex-1">
                 <SessionView
                   key={`${item.nodeId}:${sessionId}`}
@@ -195,41 +205,47 @@ function TerminalInput({ sessionId }: { sessionId: string }) {
   };
 
   return (
-    <form
-      data-slot="session-terminal-input"
-      className="flex shrink-0 items-end gap-2 border-t p-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void send();
-      }}
-    >
-      <Textarea
-        size="sm"
-        rows={1}
-        className="min-h-0 max-h-40 flex-1 resize-none"
-        value={text}
-        aria-label={t("sessionPage.input")}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (
-            event.key === "Enter" &&
-            !event.shiftKey &&
-            !event.nativeEvent.isComposing
-          ) {
-            event.preventDefault();
-            void send();
-          }
+    <div className={cn(TIMELINE_COLUMN, "shrink-0 pb-3")}>
+      <form
+        data-slot="session-terminal-input"
+        className="flex min-h-14 flex-col rounded-card bg-card shadow-card transition-shadow duration-(--dur-fast) focus-within:ring-1 focus-within:ring-ring"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send();
         }}
-      />
-      <Button
-        type="submit"
-        size="sm"
-        disabled={text.trim() === ""}
-        loading={sending}
       >
-        {t("sessionPage.send")}
-      </Button>
-    </form>
+        <Textarea
+          size="sm"
+          rows={1}
+          className="max-h-40 min-h-0 resize-none border-0 bg-transparent pt-2 pb-1 focus-visible:ring-0"
+          value={text}
+          aria-label={t("sessionPage.input")}
+          placeholder={t("acp.placeholder.reply")}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              void send();
+            }
+          }}
+        />
+        <div className="flex items-center justify-end px-1 pb-1">
+          <Button
+            type="submit"
+            size="icon-sm"
+            aria-label={t("sessionPage.send")}
+            disabled={text.trim() === ""}
+            loading={sending}
+          >
+            <ArrowUp />
+          </Button>
+        </div>
+      </form>
+    </div>
   );
 }
 

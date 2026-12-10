@@ -87,6 +87,36 @@ describe("virtualization", () => {
     expect(screen.queryByRole("button", { name: "回到底部" })).toBeNull();
   });
 
+  it("离开底部后来了新内容：回到底部按钮上出未读点，回到底部后清掉", () => {
+    const items = longSession(200);
+    const view = render(<TimelineView items={items} initialRect={RECT} />);
+    const scroller = document.querySelector(
+      "[data-slot=timeline-scroller]",
+    ) as HTMLElement;
+    Object.defineProperty(scroller, "scrollHeight", {
+      configurable: true,
+      value: 36_000,
+    });
+    scroller.scrollTop = 10_000;
+    fireEvent.scroll(scroller);
+    const button = screen.getByRole("button", { name: "回到底部" });
+    expect(button.querySelector("[data-slot=status-dot]")).toBeNull();
+    view.rerender(
+      <TimelineView
+        items={[...items, assistantItem(200, "more")]}
+        initialRect={RECT}
+      />,
+    );
+    const unseen = screen.getByRole("button", {
+      name: "回到底部，有新消息",
+    });
+    expect(
+      unseen.querySelector("[data-slot=status-dot][data-tone=unread]"),
+    ).not.toBeNull();
+    fireEvent.click(unseen);
+    expect(screen.queryByRole("button", { name: /回到底部/ })).toBeNull();
+  });
+
   it("asks for older turns once when scrolled near the top", () => {
     const onLoadOlder = vi.fn();
     render(
@@ -125,6 +155,43 @@ describe("VirtualTurnList", () => {
 });
 
 describe("TimelineView", () => {
+  it("回合结束后出改动卡（按文件归并，最后一回合默认展开）；进行中不出", () => {
+    const edit = (turn: number, id: string, path: string, after: string) =>
+      toolItem(turn, id, {
+        toolKind: "edit",
+        title: `Edit ${path}`,
+        content: [{ type: "diff", path, oldText: "a\n", newText: after }],
+      });
+    const done = [
+      userItem(1, "go"),
+      edit(1, "e1", "/repo/a.ts", "b\nc\n"),
+      edit(1, "e2", "/repo/a.ts", "b\n"),
+      edit(1, "e3", "/repo/b.ts", "x\n"),
+      turnItem(1),
+    ];
+    const view = render(<TimelineView items={done} initialRect={RECT} />);
+    const card = document.querySelector("[data-slot=turn-changes]");
+    expect(card).not.toBeNull();
+    expect(card?.getAttribute("data-state")).toBe("open");
+    expect(card?.textContent).toContain("2 个文件");
+    expect(document.querySelectorAll("[data-slot=changes-file]").length).toBe(
+      2,
+    );
+    view.unmount();
+    // 最后一个回合还在跑（没有 endedAt）：不出卡。
+    render(
+      <TimelineView
+        items={[
+          userItem(1, "go"),
+          edit(1, "e1", "/repo/a.ts", "b\n"),
+          turnItem(1, { endedAt: undefined, stopReason: undefined }),
+        ]}
+        initialRect={RECT}
+      />,
+    );
+    expect(document.querySelector("[data-slot=turn-changes]")).toBeNull();
+  });
+
   it("renders the showcase session through every row kind", () => {
     render(<TimelineView items={showcaseSession()} initialRect={RECT} />);
     const text = document.body.textContent ?? "";

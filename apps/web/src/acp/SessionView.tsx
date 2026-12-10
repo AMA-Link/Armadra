@@ -17,6 +17,7 @@ import {
 
 import { RuntimeRequestError, runtimeApi } from "@/api/client";
 import { onWorkspaceConnection, onWorkspaceEvent } from "@/api/events";
+import { useAgentStatus } from "@/agent/status-store";
 import { useT } from "@/app/preferences-store";
 import { useCanAnswer } from "@/app/use-access";
 import { useCanvasStore } from "@/store/canvas-store";
@@ -26,7 +27,6 @@ import { latestPlan, PlanBar } from "@/timeline/view/PlanBar";
 import { TimelineView } from "@/timeline/view/TimelineView";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/ui/alert";
 import { Button } from "@/ui/button";
-import { Empty, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import { DeferredSkeleton } from "@/loading/DeferredSkeleton";
 import { SkeletonTurns } from "@/ui/skeletons";
 import { Spinner } from "@/ui/spinner";
@@ -39,6 +39,8 @@ import {
   usePromptAttachments,
 } from "./PromptAttachments";
 import { useTimelineTitle } from "@/meta/timeline-title";
+import { SessionEmpty } from "./EmptyState";
+import { lastApprovalRejected } from "./placeholder";
 import { PromptBox, type PromptPrefill } from "./PromptBox";
 import { EMPTY_DELIVERY, useAcpStore, type PendingPrompt } from "./store";
 import {
@@ -777,6 +779,33 @@ export function SessionView({
     items.length === 0 &&
     pendingCards.length === 0;
   const timelineLoading = feed.phase === "loading";
+  const agentId = data.agent?.id ?? "";
+  const blockReason = useAgentStatus(nodeId)?.blockReason;
+  const awaitingApproval = pendingCards.some(
+    (item) => item.kind === "approval",
+  );
+  const rejected = React.useMemo(
+    () => lastApprovalRejected(feed.items),
+    [feed.items],
+  );
+  const placeholderState = React.useMemo(
+    () => ({
+      offline: !connected,
+      blockReason,
+      awaitingApproval,
+      rejected,
+      streaming,
+      noTurns: items.length === 0,
+    }),
+    [
+      connected,
+      blockReason,
+      awaitingApproval,
+      rejected,
+      streaming,
+      items.length,
+    ],
+  );
 
   let body: React.ReactNode;
   if (session.failed) {
@@ -841,15 +870,7 @@ export function SessionView({
       </div>
     );
   } else if (empty) {
-    body = (
-      <Empty className="h-full border-0 p-4">
-        <EmptyHeader>
-          <EmptyTitle className="text-body font-normal text-muted-foreground">
-            {t(readOnly ? "acp.empty.readOnly" : "acp.empty")}
-          </EmptyTitle>
-        </EmptyHeader>
-      </Empty>
-    );
+    body = <SessionEmpty agentId={agentId} readOnly={readOnly} />;
   } else {
     body = (
       <TimelineView
@@ -877,7 +898,7 @@ export function SessionView({
       <div
         data-slot="acp-session-view"
         data-read-only={readOnly || undefined}
-        className="nopan nodrag nowheel relative flex h-full w-full cursor-auto flex-col bg-card select-text"
+        className="nopan nodrag nowheel @container/timeline relative flex h-full w-full cursor-auto flex-col bg-card select-text"
         // 拖进会话视图任何地方的文件都成输入框的附件（契约 §56），不交给画布。
         onDragOver={(event) => {
           if (readOnly) return;
@@ -986,6 +1007,8 @@ export function SessionView({
             commands={feed.head.commands ?? []}
             usage={usage}
             prefill={prefill}
+            agentId={agentId}
+            placeholderState={placeholderState}
           />
         )}
       </div>

@@ -23,7 +23,7 @@ import type {
 
 import { TOOL_STATUS_TONES } from "@/agent/display";
 import { useT } from "@/app/preferences-store";
-import { DiffCounts, diffStat } from "@/acp/DiffBlock";
+import { DiffCounts } from "@/acp/DiffBlock";
 import { mcpToolDisplay } from "@/acp/mcp-tools";
 import { basename } from "@/files/file-operations";
 import { cn } from "@/lib/cn";
@@ -38,6 +38,7 @@ import { Shimmer } from "@/ui/shimmer";
 import { Spinner } from "@/ui/spinner";
 import { StatusPill } from "@/ui/status-pill";
 import { ENTRY_BODY, ENTRY_CARD, ENTRY_ROW, ENTRY_TRIGGER } from "../entry";
+import { diffPartStat } from "../changes";
 import { formatDuration } from "../format";
 import { ToolContentView } from "../parts/ToolContentView";
 import { ToolInput } from "../parts/ToolInput";
@@ -87,9 +88,6 @@ function lineSuffix(line: number | null | undefined): string {
   return line ? `:${line}` : "";
 }
 
-/** 超过这个长度的差异不在渲染时现算行数（大文件整份替换时拖慢列表）。 */
-const STAT_MAX_CHARS = 400_000;
-
 /**
  * 工具行右侧的 `+N −M`：差异内容按文件累加；超限的差异只带行数，直接用。
  * 没有差异内容的工具返回 `null`。
@@ -103,15 +101,7 @@ export function toolDiffStat(
   for (const part of content) {
     if (part.type !== "diff") continue;
     any = true;
-    if (part.truncated) {
-      additions += part.addedLines ?? 0;
-      deletions += part.removedLines ?? 0;
-      continue;
-    }
-    const before = part.oldText ?? "";
-    const after = part.newText ?? "";
-    if (before.length + after.length > STAT_MAX_CHARS) continue;
-    const stat = diffStat(before, after);
+    const stat = diffPartStat(part);
     additions += stat.additions;
     deletions += stat.deletions;
   }
