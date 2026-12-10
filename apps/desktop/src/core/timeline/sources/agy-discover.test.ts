@@ -97,6 +97,23 @@ describe("a terminal agy without hooks", () => {
     expect(r.domain.sources.runnerOf(SESSION)).toBeDefined();
   });
 
+  it("the fast window counts from the first ask, not from the session row's creation", async () => {
+    // 接回的老会话：行是很久以前建的，core 刚重启，第一次问才是起点。
+    r.fixture.core.database
+      .prepare("UPDATE terminal_sessions SET created_at = ? WHERE id = ?")
+      .run("2020-01-01T00:00:00.000Z", SESSION);
+    r.domain.sources.onSessionStart(r.fixture.nodeId, SESSION);
+    await flush();
+    const first = psCalls;
+    for (let step = 0; step < 3; step += 1) await advance(DISCOVER_FAST_MS);
+    expect(psCalls).toBe(first + 3);
+    // 两分钟过去之后降到慢档：一个慢间隔里只问一次。
+    for (let step = 0; step < 60; step += 1) await advance(DISCOVER_FAST_MS);
+    const settled = psCalls;
+    await advance(DISCOVER_SLOW_MS);
+    expect(psCalls).toBe(settled + 1);
+  });
+
   it("once found it asks slowly: nothing at the fast interval, then at the slow one", async () => {
     logText = created(A);
     r.domain.sources.onSessionStart(r.fixture.nodeId, SESSION);
