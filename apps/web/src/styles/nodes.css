@@ -412,8 +412,20 @@
 }
 
 .timeline-prose :where(h3, h4, h5, h6) {
-  font-size: var(--text-body);
-  line-height: var(--leading-body);
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.timeline-prose :where(p, li) {
+  text-wrap: pretty;
+}
+
+/* 宽档：时间线容器 ≥ 640px 时正文 14 / 22；代码字号不随档变 */
+@container timeline (min-width: 640px) {
+  [data-slot="timeline-assistant"] .timeline-prose {
+    font-size: var(--text-prose);
+    line-height: var(--leading-prose);
+  }
 }
 
 .timeline-prose :where(ul, ol) {

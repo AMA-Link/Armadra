@@ -96,6 +96,8 @@
   --text-meta--line-height: var(--leading-meta);
   --text-caption: 11px;
   --text-caption--line-height: var(--leading-caption);
+  --text-prose: 14px;
+  --text-prose--line-height: var(--leading-prose);
   --text-sm: 13px;
   --text-sm--line-height: var(--leading-body);
   --text-xs: 12px;

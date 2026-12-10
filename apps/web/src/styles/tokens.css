@@ -269,6 +269,9 @@
   --text-body: 13px;
   --text-meta: 12px;
   --text-caption: 11px;
+  /* 宽档（容器 ≥ 640px）的助手正文与用户气泡；`--timeline-measure` 是时间线、输入框、计划条的栏宽上限 */
+  --text-prose: 14px;
+  --timeline-measure: 720px;
   /* 代码块、差异、终端默认：`--text-meta` 的别名 */
   --text-code: var(--text-meta);
   /* 手机上输入框的字号：不到 16px 时 iOS 聚焦会缩放页面 */
@@ -280,6 +283,7 @@
   --leading-body: 19px;
   --leading-meta: 16px;
   --leading-caption: 16px;
+  --leading-prose: 22px;
 
   /* ── 动效（设计系统 §2.10 / §8.2）：定值，不是范围；没有回弹，不用 ease-in。
      字面 `cubic-bezier(` 只允许出现在这里。 */
