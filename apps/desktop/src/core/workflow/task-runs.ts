@@ -99,6 +99,18 @@ export const MAX_REPORT_HISTORY = 20;
 /** 标题上限（字）。 */
 export const MAX_TITLE_CHARS = 80;
 
+/** 一次就地换模型（迁移 0077，契约 §135）：`by` 是换的节点 id 或 `person`。 */
+export interface ModelChange {
+  readonly by: string;
+  readonly from: string | null;
+  readonly to: string;
+  readonly reason: string | null;
+  readonly at: string;
+}
+
+/** 模型变更最多留多少条（新的在后）。 */
+export const MAX_MODEL_CHANGES = 10;
+
 export interface TaskRun {
   readonly taskId: string;
   readonly coordinatorNodeId: string;
@@ -126,6 +138,8 @@ export interface TaskRun {
   readonly expect: WorkItemExpect | null;
   /** 交付校验的结果（迁移 0075）；重试时清空。 */
   readonly delivery: WorkItemDelivery | null;
+  /** 就地换模型的记录（迁移 0077），旧的在前；没换过是空数组。 */
+  readonly modelChanges: readonly ModelChange[];
 }
 
 interface TaskRunRecord {
@@ -149,12 +163,13 @@ interface TaskRunRecord {
   run_id: string | null;
   expect_json: string | null;
   delivery_json: string | null;
+  model_changes_json: string | null;
 }
 
 const COLUMNS =
   "task_id, coordinator_node_id, runner_id, node_id, status, started_at, ended_at, result_json, " +
   "title, origin_json, mandate_json, report_json, reports_json, attention_json, handback_json, stage, threads, " +
-  "run_id, expect_json, delivery_json";
+  "run_id, expect_json, delivery_json, model_changes_json";
 
 function parsed<T>(text: string | null): T | null {
   if (text === null) return null;
@@ -204,7 +219,58 @@ function taskRunOf(row: TaskRunRecord): TaskRun {
     runId: row.run_id,
     expect: parsed<WorkItemExpect>(row.expect_json),
     delivery: parsed<WorkItemDelivery>(row.delivery_json),
+    modelChanges: modelChangesOf(row.model_changes_json),
   };
+}
+
+/** 库里的 `model_changes_json` 列 → 合格的记录（坏的元素丢掉）。 */
+export function modelChangesOf(text: string | null): ModelChange[] {
+  if (text === null) return [];
+  let list: unknown;
+  try {
+    list = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(list)) return [];
+  const out: ModelChange[] = [];
+  for (const value of list as Record<string, unknown>[]) {
+    if (
+      value !== null &&
+      typeof value === "object" &&
+      typeof value.by === "string" &&
+      typeof value.to === "string" &&
+      typeof value.at === "string"
+    ) {
+      out.push({
+        by: value.by,
+        from: typeof value.from === "string" ? value.from : null,
+        to: value.to,
+        reason: typeof value.reason === "string" ? value.reason : null,
+        at: value.at,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * 给一个工作项记一次换模型（迁移 0077）。最多留 {@link MAX_MODEL_CHANGES} 条，
+ * 超出丢最旧的。工作项不存在就什么也不做。
+ */
+export function recordModelChange(
+  database: DatabaseSync,
+  taskId: string,
+  change: ModelChange,
+): void {
+  const run = taskRun(database, taskId);
+  if (run === undefined) return;
+  const next = [...run.modelChanges, change].slice(-MAX_MODEL_CHANGES);
+  database
+    .prepare(
+      "UPDATE workflow_task_runs SET model_changes_json = ? WHERE task_id = ?",
+    )
+    .run(JSON.stringify(next), taskId);
 }
 
 /** 库里的 `threads` 列 → 合格的线程（坏的元素丢掉，不让一行坏数据拖垮读取）。 */
@@ -534,6 +600,9 @@ export function taskRowJson(
     runId: run.runId,
     expect: run.expect,
     delivery: run.delivery,
+    ...(run.modelChanges.length === 0
+      ? {}
+      : { modelChanges: run.modelChanges }),
   };
 }
 

@@ -2,9 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type AgentFixture, agentFixture } from "../agent/fixture";
 import { bindThread } from "./threads";
 import {
+  MAX_MODEL_CHANGES,
   finishTask,
+  modelChangesOf,
   rebindTask,
   recordTaskStart,
+  recordModelChange,
   reopenTask,
   runItems,
   taskPrompt,
@@ -342,6 +345,69 @@ describe("delivery columns (migration 0075)", () => {
     expect(taskRun(fixture.database, "d3")).toMatchObject({
       delivery: null,
       expect: expectation,
+    });
+  });
+});
+
+describe("model changes (migration 0077)", () => {
+  const start = () =>
+    recordTaskStart(fixture.database, {
+      taskId: "m1",
+      coordinatorNodeId: "lead",
+      runnerId: "codex",
+      nodeId: "n1",
+      now: 1_000,
+    });
+
+  it("starts empty, appends in order and keeps the newest ten", () => {
+    start();
+    expect(taskRun(fixture.database, "m1")?.modelChanges).toEqual([]);
+    for (let index = 0; index < MAX_MODEL_CHANGES + 2; index += 1) {
+      recordModelChange(fixture.database, "m1", {
+        by: index % 2 === 0 ? "lead" : "person",
+        from: `m${index}`,
+        to: `m${index + 1}`,
+        reason: index === 0 ? "quota" : null,
+        at: new Date(1_000 + index).toISOString(),
+      });
+    }
+    const changes = taskRun(fixture.database, "m1")?.modelChanges ?? [];
+    expect(changes).toHaveLength(MAX_MODEL_CHANGES);
+    expect(changes[0]).toMatchObject({ from: "m2", to: "m3" });
+    expect(changes.at(-1)).toMatchObject({ to: `m${MAX_MODEL_CHANGES + 2}` });
+  });
+
+  it("ignores a missing item and drops malformed elements", () => {
+    expect(() =>
+      recordModelChange(fixture.database, "nope", {
+        by: "person",
+        from: null,
+        to: "x",
+        reason: null,
+        at: "t",
+      }),
+    ).not.toThrow();
+    expect(modelChangesOf("not json")).toEqual([]);
+    expect(
+      modelChangesOf(
+        JSON.stringify([{ by: "p", to: "x", at: "t" }, { to: "y" }, 3]),
+      ),
+    ).toEqual([{ by: "p", from: null, to: "x", reason: null, at: "t" }]);
+  });
+
+  it("shows up in the task row only once something changed", () => {
+    const run = start().run;
+    expect(taskRowJson(run, "working")).not.toHaveProperty("modelChanges");
+    recordModelChange(fixture.database, "m1", {
+      by: "person",
+      from: "a",
+      to: "b",
+      reason: null,
+      at: "t",
+    });
+    const next = taskRun(fixture.database, "m1");
+    expect(taskRowJson(next as never, "working")).toMatchObject({
+      modelChanges: [{ by: "person", from: "a", to: "b" }],
     });
   });
 });
