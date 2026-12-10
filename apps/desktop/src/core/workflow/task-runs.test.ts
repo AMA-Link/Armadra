@@ -6,6 +6,7 @@ import {
   rebindTask,
   recordTaskStart,
   reopenTask,
+  runItems,
   taskPrompt,
   taskRowJson,
   taskRun,
@@ -243,6 +244,104 @@ describe("mandate", () => {
       basis: "rule",
       scope: "intake:s1:abc:alice",
       at: new Date(2_000).toISOString(),
+    });
+  });
+});
+
+describe("delivery columns (migration 0075)", () => {
+  const expectation = {
+    commit: true,
+    files: ["a.md"],
+    note: false,
+    owns: ["src/a/**"],
+    access: "write" as const,
+    cwd: "/w/.worktrees/x",
+    baseline: "a".repeat(40),
+    branch: "armadra/x",
+    worktree: { relative: ".worktrees/x", own: true, carried: true },
+  };
+  const delivery = {
+    accepted: false,
+    at: "2026-01-01T00:00:00.000Z",
+    via: "report" as const,
+    headOid: null,
+    attempts: 1,
+    checks: [],
+    warnings: [],
+  };
+
+  it("stores the run and expectations at dispatch and reads them back", () => {
+    recordTaskStart(fixture.database, {
+      taskId: "d1",
+      coordinatorNodeId: "lead",
+      runnerId: "codex",
+      nodeId: "n1",
+      now: 1_000,
+      runId: "run-1",
+      expect: expectation,
+    });
+    recordTaskStart(fixture.database, {
+      taskId: "d2",
+      coordinatorNodeId: "lead",
+      runnerId: "codex",
+      nodeId: "n2",
+      now: 2_000,
+    });
+    const run = taskRun(fixture.database, "d1")!;
+    expect(run).toMatchObject({ runId: "run-1", expect: expectation });
+    expect(run.delivery).toBeNull();
+    expect(taskRun(fixture.database, "d2")).toMatchObject({
+      runId: null,
+      expect: null,
+      delivery: null,
+    });
+    expect(runItems(fixture.database, "run-1").map((r) => r.taskId)).toEqual([
+      "d1",
+    ]);
+    expect(runItems(fixture.database, "run-1", true)).toHaveLength(1);
+    finishTask(fixture.database, "d1", "done", null, 3_000);
+    expect(runItems(fixture.database, "run-1", true)).toHaveLength(0);
+    expect(taskRowJson(run, "working")).toMatchObject({
+      runId: "run-1",
+      expect: expectation,
+      delivery: null,
+    });
+  });
+
+  it("clears the delivery result on retry but keeps the declaration", () => {
+    recordTaskStart(fixture.database, {
+      taskId: "d3",
+      coordinatorNodeId: "lead",
+      runnerId: "codex",
+      nodeId: "n1",
+      now: 1_000,
+      task: "x",
+      runId: "run-2",
+      expect: expectation,
+    });
+    const write = (): void => {
+      fixture.database
+        .prepare(
+          "UPDATE workflow_task_runs SET delivery_json = ? WHERE task_id = 'd3'",
+        )
+        .run(JSON.stringify(delivery));
+    };
+    write();
+    expect(taskRun(fixture.database, "d3")!.delivery).toMatchObject({
+      attempts: 1,
+    });
+    finishTask(fixture.database, "d3", "failed", { reason: "x" }, 2_000);
+    expect(reopenTask(fixture.database, "d3", 3_000)).toBe(true);
+    expect(taskRun(fixture.database, "d3")).toMatchObject({
+      delivery: null,
+      runId: "run-2",
+      expect: expectation,
+    });
+    write();
+    rebindTask(fixture.database, "d3", "n9", 4_000);
+    expect(taskRun(fixture.database, "d3")).toMatchObject({
+      delivery: null,
+      expect: expectation,
     });
   });
 });

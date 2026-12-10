@@ -1,5 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { WorkItemReportState, WorkItemStage } from "@armadra/shared";
+import type {
+  WorkItemDelivery,
+  WorkItemExpect,
+  WorkItemReportState,
+  WorkItemStage,
+} from "@armadra/shared";
 import type { WorkspaceEvent } from "../bus";
 import type { RouterReply } from "../collab/router-replies";
 
@@ -114,6 +119,12 @@ export interface TaskRun {
   readonly stage: string | null;
   /** 绑定的外部线程（迁移 0063）；没绑是空数组。 */
   readonly threads: readonly Thread[];
+  /** 同一次并行派发共用的运行 id（迁移 0075）；单成员任务是 null。 */
+  readonly runId: string | null;
+  /** 派发时写下的交付要求、归属、基线与 worktree（迁移 0075，之后不改）。 */
+  readonly expect: WorkItemExpect | null;
+  /** 交付校验的结果（迁移 0075）；重试时清空。 */
+  readonly delivery: WorkItemDelivery | null;
 }
 
 interface TaskRunRecord {
@@ -134,11 +145,15 @@ interface TaskRunRecord {
   handback_json: string | null;
   stage: string | null;
   threads: string | null;
+  run_id: string | null;
+  expect_json: string | null;
+  delivery_json: string | null;
 }
 
 const COLUMNS =
   "task_id, coordinator_node_id, runner_id, node_id, status, started_at, ended_at, result_json, " +
-  "title, origin_json, mandate_json, report_json, reports_json, attention_json, handback_json, stage, threads";
+  "title, origin_json, mandate_json, report_json, reports_json, attention_json, handback_json, stage, threads, " +
+  "run_id, expect_json, delivery_json";
 
 function parsed<T>(text: string | null): T | null {
   if (text === null) return null;
@@ -185,6 +200,9 @@ function taskRunOf(row: TaskRunRecord): TaskRun {
     handback: parsed<WorkItemHandback>(row.handback_json),
     stage: row.stage,
     threads: threadsOf(row.threads),
+    runId: row.run_id,
+    expect: parsed<WorkItemExpect>(row.expect_json),
+    delivery: parsed<WorkItemDelivery>(row.delivery_json),
   };
 }
 
@@ -263,6 +281,10 @@ export function recordTaskStart(
      * `basis: "rule"`（契约 §104.5）。
      */
     readonly mandate?: Omit<WorkItemMandate, "at"> | undefined;
+    /** 同一次并行派发共用的运行 id（迁移 0075）。 */
+    readonly runId?: string | undefined;
+    /** 交付要求、归属、基线与 worktree（迁移 0075）；派发时一次写入。 */
+    readonly expect?: WorkItemExpect | undefined;
   },
 ): { readonly inserted: boolean; readonly run: TaskRun } {
   const title = oneLine(task.title);
@@ -281,8 +303,8 @@ export function recordTaskStart(
   const changes = database
     .prepare(
       "INSERT OR IGNORE INTO workflow_task_runs (task_id, coordinator_node_id, runner_id, node_id, " +
-        "status, started_at, ended_at, result_json, title, origin_json, mandate_json) " +
-        "VALUES (?, ?, ?, ?, 'running', ?, NULL, ?, ?, ?, ?)",
+        "status, started_at, ended_at, result_json, title, origin_json, mandate_json, run_id, expect_json) " +
+        "VALUES (?, ?, ?, ?, 'running', ?, NULL, ?, ?, ?, ?, ?, ?)",
     )
     .run(
       task.taskId,
@@ -294,6 +316,8 @@ export function recordTaskStart(
       title ?? null,
       JSON.stringify(origin),
       JSON.stringify(mandate),
+      task.runId ?? null,
+      task.expect === undefined ? null : JSON.stringify(task.expect),
     );
   return {
     inserted: Number(changes.changes) > 0,
@@ -320,6 +344,25 @@ export function taskRun(
     .prepare(`SELECT ${COLUMNS} FROM workflow_task_runs WHERE task_id = ?`)
     .get(taskId) as TaskRunRecord | undefined;
   return row === undefined ? undefined : taskRunOf(row);
+}
+
+/**
+ * 同一次运行里的工作项（迁移 0075），新的在前。`runningOnly` 时只要还在跑的：
+ * 归属重叠只和还在干活的成员比。
+ */
+export function runItems(
+  database: DatabaseSync,
+  runId: string,
+  runningOnly = false,
+): TaskRun[] {
+  const rows = database
+    .prepare(
+      `SELECT ${COLUMNS} FROM workflow_task_runs WHERE run_id = ?` +
+        (runningOnly ? " AND status = 'running'" : "") +
+        " ORDER BY started_at DESC",
+    )
+    .all(runId) as unknown as TaskRunRecord[];
+  return rows.map(taskRunOf);
 }
 
 /** 任务行里记着的第一条任务正文；没带 `--task` 起的任务没有。 */
@@ -349,8 +392,8 @@ export function rebindTask(
   database
     .prepare(
       "UPDATE workflow_task_runs SET node_id = ?, status = 'running', started_at = ?, " +
-        "ended_at = NULL, result_json = ?, report_json = NULL, attention_json = NULL " +
-        "WHERE task_id = ?",
+        "ended_at = NULL, result_json = ?, report_json = NULL, attention_json = NULL, " +
+        "delivery_json = NULL WHERE task_id = ?",
     )
     .run(nodeId, now, promptOnly(taskRun(database, taskId)), taskId);
 }
@@ -367,7 +410,7 @@ export function reopenTask(
   const changes = database
     .prepare(
       "UPDATE workflow_task_runs SET status = 'running', started_at = ?, ended_at = NULL, " +
-        "result_json = ?, report_json = NULL, attention_json = NULL " +
+        "result_json = ?, report_json = NULL, attention_json = NULL, delivery_json = NULL " +
         "WHERE task_id = ? AND status IN ('failed','stopped')",
     )
     .run(now, promptOnly(taskRun(database, taskId)), taskId);
@@ -484,6 +527,9 @@ export function taskRowJson(
             at: new Date(reply.createdAt).toISOString(),
             read: reply.readAt !== null,
           },
+    runId: run.runId,
+    expect: run.expect,
+    delivery: run.delivery,
   };
 }
 
