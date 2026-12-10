@@ -1,0 +1,8 @@
+{
+  "id": "agent-workflow-integrate-e2e",
+  "tier": "a",
+  "script": "tools/probes/agent-e2e.mjs",
+  "args": ["{out}", "--only", "27"],
+  "requires": ["tmux"],
+  "timeoutMinutes": 10
+}
