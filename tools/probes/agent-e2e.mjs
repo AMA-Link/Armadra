@@ -66,6 +66,7 @@
 //      无许可与再转交被拒，不要登录与真模型。
 //   25. 汇合（#1122）：见 agent-e2e/scenario-25-integrate.mjs；`--only 25` 单跑，假 CLI 协调者派四个
 //      成员（各自 worktree），汇合、冲突交回、成员解决后续上，不要登录与真模型。
+//   28. 按驱动判能力（#1010、#1016）：见 agent-e2e/scenario-28-driver-capability.mjs；`--only 28` 单跑，假 ACP Agent。
 //   26. 成员加帮手（#1124）：见 agent-e2e/scenario-26-helpers.mjs；`--only 26` 单跑，假 CLI：
 //      协调者派成员并调低帮手档，成员加验证者成功、加写者与再加帮手被拒，帮手的报告归成员，
 //      有帮手在跑时 ready 被拒，off 档成员自己开节点被拒，不要登录与真模型。
@@ -144,6 +145,7 @@ import scenario23 from "./agent-e2e/scenario-23-delivery-checks.mjs";
 import scenario24 from "./agent-e2e/scenario-24-refs.mjs";
 import scenario25 from "./agent-e2e/scenario-25-integrate.mjs";
 import scenario26 from "./agent-e2e/scenario-26-helpers.mjs";
+import scenario28 from "./agent-e2e/scenario-28-driver-capability.mjs";
 import scenario27 from "./agent-e2e/scenario-27-workflow-integrate.mjs";
 import { cliPrerequisites, planScenarios } from "./agent-e2e/preflight.mjs";
 import { homedir } from "node:os";
@@ -180,6 +182,7 @@ const STANDALONE = new Set([
   "25",
   "26",
   "27",
+  "28",
 ]);
 
 async function main() {
@@ -317,6 +320,11 @@ async function main() {
   if (only.has("26")) {
     report.safety.before ??= fingerprint();
     await scenario26();
+  }
+  // 场景 28：按驱动判能力（#1010、#1016），假 ACP Agent、自己起 core，约 2 分钟。
+  if (only.has("28")) {
+    report.safety.before ??= fingerprint();
+    await scenario28();
   }
   // 场景 27：工作流里的交付与汇合（#1120、#1122），假 CLI、自己起 core，约 5 分钟。
   if (only.has("27")) {
