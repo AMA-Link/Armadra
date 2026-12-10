@@ -1,12 +1,15 @@
 import { attempt } from "./control/send";
 import { loadNode } from "./nodes";
+import { suggestionLine } from "../models/suggest";
 import {
+  type RouterEvent,
   cardEvents,
   coordinatorsWithFresh,
   composeCard,
   countFresh,
   countOpen,
   markCarded,
+  oneLine,
   pruneAcked,
   pruneOpen,
 } from "./router-events";
@@ -33,6 +36,9 @@ import { uuidV7 } from "../workspaces/support";
  *     者再投一遍。
  */
 
+/** 一张卡片最多给几个受限成员写建议行。 */
+const MAX_SUGGESTION_ROWS = 3;
+
 export const CARD_BACKOFF_MIN_SECONDS = 5;
 export const CARD_BACKOFF_MAX_SECONDS = 300;
 
@@ -43,6 +49,38 @@ export function backoffSeconds(attempts: number): number {
     CARD_BACKOFF_MAX_SECONDS,
     CARD_BACKOFF_MIN_SECONDS * 2 ** Math.min(exponent, 10),
   );
+}
+
+/**
+ * `limited` 行的模型建议（契约 §135）：每个受限成员一行，最多 3 行，卡片投递时
+ * 现算、不落库。算不出来（没有注入、节点没了）就没有这一行，卡片照旧投。
+ */
+async function suggestionsFor(
+  context: CollabContext,
+  events: readonly RouterEvent[],
+): Promise<string[]> {
+  if (context.suggest === undefined) return [];
+  const members = [
+    ...new Set(
+      events
+        .filter((event) => event.kind === "limited")
+        .map((event) => event.sourceNodeId)
+        .filter((id): id is string => id !== null),
+    ),
+  ].slice(0, MAX_SUGGESTION_ROWS);
+  const lines: string[] = [];
+  for (const member of members) {
+    try {
+      const suggestion = await context.suggest(member);
+      const title = loadNode(context.database, member)?.title;
+      if (suggestion === undefined || title === undefined) continue;
+      const line = suggestionLine(oneLine(title, 40), suggestion);
+      if (line !== "") lines.push(line);
+    } catch {
+      // 建议是锦上添花：算不出来不挡卡片。
+    }
+  }
+  return lines;
 }
 
 export type CardResult =
@@ -112,7 +150,11 @@ export class RouterCards {
     if (pendingFor(database, coordinatorNodeId, now).length > 0) return "busy";
 
     const events = cardEvents(database, coordinatorNodeId);
-    const body = composeCard(events, countOpen(database, coordinatorNodeId));
+    const body = composeCard(
+      events,
+      countOpen(database, coordinatorNodeId),
+      await suggestionsFor(context, events),
+    );
     const inserted = enqueue(database, {
       id: uuidV7(nowMs),
       workspaceId: node.workspaceId,

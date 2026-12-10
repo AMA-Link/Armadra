@@ -144,8 +144,11 @@ describe("the task row and the card", () => {
     );
     expect(events).toHaveLength(1);
     expect(events[0]?.summary).toContain("未登录");
-    expect(events[0]?.summary).not.toContain("canvas model");
-    expect(composeCard(events, 1)).toContain("limited 的行");
+    expect(events[0]?.summary).toContain("canvas model --to <成员> --list");
+    const card = composeCard(events, 1, ["「Atlas」可换：sonnet。"]);
+    expect(card).toContain("limited 的行");
+    expect(card).toContain("canvas model --to <成员> --model <模型>");
+    expect(card).toContain("「Atlas」可换：sonnet。");
   });
 
   it("states the provider's reset time when it gave one", async () => {

@@ -346,6 +346,8 @@ export function nodeName(database: DatabaseSync, nodeId: string): string {
 export function composeCard(
   events: readonly RouterEvent[],
   total: number,
+  /** `limited` 行之后的模型建议（每个受限成员一行，`models/suggest.ts`）。 */
+  suggestions: readonly string[] = [],
 ): string {
   const lines = [
     `协调者事件：未确认 ${total} 条` +
@@ -374,8 +376,9 @@ export function composeCard(
   }
   if (events.some((event) => event.kind === "limited")) {
     lines.push(
-      "limited 的行是成员被提供方拒了这一轮（额度用尽、被限流或没登录），不是普通失败：不要重发同一个任务；换人处理，或用 `canvas report` 上报给人。",
+      "limited 的行是成员被提供方拒了这一轮（额度用尽、被限流或没登录），不是普通失败：不要重发同一个任务；可用 `canvas model --to <成员> --model <模型>` 就地换模型（`--list` 看能换什么），或换人处理、用 `canvas report` 上报给人。换 CLI 不是就地的事：另派一个成员。",
     );
+    lines.push(...suggestions);
   }
   if (events.some((event) => event.kind === "intake")) {
     lines.push(

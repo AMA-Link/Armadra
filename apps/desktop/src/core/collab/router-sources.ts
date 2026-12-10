@@ -109,7 +109,46 @@ export function recordLimited(
     summary:
       `${who}${LIMIT_WORDS[limit.reason]}` +
       (resets === undefined ? "" : `，预计 ${resets} 恢复`) +
-      "。可换人处理，或上报给人；不要重发任务。",
+      "。可用 `canvas model --to <成员> --list` 看能换什么、就地换模型，或换人处理、上报给人；不要重发任务。",
+  });
+}
+
+/** 一次就地换模型（契约 §135），给工作项的协调者看的那一行。 */
+export interface ModelChangedEvent {
+  readonly coordinatorNodeId: string;
+  readonly memberNodeId: string;
+  readonly taskId: string;
+  /** 换模型的节点 id，或 `person`。 */
+  readonly by: string;
+  readonly from: string | null;
+  readonly to: string;
+  readonly reason: string | null;
+  /** 毫秒：同一秒里换两次也是两条。 */
+  readonly atMs: number;
+}
+
+/**
+ * 不是协调者自己换的模型（人，或协调者之上的主）：协调者收到一条 `report`
+ * 种类的事件，知道成员现在跑的是哪个模型。正文只有节点名、模型与调用者给的一
+ * 句原因。
+ */
+export function recordModelChanged(
+  context: CollabContext,
+  change: ModelChangedEvent,
+): boolean {
+  const who = nodeName(context.database, change.memberNodeId);
+  const by =
+    change.by === "person" ? "人" : nodeName(context.database, change.by);
+  return recordRouterEvent(context, {
+    id: `model-changed:${change.taskId}:${versionOf(change.atMs)}`,
+    coordinatorNodeId: change.coordinatorNodeId,
+    kind: "report",
+    itemId: change.taskId,
+    sourceNodeId: change.memberNodeId,
+    summary:
+      `${who}的模型由 ${change.from ?? "默认"} 换成 ${change.to}（${by}换的` +
+      (change.reason === null ? "" : `，原因：${change.reason}`) +
+      "）。",
   });
 }
 
@@ -240,6 +279,62 @@ export function deliverRecoveryHint(
         .replace(/[^A-Za-z0-9._:-]/g, "_")
         .slice(0, 128),
     body: recoveryHint(run.taskId),
+    hops: 0,
+    trail: [],
+    now: nowSeconds(context),
+    state: "queued",
+  });
+  if (inserted.kind === "inserted") context.nudge?.(member.id);
+  return inserted.kind === "inserted" || inserted.kind === "duplicate";
+}
+
+/** 换模型之后的固定续做提示（契约 §135）：被打断的那一轮不会自己续上。 */
+export function modelSwitchHint(
+  itemId: string,
+  model: string,
+  reason: string | null,
+): string {
+  return (
+    `你的模型已换成 ${model}${reason === null ? "" : `（原因：${reason}）`}。` +
+    `上一轮被打断了：先看 git 状态与工作项 \`${itemId}\`，从停下的地方继续，然后用 \`canvas report\` 说明现状。`
+  );
+}
+
+/**
+ * 把续做提示投给换了模型的成员：走投递队列和整条门链（`origin = mailbox-wake`，
+ * 署名是应用，不替人回答任何提示）。key 带工作项与换的次数，重复投同一个 key 什
+ * 么也不做；门链在目标「正在接回」期间按「还早」排队。答有没有排进队列。
+ */
+export function deliverModelSwitchHint(
+  context: CollabContext,
+  input: {
+    readonly run: TaskRun;
+    readonly model: string;
+    readonly reason: string | null;
+    readonly version: number;
+  },
+): boolean {
+  const database = context.database;
+  const member = loadNode(database, input.run.nodeId);
+  const coordinator = loadNode(database, input.run.coordinatorNodeId);
+  if (
+    member === undefined ||
+    coordinator === undefined ||
+    member.nodeType !== "terminal"
+  ) {
+    return false;
+  }
+  const inserted = enqueue(database, {
+    id: uuidV7(),
+    workspaceId: member.workspaceId,
+    sourceNodeId: coordinator.id,
+    targetNodeId: member.id,
+    origin: "mailbox-wake",
+    messageKey:
+      `model-switch:${input.run.taskId}:${versionOf(input.version)}`
+        .replace(/[^A-Za-z0-9._:-]/g, "_")
+        .slice(0, 128),
+    body: modelSwitchHint(input.run.taskId, input.model, input.reason),
     hops: 0,
     trail: [],
     now: nowSeconds(context),
