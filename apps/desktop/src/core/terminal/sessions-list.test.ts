@@ -2,6 +2,8 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, afterEach } from "vitest";
 
+import { capabilityOn } from "../agent/node-capability";
+import { NO_CUSTOM_AGENTS } from "../agent/registry";
 import { forgetPendingCard, notePendingCard } from "../agent/pending-cards";
 import { fixture, type Fixture } from "../workspaces/fixture";
 import { install as installWorkspaces } from "../workspaces/routes";
@@ -66,6 +68,44 @@ function session(
     )
     .run(id, workspaceId, nodeId, createdAt);
 }
+
+describe("连线能力随驱动：link / linkReason（契约「按驱动判能力」）", () => {
+  it("终端里的 agy 带 link:false 与原因；同一个 agy 的 ACP 会话与别的 Agent 不带", async () => {
+    const { core, workspaceId, boardId } = await board();
+    node(core, boardId, "node-a", "终端 agy");
+    node(core, boardId, "node-b", "ACP agy");
+    node(core, boardId, "node-c", "claude");
+    for (const [nodeId, id, agent, backend] of [
+      ["node-a", "s-a", "agy", "tmux"],
+      ["node-b", "s-b", "agy", "acp"],
+      ["node-c", "s-c", "claude", "tmux"],
+    ] as const) {
+      session(core, workspaceId, nodeId, id, "2026-09-03T00:00:00Z");
+      core.database
+        .prepare(
+          "UPDATE terminal_sessions SET agent_id = ?, backend_kind = ? WHERE id = ?",
+        )
+        .run(agent, backend, id);
+    }
+    const listed = listSessions(
+      core.database,
+      workspaceId,
+      () => true,
+      undefined,
+      undefined,
+      (agentId, driver) =>
+        capabilityOn(NO_CUSTOM_AGENTS, { agentId, driver }, "contextLink"),
+    );
+    const byNode = Object.fromEntries(
+      listed.map((row) => [row.nodeId, [row.link, row.linkReason]]),
+    );
+    expect(byNode).toEqual({
+      "node-a": [false, "no_injection"],
+      "node-b": [undefined, undefined],
+      "node-c": [undefined, undefined],
+    });
+  });
+});
 
 describe("工作空间的会话列表", () => {
   it("一个节点攒下四行历史，只报还活着的那一行", async () => {

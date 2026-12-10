@@ -36,6 +36,7 @@ import {
 } from "../acp/routes";
 import { type AcpNodeSpawnRequest, spawnAcpNode } from "./acp-node-spawn";
 import { timelineDomainOf } from "../timeline";
+import { capabilityOn } from "../agent/node-capability";
 import { loadNode } from "../collab/nodes";
 import { canvasEnvironment } from "../agent/canvas-launch";
 import { cardFields } from "../agent/pending-cards";
@@ -623,6 +624,8 @@ export function install(
         (id) => manager.programStatus(id),
         (id) =>
           timelineDomainOf(context.server)?.summaryOf(id, manager.isAlive(id)),
+        (agentId, driver) =>
+          capabilityOn(agentSettings(), { agentId, driver }, "contextLink"),
       ),
 
     paste: async (sessionId: string, text: unknown, enter: boolean) => {
@@ -1247,6 +1250,9 @@ export interface SessionSummary {
   readonly stalled?: StallKind;
   readonly updatedAt: string;
   readonly alive: boolean;
+  /** 节点连线在这个驱动下不成立（只在不成立时出现），原因见 `linkReason`。 */
+  readonly link?: false;
+  readonly linkReason?: string;
   /** 契约 §53：程序此刻自报的状态，只在会话活在这个进程里时有。 */
   readonly programStatus?: ProgramStatusWire;
   /** 会话时间线的活动与已写到的序号（契约 §82）；没有时间线的会话省略。 */
@@ -1287,11 +1293,14 @@ export function listSessions(
     sessionId: string,
   ) => { activity: SessionActivity; timelineSeq: number } | undefined = () =>
     undefined,
+  linkDenial: (a: string, d: "terminal" | "acp") => string | undefined = () =>
+    undefined,
 ): SessionSummary[] {
   const rows = database
     .prepare(
       `SELECT s.id AS session_id, s.cwd AS cwd, s.owner_node_id AS node_id,
               s.agent_id AS session_agent_id, s.created_at AS created_at,
+              s.backend_kind AS backend_kind,
               n.board_id AS board_id, n.title AS title,
               st.agent_id AS status_agent_id, st.state AS state,
               st.state_source AS state_source, st.unread AS unread,
@@ -1332,6 +1341,8 @@ export function listSessions(
     const sessionPhase = row.session_phase as string | null;
     const programStatus = program(sessionId);
     const timelineSummary = timeline(sessionId);
+    const driver = row.backend_kind === "acp" ? "acp" : "terminal";
+    const linkReason = agentId ? linkDenial(agentId, driver) : undefined; // §143
     const stalled = stalledOf({
       nodeId: String(row.node_id),
       ...(state === null ? {} : { state }),
@@ -1366,6 +1377,7 @@ export function listSessions(
         (row.status_updated_at as string | null) ?? row.created_at,
       ),
       alive: alive(sessionId),
+      ...(linkReason === undefined ? {} : { link: false, linkReason }),
       ...(programStatus === undefined ? {} : { programStatus }),
       ...(timelineSummary === undefined ? {} : timelineSummary),
     };

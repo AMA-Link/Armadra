@@ -252,6 +252,14 @@ export const sessionSummarySchema = lazySchema(() =>
     alive: z.boolean(),
     /** How the session is driven; the sidebar marks `acp` rows. */
     backend: terminalBackendKindSchema.optional(),
+    /**
+     * Node links (and so the link and handoff menu entries) do not hold for this
+     * node's agent in the way it is driven now, e.g. a terminal agy with no canvas
+     * injection (contract "capability by driver"). Absent means they hold.
+     */
+    link: z.literal(false).optional(),
+    /** Why `link` is false: a `CAPABILITY_DENIALS` value of the core. */
+    linkReason: z.string().max(40).optional(),
     /** 契约 §53：会话活在这个 core 里、且程序自报过状态时才有。 */
     programStatus: programStatusSchema.optional(),
     /**
