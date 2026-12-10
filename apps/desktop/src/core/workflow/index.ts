@@ -25,6 +25,8 @@ import { forgeService, workspaceRepository } from "../forge/registry";
 import {
   deliverRecoveryHint,
   recordInterrupted,
+  recordAllWaiting,
+  recordLimited,
   recordStalled,
   recordTaskDone,
 } from "../collab/router-sources";
@@ -128,6 +130,14 @@ export function install(context: CoreContext): WorkflowDomain | undefined {
       const ctx = collab();
       if (ctx !== undefined) recordStalled(ctx, wake);
     },
+    limited: (limit) => {
+      const ctx = collab();
+      if (ctx !== undefined) recordLimited(ctx, limit);
+    },
+    allWaiting: (event) => {
+      const ctx = collab();
+      if (ctx !== undefined) recordAllWaiting(ctx, event);
+    },
     log: (message, fields) => context.log.info(message, fields),
   });
   setStallSource(watchdog);
@@ -164,6 +174,10 @@ export function install(context: CoreContext): WorkflowDomain | undefined {
         status.nodeId,
         typeof status.state === "string" ? status.state : undefined,
       );
+      // 成员被提供方拒了这一轮：马上告诉协调者，不等 60 秒扫描（契约 §133）。
+      if ((status as { blockReason?: unknown }).blockReason !== undefined) {
+        watchdog.noteStatus(status.nodeId);
+      }
     } catch (error) {
       context.log.info("恢复提示没有投成", {
         error: error instanceof Error ? error.message : String(error),

@@ -37,6 +37,7 @@ export interface Draft {
     | "idleWaiting"
     | "needsHuman"
     | "needsHumanLimit"
+    | "allWaiting"
     | "quota"
     | "rateLimited"
     | "auth";
@@ -64,11 +65,12 @@ const DELIVERY_FAILURES = new Set([
   "cancelled",
 ]);
 
-type StallKind = "stalled" | "idleWaiting" | "needsHuman";
+type StallKind = "stalled" | "idleWaiting" | "needsHuman" | "allWaiting";
 const STALL_VARIANTS: ReadonlySet<string> = new Set([
   "stalled",
   "idleWaiting",
   "needsHuman",
+  "allWaiting",
 ]);
 
 /** 限流原因 → 正文变体。 */
@@ -315,6 +317,7 @@ type BodyKey =
   | "stalledIdleWaiting"
   | "stalledNeedsHuman"
   | "stalledNeedsHumanLimit"
+  | "stalledAllWaiting"
   | "agentQuota"
   | "agentRateLimited"
   | "agentAuth";
@@ -328,6 +331,7 @@ const BODIES: Record<Locale, Record<BodyKey, string>> = {
     stalledIdleWaiting: "{agent} 已空闲，任务还没有结论",
     stalledNeedsHuman: "{agent} 等你处理已经很久",
     stalledNeedsHumanLimit: "{agent} 的额度问题等你处理已经很久",
+    stalledAllWaiting: "{agent} 的成员都在等你，任务没有在动",
     agentQuota: "{agent} 额度用尽了",
     agentRateLimited: "{agent} 被限流了",
     agentAuth: "{agent} 需要重新登录",
@@ -353,6 +357,7 @@ const BODIES: Record<Locale, Record<BodyKey, string>> = {
     stalledNeedsHuman: "{agent} has been waiting for you for a while",
     stalledNeedsHumanLimit:
       "{agent} has had a quota problem waiting for you for a while",
+    stalledAllWaiting: "All of {agent}'s members are waiting for you",
     agentQuota: "{agent} ran out of quota",
     agentRateLimited: "{agent} was rate limited",
     agentAuth: "{agent} needs to sign in again",
@@ -420,15 +425,18 @@ export function render(
           ? "stalledIdleWaiting"
           : draft.kind === "stalled" && draft.variant === "needsHuman"
             ? "stalledNeedsHuman"
-            : draft.kind === "stalled" && draft.variant === "needsHumanLimit"
-              ? "stalledNeedsHumanLimit"
-              : draft.kind === "agentError" && draft.variant === "quota"
-                ? "agentQuota"
-                : draft.kind === "agentError" && draft.variant === "rateLimited"
-                  ? "agentRateLimited"
-                  : draft.kind === "agentError" && draft.variant === "auth"
-                    ? "agentAuth"
-                    : draft.kind;
+            : draft.kind === "stalled" && draft.variant === "allWaiting"
+              ? "stalledAllWaiting"
+              : draft.kind === "stalled" && draft.variant === "needsHumanLimit"
+                ? "stalledNeedsHumanLimit"
+                : draft.kind === "agentError" && draft.variant === "quota"
+                  ? "agentQuota"
+                  : draft.kind === "agentError" &&
+                      draft.variant === "rateLimited"
+                    ? "agentRateLimited"
+                    : draft.kind === "agentError" && draft.variant === "auth"
+                      ? "agentAuth"
+                      : draft.kind;
   const body = BODIES[language][key].replace("{agent}", names.agent(draft));
   return {
     v: 1,

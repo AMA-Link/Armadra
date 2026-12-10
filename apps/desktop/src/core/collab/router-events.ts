@@ -27,6 +27,7 @@ export const ROUTER_EVENT_KINDS = [
   "followup",
   "inbox",
   "interrupted",
+  "limited",
   "external",
   "intake",
 ] as const;
@@ -369,6 +370,11 @@ export function composeCard(
   ) {
     lines.push(
       "followup 的行是人的原话已排队转给成员（没投进去会另有一行「没能转给」）：你只能决定停掉那一项，不要再派一份。",
+    );
+  }
+  if (events.some((event) => event.kind === "limited")) {
+    lines.push(
+      "limited 的行是成员被提供方拒了这一轮（额度用尽、被限流或没登录），不是普通失败：不要重发同一个任务；换人处理，或用 `canvas report` 上报给人。",
     );
   }
   if (events.some((event) => event.kind === "intake")) {
