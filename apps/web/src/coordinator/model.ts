@@ -4,6 +4,7 @@ import type {
   AgentState,
   CanvasEdge,
   CanvasNode,
+  WorkItemDelivery,
   WorkItemStage,
 } from "@armadra/shared";
 
@@ -34,6 +35,21 @@ export interface DispatchStatus {
   readonly label: string;
 }
 
+/** 交付校验徽标的状态；`unreported` 优先于其余（成员两次结束都没有报告）。 */
+export type DeliveryState =
+  "passed" | "rejected" | "declared" | "unverified" | "unreported";
+
+/** 成员行下面一排徽标与展开内容的数据（契约 #1120 / #1121）。 */
+export interface MemberDelivery {
+  /** 成员自己的 worktree 分支；没有为 `null`。 */
+  readonly branch: string | null;
+  readonly state: DeliveryState | null;
+  /** 被拒的次数。 */
+  readonly attempts: number;
+  readonly checks: WorkItemDelivery["checks"];
+  readonly warnings: WorkItemDelivery["warnings"];
+}
+
 export interface DispatchMember {
   readonly nodeId: string;
   readonly title: string;
@@ -53,6 +69,8 @@ export interface DispatchMember {
   readonly reply: DispatchTask["reply"];
   /** 绑定的 PR（契约 §103）；没有为空数组。 */
   readonly pulls: DispatchTask["pulls"];
+  /** 分支与交付校验；老行（没有 `expect` 与 `delivery`）为 `null`。 */
+  readonly delivery: MemberDelivery | null;
 }
 
 export interface DispatchSummary {
@@ -162,6 +180,29 @@ function memberStatus(
   return taskStatus(task, state);
 }
 
+export function deliveryOf(task: DispatchTask): MemberDelivery | null {
+  const expect = task.expect ?? null;
+  const delivery = task.delivery ?? null;
+  const branch =
+    expect?.worktree?.own === true && expect.branch ? expect.branch : null;
+  if (delivery === null) {
+    return branch === null
+      ? null
+      : { branch, state: null, attempts: 0, checks: [], warnings: [] };
+  }
+  const { checks, warnings } = delivery;
+  let state: DeliveryState | null = null;
+  if (delivery.unreported?.escalatedAt !== undefined) state = "unreported";
+  else if (delivery.accepted) {
+    if (checks.length > 0) {
+      state = checks.every((check) => check.status === "skipped")
+        ? "unverified"
+        : "passed";
+    }
+  } else state = delivery.declared !== undefined ? "declared" : "rejected";
+  return { branch, state, attempts: delivery.attempts, checks, warnings };
+}
+
 function elapsed(task: DispatchTask, now: number): number | null {
   const start = Date.parse(task.startedAt);
   if (!Number.isFinite(start)) return null;
@@ -240,6 +281,7 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
       ...limitOf(task.blockReason ?? limits[node.id], status),
       reply: task.reply,
       pulls: task.pulls,
+      delivery: deliveryOf(task),
       ...markOf(node.id, status),
     });
   }
@@ -262,6 +304,7 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
       ...limitOf(limits[node.id], status),
       reply: null,
       pulls: [],
+      delivery: null,
       ...markOf(node.id, status),
     });
   }

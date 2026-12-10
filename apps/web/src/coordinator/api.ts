@@ -4,6 +4,8 @@ import {
   WORK_ITEM_STAGES,
   agentBlockReasonSchema,
   workItemAttentionSchema,
+  workItemDeliverySchema,
+  workItemExpectSchema,
   workItemReplySchema,
   workItemReportSchema,
 } from "@armadra/shared";
@@ -50,6 +52,9 @@ export const dispatchTaskSchema = z.object({
     .catch([]),
   // 协调者经 `canvas notify` 说的最新一句话（契约 §101）：旧 core 没有这个字段。
   reply: workItemReplySchema.nullable().default(null).catch(null),
+  // 交付要求与校验结果（契约 §N，#1120 / #1121）：旧 core 没有这两个字段。
+  expect: workItemExpectSchema.nullish().catch(undefined),
+  delivery: workItemDeliverySchema.nullish().catch(undefined),
 });
 
 export type DispatchTask = z.infer<typeof dispatchTaskSchema>;
