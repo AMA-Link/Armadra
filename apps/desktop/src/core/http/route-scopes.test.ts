@@ -308,3 +308,22 @@ describe("补全计划新面的 scope", () => {
     expect(permission("POST", "/api/mail/invitation")).toBe("identity:manage");
   });
 });
+
+describe("配对通道上的 Worker（契约 §144）", () => {
+  it("链路与状态都要全局权限 host:execute", () => {
+    const router = new Router();
+    for (const path of ["/api/worker/link", "/api/worker/link/state"]) {
+      expect(router.requiredScope("GET", path)).toEqual({
+        permission: "host:execute",
+        workspaceId: "",
+      });
+    }
+  });
+
+  it("机器登记写入走设置权限，不是 host:execute", () => {
+    const router = new Router();
+    expect(router.requiredScope("POST", "/api/execution-hosts/paired")).toEqual(
+      { permission: "settings:write", workspaceId: "" },
+    );
+  });
+});

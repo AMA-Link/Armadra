@@ -80,6 +80,7 @@
     "0078_work_item_references.sql": "c9c96ac59d7c68b8eb1853671445379e1fea086ae2d153939b84c60b65a3ee03",
     "0079_integration.sql": "594f5183269ed5eb222086cf48c91c7a583407cfb09f4e4e6afb851e6e64412a",
     "0080_task_run_helpers.sql": "27c659df5e39175e29dccda320ab6c654abe7f52147b427dfcee44226d5c1d66",
-    "0081_workflow_run_delivery.sql": "34599ec82852bcca563c810a4761a1b1f529aefbb329de86ce6438d820d82cbd"
+    "0081_workflow_run_delivery.sql": "34599ec82852bcca563c810a4761a1b1f529aefbb329de86ce6438d820d82cbd",
+    "0082_execution_links.sql": "75e3d362cf3c32adbc54088940ed2742b710eab84131fb8fcb218c780983ffb5"
   }
 }

@@ -243,6 +243,39 @@ export class SourceClient {
     return { hostId, hostName: str(body.hostName).trim().slice(0, 128) };
   }
 
+  /** `GET /api/identity/hello` 报的能力名（契约 §3）；旧对端不报是空数组。 */
+  async capabilities(
+    address: SourceAddress,
+    timeoutMs: number,
+  ): Promise<string[]> {
+    const body = record(
+      await this.call(address, "GET", "/api/identity/hello", timeoutMs),
+    );
+    return Array.isArray(body.capabilities)
+      ? body.capabilities.filter(
+          (one): one is string => typeof one === "string",
+        )
+      : [];
+  }
+
+  /** 带访问令牌的一次调用（配对通道的状态与 WS 票，契约 §144）。 */
+  async authed(
+    address: SourceAddress,
+    method: "GET" | "POST",
+    path: string,
+    accessToken: string,
+    timeoutMs: number,
+  ): Promise<unknown> {
+    return await this.call(
+      address,
+      method,
+      path,
+      timeoutMs,
+      undefined,
+      accessToken,
+    );
+  }
+
   /** 8 位配对码换票（§24.2）。 */
   async exchangeCode(
     address: SourceAddress,

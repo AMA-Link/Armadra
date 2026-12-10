@@ -20,9 +20,8 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import type { SshHost, SshWorker } from "../settings/ssh-hosts";
-import { languageLinkArgv, workerArgv } from "../terminal/ssh/argv";
 import type { AskpassService } from "../terminal/ssh/askpass";
 import {
   FrameDecoder,
@@ -38,8 +37,13 @@ import {
   parseHello,
   accept,
 } from "./handshake";
-import { type NodeProbe, probeNode, unsupportedMessage } from "./node-probe";
+import type { NodeProbe } from "./node-probe";
 import { Supervisor } from "./supervisor";
+import {
+  SshTransport,
+  type WorkerLink,
+  type WorkerTransport,
+} from "./transport";
 
 /** How long a single proxied request may take end to end. */
 export const REQUEST_TIMEOUT_MS = 60_000;
@@ -75,7 +79,7 @@ export const unknownOutcome = (message: string): RemoteError =>
 
 type Waiting = Map<string, (response: WorkerResponse) => void>;
 
-/** One `ssh` child, from spawn to close. */
+/** One Worker link (an `ssh` child or a paired socket), from open to close. */
 export class Connection {
   private readonly waiting: Waiting = new Map();
   private readonly decoder = new FrameDecoder();
@@ -84,18 +88,17 @@ export class Connection {
   capabilities: ReadonlySet<string> = new Set();
 
   constructor(
-    private readonly child: ChildProcess,
+    private readonly link: WorkerLink,
     private readonly onEvent: (event: unknown) => void,
     /** 连接不再可用时调一次；只有握手成功过的连接才算「断开」。 */
     private readonly onClose: () => void = () => {},
   ) {
-    child.stdout?.on("data", (chunk: Buffer) => this.read(chunk));
+    link.input.on("data", (chunk: Buffer) => this.read(chunk));
     // End of input. Every caller still waiting learns now rather than at its
     // own deadline, which is what turns a killed session into an immediate
     // reconnect instead of a sixty-second stall.
-    child.stdout?.on("end", () => this.drop());
-    child.on("close", () => this.drop());
-    child.on("error", () => this.drop());
+    link.input.on("end", () => this.drop());
+    link.onClose(() => this.drop());
   }
 
   private read(chunk: Buffer): void {
@@ -158,8 +161,8 @@ export class Connection {
       settle = resolve;
       this.waiting.set(requestId, resolve);
     });
-    const stdin = this.child.stdin;
-    if (stdin === null || stdin === undefined || stdin.destroyed) {
+    const stdin = this.link.output;
+    if (stdin.destroyed) {
       this.waiting.delete(requestId);
       return "write";
     }
@@ -221,16 +224,19 @@ export class Connection {
     this.drop();
     // Closing stdin is the Worker's own shutdown signal; the kill is the
     // backstop for an `ssh` that ignored it.
-    this.child.stdin?.end();
-    this.child.kill();
+    this.link.output.end();
+    this.link.close();
   }
 }
 
 export interface RemoteWorkerOptions {
   readonly dataDir: string;
-  readonly host: SshHost;
-  readonly worker: SshWorker;
-  readonly askpass: AskpassService;
+  /** 配对主机只用 `id` 与 `name`；SSH 主机是完整记录。 */
+  readonly host: Pick<SshHost, "id" | "name"> & Partial<SshHost>;
+  readonly worker?: SshWorker;
+  readonly askpass?: AskpassService;
+  /** 给了就不用 SSH：配对主机的传输（`sources/worker-link.ts`）。 */
+  readonly transport?: WorkerTransport;
   readonly version: string;
   readonly onEvent?: (event: unknown) => void;
   /**
@@ -271,7 +277,29 @@ export interface WorkerProbe extends Accepted {
 export class RemoteWorker {
   private readonly supervisor = new Supervisor<Connection>();
 
-  constructor(private readonly options: RemoteWorkerOptions) {}
+  private readonly transport: WorkerTransport;
+
+  constructor(private readonly options: RemoteWorkerOptions) {
+    this.transport =
+      options.transport ??
+      new SshTransport(
+        {
+          dataDir: options.dataDir,
+          host: options.host as SshHost,
+          worker: options.worker as SshWorker,
+          askpass: options.askpass as AskpassService,
+          launcher: options.launcher,
+          ...(options.spawn === undefined ? {} : { spawn: options.spawn }),
+          ...(options.node === undefined ? {} : { node: options.node }),
+        },
+        unsupported,
+      );
+  }
+
+  /** 这台主机走哪种传输。 */
+  get kind(): WorkerTransport["kind"] {
+    return this.transport.kind;
+  }
 
   /**
    * Start a Worker and read its hello.
@@ -290,15 +318,7 @@ export class RemoteWorker {
         `执行主机 ${this.options.host.name} 连续连接失败，正在冷却`,
       );
     }
-    const node = await (this.options.node?.() ??
-      probeNode(
-        this.options.dataDir,
-        this.options.host,
-        this.options.launcher,
-      ));
-    if (!node.usable) {
-      throw unsupported(unsupportedMessage(this.options.host, node));
-    }
+    await this.transport.preflight();
     const connection = await this.open();
     try {
       const hello = parseHello(await connection.hello());
@@ -337,27 +357,10 @@ export class RemoteWorker {
 
   private async open(): Promise<Connection> {
     const onClose = (): void => this.options.onDisconnected?.();
-    if (this.options.spawn !== undefined) {
-      return new Connection(
-        this.options.spawn(),
-        this.options.onEvent ?? (() => {}),
-        onClose,
-      );
-    }
-    const argv = (
-      this.options.languageLink === true ? languageLinkArgv : workerArgv
-    )(this.options.dataDir, this.options.host, this.options.worker);
-    // argv[0] is always `ssh`; the launcher substitutes the program only, so
-    // the options a real launch uses are the ones exercised.
-    const program = this.options.launcher ?? (argv[0] as string);
-    argv.shift();
-    const askpass =
-      this.options.askpass.childEnvironment(this.options.host.id) ?? [];
-    const child = spawn(program, argv, {
-      stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env, ...Object.fromEntries(askpass) },
+    const link = await this.transport.open({
+      languageLink: this.options.languageLink === true,
     });
-    return new Connection(child, this.options.onEvent ?? (() => {}), onClose);
+    return new Connection(link, this.options.onEvent ?? (() => {}), onClose);
   }
 
   /**
@@ -480,6 +483,8 @@ export class RemoteWorkers {
 
   constructor(
     private readonly make: (host: SshHost, worker: SshWorker) => RemoteWorker,
+    /** 配对主机（`p-<sourceId>`）没有 SSH 记录，按登记表现建。 */
+    private readonly makePaired?: (hostId: string) => RemoteWorker | undefined,
   ) {}
 
   /**
@@ -491,6 +496,11 @@ export class RemoteWorkers {
    */
   get(host: SshHost | undefined, hostId: string): RemoteWorker {
     if (host === undefined) {
+      const known = this.workers.get(hostId) ?? this.makePaired?.(hostId);
+      if (known !== undefined) {
+        this.workers.set(hostId, known);
+        return known;
+      }
       throw unsupported(
         `这个工作空间绑在执行主机 '${hostId}' 上，而它已经不在配置里了`,
       );

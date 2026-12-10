@@ -37,12 +37,14 @@ import {
   presentedAnchor,
   type Transport,
 } from "./http-client";
+import type { LinkSupport } from "../remote/paired-transport";
 import { RemoteClient } from "./remote-client";
 import { SourceSecrets } from "./secrets";
 import { SourcesService } from "./service";
 import { ShareLinks } from "./share-links";
 import { type ChannelRequest, SourceClient } from "./source-client";
 import { SourcesStore } from "./store";
+import { workerEndpoint } from "./worker-endpoint";
 
 export { SourcesService, parsePairLink } from "./service";
 export { SourcesStore } from "./store";
@@ -70,6 +72,13 @@ let outbound: OutboundChannels | undefined;
 /** 本机作为客户端的端到端通道（`e2e.waitSource` 用）；没装是 `undefined`。 */
 export function outboundChannels(): OutboundChannels | undefined {
   return outbound;
+}
+
+let linkSupport: LinkSupport | undefined;
+
+/** 配对通道拨号要用的端点、对端调用与中转通道（契约 §144）；没装是 `undefined`。 */
+export function sourceLinkClient(): LinkSupport | undefined {
+  return linkSupport;
 }
 
 /** 这一轮 core 装好的源服务；A1-4 / A2-3 / A3-2 经它读源表。 */
@@ -173,17 +182,18 @@ export function install(
         })
       : undefined);
   outbound = channels;
+  const peer = new SourceClient(
+    transport,
+    options.sealed ??
+      (channels === undefined
+        ? undefined
+        : (address, request) => channels.request(address, request)),
+  );
   const service = new SourcesService({
     store,
     secrets,
     remote,
-    peer: new SourceClient(
-      transport,
-      options.sealed ??
-        (channels === undefined
-          ? undefined
-          : (address, request) => channels.request(address, request)),
-    ),
+    peer,
     hostId: () => identity.hostId(),
     // 本机行的缺省名跟着「主机名称」（契约 §61）。
     hostLabel: currentHostName,
@@ -214,6 +224,11 @@ export function install(
   });
   service.ensureLocal();
   assembled = service;
+  linkSupport = {
+    endpoint: (sourceId) => workerEndpoint(service, store, sourceId),
+    peer,
+    channels,
+  };
   // 服务器壳的页面按源表放行要直接连的来源（契约 §88.1）：Gateway 每次发页面时现读。
   // 直连源的地址只给带 owner 会话的请求。
   providePageConnectGrants((owner) =>

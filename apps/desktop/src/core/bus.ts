@@ -418,6 +418,15 @@ export interface WorkspaceEventPayloads {
     readonly endorserDeviceId: string;
     readonly endorserPrincipalId: string;
   };
+  /**
+   * 一台执行主机的控制连接起落（契约 §144）；与工作空间无关，不进 outbox。
+   * `outdated` 是握手时判的「过旧」。
+   */
+  "host.status": {
+    readonly hostId: string;
+    readonly online: boolean;
+    readonly outdated: boolean;
+  };
   "board.comment": {
     readonly boardId: string;
     readonly action:
@@ -491,6 +500,7 @@ export const WORKSPACE_EVENT_TYPES = [
   "devices.changed",
   "devices.endorsed",
   "connect.used",
+  "host.status",
 ] as const satisfies readonly WorkspaceEventType[];
 
 export interface CoreEvents {

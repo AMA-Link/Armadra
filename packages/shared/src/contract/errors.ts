@@ -55,6 +55,10 @@ export const ERROR_CODES = {
   /** 工作空间没给执行授权，而这次 Git 读写要跑仓库的过滤器、钩子或传输助手（契约 §40）。 */
   git_execution_required: { status: 403 },
   forge_scope: { status: 403 },
+  /** 只接 WebSocket 升级的路径收到了普通请求（契约 §144.2）。 */
+  upgrade_required: { status: 426 },
+  /** 这条来源不是我自己的配对电脑，不能登记为执行主机（契约 §144.5）。 */
+  not_pairable: { status: 409 },
   pairing_code_disabled: { status: 403 },
   /** 配对票的来源不是本 Gateway 的（契约 §43.7）。 */
   invalid_origin: { status: 400 },

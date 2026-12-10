@@ -38,6 +38,9 @@ export interface WorkerStatus {
   readonly connected: boolean;
   /** 最近一次握手成功的时间（RFC 3339）。 */
   readonly checkedAt: string;
+  /** 对方握手时报的 `process.platform` 与架构（契约 §144）；没报不出现。 */
+  readonly platform?: string;
+  readonly architecture?: string;
 }
 
 /** 集成状态 `outdatedHosts[]` 的一项（共享层 `outdatedHostSchema`）。 */
@@ -143,6 +146,8 @@ export class WorkerFleet {
     hello: {
       readonly runtimeVersion: string;
       readonly capabilities: Iterable<string>;
+      readonly platform?: string;
+      readonly architecture?: string;
     },
   ): WorkerStatus {
     const capabilities = [...new Set(hello.capabilities)].sort();
@@ -152,6 +157,12 @@ export class WorkerFleet {
       outdated: isOutdated(hello.runtimeVersion, capabilities, this.expected),
       connected: true,
       checkedAt: this.now().toISOString(),
+      ...(hello.platform === undefined || hello.platform === ""
+        ? {}
+        : { platform: hello.platform }),
+      ...(hello.architecture === undefined || hello.architecture === ""
+        ? {}
+        : { architecture: hello.architecture }),
     };
     this.hosts.set(hostId, status);
     this.record(hostId, {

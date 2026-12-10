@@ -276,3 +276,31 @@ describe("§60 路由门：整台 / 工作空间 / 会话", () => {
     expect(allowed("PATCH", "/api/workspaces/w1")).toBe("");
   });
 });
+
+describe("host:execute（契约 §144）", () => {
+  it("不进任何分享角色，整台与工作空间两种授予都没有它", () => {
+    for (const role of ["viewer", "editor", "operator", "driver"] as const) {
+      for (const targetKind of ["host", "workspace"] as const) {
+        const scopes = grantScopes({
+          targetKind,
+          workspaceId: targetKind === "host" ? HOST_WORKSPACE : "w1",
+          targetId: "",
+          role,
+        });
+        expect(scopes.map((entry) => entry.Permission)).not.toContain(
+          "host:execute",
+        );
+      }
+    }
+  });
+
+  it("成员拿不到它：全局权限不被任何工作空间授权满足", () => {
+    const granted = grantScopes({
+      targetKind: "workspace",
+      workspaceId: "w1",
+      targetId: "",
+      role: "driver",
+    });
+    expect(permits(granted, [scope("host:execute")])).toBe(false);
+  });
+});

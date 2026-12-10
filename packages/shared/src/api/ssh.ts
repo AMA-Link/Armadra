@@ -329,7 +329,18 @@ export const executionHostSchema = lazySchema(() =>
   z.object({
     executionHostId: z.string(),
     name: z.string(),
-    kind: z.enum(["local", "ssh"]),
+    kind: z.enum(["local", "ssh", "paired"]),
+    /** How the Worker is reached (contract §144); absent on rows from older cores. */
+    transport: z.enum(["local", "ssh", "paired"]).optional(),
+    /** `paired`: the client source this machine is (`p-<sourceId>` is the host id). */
+    sourceId: z.string().optional(),
+    /** `paired`: the "use as execution host" switch. */
+    enabled: z.boolean().optional(),
+    /** Last handshake's `process.platform` / architecture. */
+    platform: z.string().optional(),
+    architecture: z.string().optional(),
+    /** The control connection is up right now. */
+    online: z.boolean().optional(),
     ssh: sshHostSchema.optional(),
     /**
      * Without a Worker the host runs terminals only: a workspace cannot execute

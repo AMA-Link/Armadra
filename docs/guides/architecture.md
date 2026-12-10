@@ -227,6 +227,15 @@ Agent 在另一台执行主机的 SSH 终端里时，只有它的转录到那台
 同步过去的产物与垫片注入，Hook 经 Worker 的 unix socket 中继回控制端
 （`core/remote/integration.ts`，见[远端画布注入](../design/remote-canvas-injection.md)）。
 
+Worker 的字节流有两种传输（`core/remote/transport.ts` 的 `WorkerTransport`，`Connection`
+只认 `WorkerLink`）：`ssh … worker --stdio`，以及**配对通道**（契约 §144）。配对通道不
+需要 sshd：控制端用已有的配对凭据，经局域网 Gateway（钉扎 CA 的 `wss`）或端到端通道，
+升级 `GET /api/worker/link` 到对方 core；对方（`core/remote/link-host.ts`）起本机的
+`worker --stdio` 子进程并转发字节，Worker 协议不变。被控端开关 `host.allowExecute`
+缺省关闭，权限 `host:execute` 只给 owner；撤销设备或关开关立即断开。配对电脑开为执行
+主机后登记在 `execution_links`（主机 id `p-<sourceId>`，`core/remote/machines.ts`），出现在
+执行主机列表里。
+
 画布引擎是自研的 `@armadra/board`（`packages/board`，Armadra#952）：`core` 是纯数据
 （几何、场景与撤销、白板 v3 编解码、连线路由），`dom` 是相机、输入手势与分层渲染，
 `react` 是宿主绑定。**`canvas-store` 是画布在内存里的唯一真相**，引擎场景只是受控视图：

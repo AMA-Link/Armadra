@@ -99,6 +99,7 @@ describe("GET /api/settings", () => {
       "cloud.relay",
       "ui.locale",
       "host.name",
+      "host.allowExecute",
     ]);
   });
 });
@@ -173,6 +174,7 @@ describe("GET /api/execution-hosts", () => {
       executionHostId: "",
       name: "",
       kind: "local",
+      transport: "local",
       workerConfigured: true,
       workspaceCount: 3,
     });
