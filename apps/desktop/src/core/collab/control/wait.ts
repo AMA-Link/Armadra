@@ -380,7 +380,7 @@ function observeState(
       tracker.observedBusy = true;
       return waiting(answer, status);
     case "satisfied": {
-      // 声明了交付要求、干净结束却没有报告：提醒一次，再结束转人（契约 §135）。
+      // 声明了交付要求、干净结束却没有报告：提醒一次，再结束转人（契约 §136）。
       const step = unreportedStep(database, run);
       if (step === "remind") return answer("running", { pending: step });
       if (step === "escalate") {

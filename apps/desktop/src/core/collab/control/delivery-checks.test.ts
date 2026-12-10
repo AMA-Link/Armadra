@@ -17,7 +17,7 @@ import { resetInboxWake } from "../wake";
 import { resetWaitTrackers } from "./wait";
 
 /**
- * 交付校验与「未报告」（契约 §135，Armadra#1120）：`report ready` 与结果 `post`
+ * 交付校验与「未报告」（契约 §136，Armadra#1120）：`report ready` 与结果 `post`
  * 先核对声明过的要求，不过就 409 `delivery_rejected` 且什么都不落库；声明了要求的
  * 成员干净结束却没有报告时，提醒一次，再停转人。
  */

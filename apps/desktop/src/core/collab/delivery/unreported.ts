@@ -11,7 +11,7 @@ import { uuidV7 } from "../../workspaces/support";
 import { declaresDelivery } from "./checks";
 
 /**
- * 「一轮干净结束但没报告」的状态机（设计稿 §2.5，契约 §135）。只对声明了交付要求
+ * 「一轮干净结束但没报告」的状态机（设计稿 §2.5，契约 §136）。只对声明了交付要求
  * 的工作项生效：第一次干净结束没有报告 → core 提醒一次；再干净结束一次仍没有
  * → 行落 `failed`（原因 `unreported`），core 代写一条 `blocked` 报告，阶段是
  * `person/blocked`。没声明要求的工作项照旧答 `done` + `unreported`。

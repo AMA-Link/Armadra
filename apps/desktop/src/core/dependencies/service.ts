@@ -236,7 +236,7 @@ export class DependencyService {
         );
         return false;
       case "satisfied": {
-        // 上游声明了交付要求：干净结束之外还要交付通过才放行（契约 §135）。
+        // 上游声明了交付要求：干净结束之外还要交付通过才放行（契约 §136）。
         const gate = deliveryGate(this.database, dependency.upstreamNodeId);
         if (gate === "hold") return false;
         if (gate === "undelivered") {

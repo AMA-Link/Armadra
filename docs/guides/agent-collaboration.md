@@ -240,7 +240,7 @@ ACP 是同一个 Agent 节点的另一种驱动方式，不是第二条 Agent �
 
 ### 交付校验与未报告
 
-声明了交付要求（`commit` / `files` / `note`）的成员，在两个地方被核对（契约 §135）：`report --state ready`，和键为 `task:<任务 id>:result` 的 `post`。没过就被拒（409 `delivery_rejected`），答复逐项写着缺什么，**报告与收件箱里什么也不会记**，成员按提示修好再报一次：
+声明了交付要求（`commit` / `files` / `note`）的成员，在两个地方被核对（契约 §136）：`report --state ready`，和键为 `task:<任务 id>:result` 的 `post`。没过就被拒（409 `delivery_rejected`），答复逐项写着缺什么，**报告与收件箱里什么也不会记**，成员按提示修好再报一次：
 
 - `commit`：检出里没有未提交的改动（自己有 worktree 时看整个检出；同目录且写了 `owns` 时只看这些路径），并且比派发时的基线多了提交。
 - `files`：声明的文件都在成员目录里，且是普通文件（指到目录外的符号链接算 `file_outside`）。

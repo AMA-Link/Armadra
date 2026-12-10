@@ -103,7 +103,7 @@ export async function runMailbox(
     .run(now);
   switch (verb) {
     case "post": {
-      // 结果 `post` 的交付校验（契约 §135）：不过就拒收，什么也不落库。
+      // 结果 `post` 的交付校验（契约 §136）：不过就拒收，什么也不落库。
       const gate = await gateResult(context, caller, args);
       const posted = post(context, caller, args, now);
       gate?.(posted);

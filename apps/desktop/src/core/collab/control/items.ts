@@ -182,7 +182,7 @@ export async function report(
     wanted === undefined
       ? defaultItem(context.database, caller)
       : ownItem(context.database, caller, wanted);
-  // 交付校验（契约 §135）：只有声明了要求的工作项报 `ready` 时才核对；不过就拒收，
+  // 交付校验（契约 §136）：只有声明了要求的工作项报 `ready` 时才核对；不过就拒收，
   // 报告与绑定都不写，只把这次的结果记进 `delivery_json`。
   let delivery: WorkItemDelivery | undefined;
   if (state === "ready" && declaresDelivery(item)) {
