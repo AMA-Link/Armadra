@@ -15,7 +15,8 @@ import { report } from "./client.js";
 
 /**
  * Every event the core's ama adapter normalises: Pi's list plus ama's two
- * approval events. Mirrors `AMA_HOOK_EVENTS` in `core/hook/install/events.ts`
+ * approval events and `auto_retry_start` (host-api 1.6; an older host never
+ * emits it, and subscribing is a map insert). Mirrors `AMA_HOOK_EVENTS` in `core/hook/install/events.ts`
  * and `packages/shared` (restated: the adapter may not import the core), less
  * `runner_done`, which `runners.ts` reports from `runners.onDone` rather than
  * from ama's event bus; `adapter.test.ts` and `install/shared.test.ts` hold
@@ -34,7 +35,11 @@ export const AMA_EVENTS = [
   "session_shutdown",
   "tool_approval_requested",
   "tool_approval_resolved",
-] as const satisfies readonly AgentEventName[];
+  // Not in the pinned `@armadra/agent` typings until it ships host-api 1.6;
+  // an older host never emits it and subscribing is a map insert. Drop the cast
+  // in `subscribeEvents` when the pin moves past that release.
+  "auto_retry_start",
+] as const;
 
 const MAX_TEXT = 2000;
 const MAX_PATH = 4096;
@@ -46,6 +51,15 @@ function shortText(value: unknown): string | undefined {
   if (trimmed === "" || trimmed.length > 200) return undefined;
   // eslint-disable-next-line no-control-regex -- 有意匹配控制字符以拒绝或剥离它们
   return /[\u0000-\u001f\u007f]/.test(trimmed) ? undefined : trimmed;
+}
+
+function httpStatus(value: unknown): number | undefined {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 100 &&
+    value <= 599
+    ? value
+    : undefined;
 }
 
 function pathText(value: unknown): string | undefined {
@@ -93,6 +107,14 @@ export function payloadOf(
     // A retry is the same turn going on.
     if (event.willRetry === true) payload.willContinue = true;
   }
+  if (name === "agent_end" || name === "auto_retry_start") {
+    // host-api 1.6 (#349): the structured failure kind and HTTP status. Absent
+    // on an older host or when unknown; the core then falls back to the text.
+    const kind = shortText(event.error_kind ?? event.errorKind);
+    if (kind !== undefined) payload.errorKind = kind;
+    const status = httpStatus(event.status);
+    if (status !== undefined) payload.status = status;
+  }
   return payload;
 }
 
@@ -112,7 +134,7 @@ export function subscribeEvents(
   send: Reporter = report,
 ): (() => void)[] {
   return AMA_EVENTS.map((name) =>
-    api.events.on(name, (event) => {
+    api.events.on(name as AgentEventName, (event) => {
       let reported: Promise<unknown>;
       try {
         reported = send(

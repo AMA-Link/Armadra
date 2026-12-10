@@ -476,6 +476,49 @@ describe("status reports", () => {
     ).toBe("bash");
   });
 
+  it("copies the structured failure kind and status (host-api 1.6)", () => {
+    const session = { id: () => "s", file: () => undefined, cwd: () => "/w" };
+    for (const kind of ["quota", "rate_limited", "auth"]) {
+      expect(
+        payloadOf(
+          "agent_end",
+          { stopReason: "error", error_kind: kind, status: 429 },
+          session,
+        ),
+      ).toMatchObject({ stopReason: "error", errorKind: kind, status: 429 });
+    }
+    expect(
+      payloadOf(
+        "auto_retry_start",
+        { attempt: 1, maxAttempts: 5, delayMs: 2000, errorKind: "auth" },
+        session,
+      ),
+    ).toMatchObject({
+      hookEventName: "auto_retry_start",
+      provider: "ama",
+      errorKind: "auth",
+    });
+  });
+
+  it("leaves the fields out when the host does not send them", () => {
+    const session = { id: () => "s", file: () => undefined, cwd: () => "/w" };
+    const payload = payloadOf("agent_end", { stopReason: "error" }, session);
+    expect("errorKind" in payload).toBe(false);
+    expect("status" in payload).toBe(false);
+    const odd = payloadOf(
+      "auto_retry_start",
+      { error_kind: 7, status: "429" },
+      session,
+    );
+    expect("errorKind" in odd).toBe(false);
+    expect("status" in odd).toBe(false);
+    // Other events never carry them.
+    expect(
+      "errorKind" in
+        payloadOf("agent_settled", { error_kind: "quota" }, session),
+    ).toBe(false);
+  });
+
   it("awaits the shutdown report and only that one", async () => {
     const { api, handlers } = fakeApi({ ARMADRA_NODE_ID: "node-1" });
     const sent: string[] = [];
