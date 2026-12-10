@@ -27,6 +27,13 @@ export const INTEGRATION_CAPABILITY = "remote.integration.v1";
  * 就能同步，缺 v2 只是提示升级（docs/design/canvas-launcher.md §8.4）。
  */
 export const INTEGRATION_V2_CAPABILITY = "remote.integration.v2";
+/**
+ * 第三版：Windows 主机的注入——`integration.locate` 在 win32 上答命名管道、
+ * `launchExe`、`hookExe`，新动作 `integration.materialize` 在目标机上复制
+ * `.exe` 并生成启动器与垫片，`hook.listen` 接管道。门控 win32 的注入；POSIX
+ * 主机不需要它。
+ */
+export const INTEGRATION_V3_CAPABILITY = "remote.integration.v3";
 
 /** 比一帧大的字节：分块上传、续传与分块下载。 */
 export const TRANSFER_CAPABILITY = "remote.transfer.v1";
@@ -49,6 +56,7 @@ export const WORKER_CAPABILITIES: readonly string[] = [
   RESOURCES_CAPABILITY,
   INTEGRATION_CAPABILITY,
   INTEGRATION_V2_CAPABILITY,
+  INTEGRATION_V3_CAPABILITY,
   HANDOFF_CAPABILITY,
   TRANSFER_CAPABILITY,
   ASSETS_CAPABILITY,

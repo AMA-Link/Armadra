@@ -104,6 +104,7 @@ import { probeAgents } from "./node-probe";
 import {
   listenHooks,
   locate as locateIntegration,
+  materialize as materializeIntegration,
   replyHook,
   sync as syncIntegration,
 } from "./integration-worker";
@@ -785,9 +786,14 @@ export const OPERATIONS: Readonly<Record<string, Operation>> = {
   "integration.sync": read((context, _root, args) =>
     syncIntegration(context.stateDir, args),
   ),
-  /** 开 Hook 中继 socket；已经开着同一个就什么也不做。 */
+  /** Windows 主机上的二进制产物（`.exe` 副本、启动器、垫片）；字节一样的不重写。 */
+  "integration.materialize": read((context, _root, args) =>
+    materializeIntegration(context.stateDir, args),
+  ),
+  /** 开 Hook 中继（POSIX socket 或 win32 命名管道）；已经开着同一个就什么也不做。 */
   "hook.listen": read(
-    async (context, _root, args) => await listenHooks(context.session, args),
+    async (context, _root, args) =>
+      await listenHooks(context.session, args, context.stateDir),
   ),
   /** 把一条中继请求的答复交回去；第二次送达答 `delivered: false`。 */
   "hook.reply": read((context, _root, args) =>
@@ -838,6 +844,7 @@ export {
   HANDOFF_CAPABILITY,
   INTEGRATION_CAPABILITY,
   INTEGRATION_V2_CAPABILITY,
+  INTEGRATION_V3_CAPABILITY,
   RESOURCES_CAPABILITY,
   TERMINAL_CAPABILITY,
   TRANSFER_CAPABILITY,
