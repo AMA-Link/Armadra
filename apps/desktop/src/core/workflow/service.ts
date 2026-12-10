@@ -585,7 +585,7 @@ export class WorkflowService {
   }
 
   /**
-   * 一个工作项的报告历史，编号大的在前（契约 §143）。`before` 给定时只取编号小于它
+   * 一个工作项的报告历史，编号大的在前（契约 §146）。`before` 给定时只取编号小于它
    * 的；一次最多 {@link REPORTS_PAGE_MAX} 条。多取一条判断还有没有更早的。
    */
   reports(
@@ -959,7 +959,7 @@ function templateName(raw: unknown, template: WorkflowDraft): string {
   return raw.trim();
 }
 
-/** 报告历史一页的条数：缺省与上限（契约 §143）。 */
+/** 报告历史一页的条数：缺省与上限（契约 §146）。 */
 const REPORTS_PAGE_DEFAULT = 10;
 const REPORTS_PAGE_MAX = 20;
 

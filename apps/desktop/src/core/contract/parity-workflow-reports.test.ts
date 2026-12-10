@@ -11,7 +11,7 @@ import { recordTaskStart } from "../workflow/task-runs";
 import { canonicalJson } from "./message";
 
 /**
- * `coordinator.reports`（契约 §143）的对偶测试：路由表、旧路径（经 HTTP）与
+ * `coordinator.reports`（契约 §146）的对偶测试：路由表、旧路径（经 HTTP）与
  * procedure 三种答法一致，包括 404 与坏的分页参数。做法同 `parity-workflows.test.ts`。
  */
 

@@ -343,7 +343,7 @@ export function createRouteGuard(options: RouteAccessOptions): RouteGuard {
         lookups.boardWorkspace(boardId),
       );
     }
-    // 报告历史（契约 §143）：看任务所在画布就行，与任务列表同档。
+    // 报告历史（契约 §146）：看任务所在画布就行，与任务列表同档。
     const reports = WORKFLOW_TASK_REPORTS.exec(path);
     if (reports !== null && reading) {
       return onWorkspace(

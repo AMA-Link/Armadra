@@ -181,7 +181,7 @@ export const coordinator = {
         legacy: { method: "GET", path: "/api/workflows/tasks" },
       }),
     ),
-  /** 一个工作项的报告历史，编号大的在前（契约 §143）。 */
+  /** 一个工作项的报告历史，编号大的在前（契约 §146）。 */
   reports: oc
     .input(
       lazySchema(() =>

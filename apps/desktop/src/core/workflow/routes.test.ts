@@ -476,7 +476,7 @@ describe("协调者任务（契约 §15.7）", () => {
     });
   });
 
-  it("reads a task's numbered report history newest first, paged by before and limit (§143)", async () => {
+  it("reads a task's numbered report history newest first, paged by before and limit (§146)", async () => {
     const { taskId } = seed("审查 src/x");
     for (let n = 1; n <= 25; n += 1) {
       recordNumberedReport(fixture.database, taskId, {
@@ -523,7 +523,7 @@ describe("协调者任务（契约 §15.7）", () => {
     expect((exact.body.reports as unknown[]).length).toBe(5);
   });
 
-  it("answers an empty history, 404 for an unknown task and 400 for bad paging (§143)", async () => {
+  it("answers an empty history, 404 for an unknown task and 400 for bad paging (§146)", async () => {
     const { taskId } = seed("审查 src/x");
     const empty = await call(
       "GET",

@@ -536,7 +536,7 @@ function ModelChanges({ changes }: { changes: readonly MemberModelChange[] }) {
 }
 
 /**
- * 最近一条报告下方的「更早」：每点一次按编号往前取 10 条（契约 §143）。旧 core
+ * 最近一条报告下方的「更早」：每点一次按编号往前取 10 条（契约 §146）。旧 core
  * 没有这条 procedure（`not_found`）就收起按钮。
  */
 function OlderReports({ taskId, latest }: { taskId: string; latest: number }) {

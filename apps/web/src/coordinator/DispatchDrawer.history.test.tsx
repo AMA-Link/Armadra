@@ -30,7 +30,7 @@ vi.mock("./api", async (original) => ({
 const { DispatchView } = await import("./DispatchDrawer");
 const { buildDispatch } = await import("./model");
 
-/** 分派抽屉里 #1141 的三项：已提醒、换过的模型、更早的报告（契约 §135、§143）。 */
+/** 分派抽屉里 #1141 的三项：已提醒、换过的模型、更早的报告（契约 §135、§146）。 */
 
 const BOARD = "00000000-0000-4000-8000-0000000000b0";
 const AT = "2026-10-04T08:00:00.000Z";

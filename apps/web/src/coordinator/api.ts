@@ -104,10 +104,10 @@ export const dispatchTaskSchema = z.object({
 export type DispatchTask = z.infer<typeof dispatchTaskSchema>;
 export type ModelChange = DispatchTask["modelChanges"][number];
 
-/** 报告历史一页的条数（契约 §143）。 */
+/** 报告历史一页的条数（契约 §146）。 */
 export const REPORTS_PAGE_SIZE = 10;
 
-/** 一条带编号的报告（契约 §143）；将来多出的状态当作进展，不让整页解析失败。 */
+/** 一条带编号的报告（契约 §146）；将来多出的状态当作进展，不让整页解析失败。 */
 export const numberedReportSchema = z.object({
   ref: z.string(),
   n: z.number(),
@@ -278,7 +278,7 @@ export const coordinatorApi = {
       )
     ).integrations,
   /**
-   * 一个任务更早的报告，编号大的在前（契约 §143）。旧 core 没有这条 procedure：
+   * 一个任务更早的报告，编号大的在前（契约 §146）。旧 core 没有这条 procedure：
    * 答 `not_found`，这里不吞掉，由调用方据此收起「更早」按钮。
    */
   reports: async (

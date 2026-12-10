@@ -460,7 +460,7 @@ describe("契约 §23：创建者 = 触发者与工作流", () => {
     );
     expect(row(decide, "POST", "/api/workflows/tasks/k9/retry")).toBe("owner");
     expect(row(decide, "GET", "/api/workflows/tasks/k1/retry")).toBe("owner");
-    // 报告历史（契约 §143）：看任务所在画布，与任务列表同档；认不出画布只有 owner。
+    // 报告历史（契约 §146）：看任务所在画布，与任务列表同档；认不出画布只有 owner。
     expect(row(decide, "GET", "/api/workflows/tasks/k1/reports")).toBe(
       "owner,driver,operator,editor,viewer",
     );
