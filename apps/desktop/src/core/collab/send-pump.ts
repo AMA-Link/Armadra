@@ -8,6 +8,7 @@ import { writeReceipts, writeSubmitUnconfirmed } from "./receipts";
 import { submitConfirms } from "./submit-confirm";
 import { sendLimits } from "./send-limits";
 import {
+  byId,
   expireQueue,
   hasQueueRows,
   pendingFor,
@@ -195,6 +196,7 @@ export class SendPump {
     const next = queued.find((item) => item.state === "queued");
     if (next === undefined && queued.length > 0) return;
     this.running.add(targetNodeId);
+    const tried = next?.id;
     try {
       // 队里没有别的：协调者的批卡片（契约 §93）。排在收件箱唤醒与排队项之后，
       // 同一个空闲窗口里只投一样。
@@ -228,7 +230,15 @@ export class SendPump {
       this.onError(error);
     } finally {
       this.running.delete(targetNodeId);
-      if (this.again.delete(targetNodeId)) void this.drain(targetNodeId);
+      // 只在这次试的那一条没投出去（仍是 `queued`）时补：投出去了，目标马上变忙，
+      // 再试一条只会在同一个空闲窗口里连着粘贴。
+      if (
+        this.again.delete(targetNodeId) &&
+        tried !== undefined &&
+        byId(context.database, tried)?.state === "queued"
+      ) {
+        void this.drain(targetNodeId);
+      }
     }
   }
 
