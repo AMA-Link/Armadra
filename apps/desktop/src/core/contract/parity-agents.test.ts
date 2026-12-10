@@ -1331,9 +1331,10 @@ describe("契约与 core 的两张表（agents）", () => {
     "agents.sessionBoard",
     "agents.pinSession",
     "agents.unpinSession",
+    "agents.switchModel",
   ]);
 
-  it("32 条都在契约里，除 §39.7 与 §129 外每条都有旧路径", () => {
+  it("33 条都在契约里，除 §39.7、§129 与 §135 外每条都有旧路径", () => {
     expect(entries.map((entry) => entry.name).sort()).toEqual(
       [
         "acceptHandoff",
@@ -1365,6 +1366,7 @@ describe("契约与 core 的两张表（agents）", () => {
         "setAmaCredential",
         "startSession",
         "suggestTitle",
+        "switchModel",
         "transcript",
         "uninstallIntegration",
         "unpinSession",

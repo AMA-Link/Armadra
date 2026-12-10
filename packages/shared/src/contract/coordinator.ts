@@ -59,6 +59,18 @@ const taskRowWire = lazySchema(() =>
     runId: z.string().nullable().optional(),
     expect: workItemExpectSchema.nullable().optional(),
     delivery: workItemDeliverySchema.nullable().optional(),
+    /** 就地换模型的记录（§135），旧的在前；没换过就没有这个字段。 */
+    modelChanges: z
+      .array(
+        z.object({
+          by: z.string(),
+          from: z.string().nullable(),
+          to: z.string(),
+          reason: z.string().nullable(),
+          at: z.string(),
+        }),
+      )
+      .optional(),
   }),
 );
 

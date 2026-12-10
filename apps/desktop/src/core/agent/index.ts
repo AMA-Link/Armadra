@@ -38,6 +38,7 @@ import { armProbeSweep } from "./probe";
 import { installRoutes } from "./routes";
 import { AmaCredentials, setAmaCredentials } from "./ama-credentials";
 import { secretsFor } from "../secrets";
+import { suggestDeps, suggestFor } from "../models/suggest";
 import { installHookBridge } from "./hook-bridge";
 import { installLaunchGate } from "./launch-gate";
 import {
@@ -162,6 +163,16 @@ export function install(context: CoreContext): CollabContext {
     nudge: (nodeId) => {
       pump.noteQueued(nodeId);
     },
+    // 模型建议（契约 §135）：每次问的时候才读设置与终端桥，两者都可能在装配之后变。
+    suggest: (nodeId) =>
+      suggestFor(
+        context.db.database,
+        nodeId,
+        suggestDeps(
+          liveAgentSettings(() => settingsDomain()?.settings.snapshot() ?? {}),
+          (id) => terminals?.acpModels?.(id),
+        ),
+      ),
   });
   const withHandoff: CollabContext = {
     ...collabState,

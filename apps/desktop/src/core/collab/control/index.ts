@@ -12,6 +12,7 @@ import { cancel } from "./cancel";
 import { close } from "./close";
 import { color, link, rename } from "./edits";
 import { interrupt } from "./interrupt";
+import { model } from "./model";
 import { ackEventVerb, events } from "./events";
 import { intake } from "./intake";
 import { handback, items, report } from "./items";
@@ -99,6 +100,8 @@ export const VERBS = [
   // worker 向上级提问、上级回答（#1091）。
   "ask",
   "reply",
+  // 就地换模型（契约 §135）：额度用尽或被限流的成员换一个模型接着干。
+  "model",
 ] as const;
 
 export type ControlVerb = (typeof VERBS)[number];
@@ -333,6 +336,8 @@ export async function run(
       return ask(context, caller, args);
     case "reply":
       return reply(context, caller, args);
+    case "model":
+      return model(context, caller, args);
     default:
       throw Refusal.badRequest(`未知的画布动词 \`${verb}\`。`);
   }

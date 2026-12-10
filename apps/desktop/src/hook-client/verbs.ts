@@ -568,6 +568,18 @@ const CANVAS: Record<ControlVerb, Row> = {
     },
     required: ["ask", "body"],
   },
+  model: {
+    description:
+      "Supervisor: switch a member you dispatched (or one of its helpers) to another model in place, e.g. after it hit a quota or rate limit. The session is kept: a terminal member is restarted on the same session and gets a one-line prompt to continue; nothing is re-sent. Refused while the member is mid-turn (interrupt first), waiting on a person's prompt, or a person is typing. With list it only answers the current model, other models of the same CLI and other installed CLIs. Switching to another CLI is not done here: dispatch another member.",
+    properties: {
+      to: str("the member's id, name or title"),
+      model: str("the model name to switch to, at most 120 characters"),
+      reason: str("why, at most 100 characters; shown to the person"),
+      list: bool("only list what it could switch to"),
+      "dry-run": DRY_RUN,
+    },
+    required: ["to"],
+  },
 };
 
 // ---------------------------------------------------------------------------

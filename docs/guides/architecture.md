@@ -556,6 +556,7 @@ SQLite 的迁移只有一个目录——`apps/desktop/src/core/db/migrations/`�
 | `0074_board_kind.sql`                | `boards.kind`（`canvas` / `sessions`）与每个工作空间至多一块会话板的部分唯一索引                                                                                                                                                                           | `core/canvas/boards.ts`、`core/agent/page-sessions.ts`，契约 §129 |
 | `0075_delivery_expectations.sql`     | `workflow_task_runs` 加 `run_id`（同一次并行派发共用的运行）、`expect_json`（派发时写下的交付要求、归属、基线与 worktree）、`delivery_json`（交付校验结果）                                                                                                |
 | `0076_agent_status_block_reason.sql` | `agent_status` 加 `block_reason` / `block_source` / `block_resets_at`（节点停在额度、限流或未登录上的原因，只存枚举；契约 §134）                                                                                                                           |
+| `0077_task_run_model_changes.sql`    | `workflow_task_runs` 加 `model_changes_json`（工作项上就地换模型的记录，最多 10 条；契约 §135）                                                                                                                                                            |
 
 `core/db/open.ts` 在同一 `BEGIN IMMEDIATE` 事务内先检查迁移账本，再执行已知迁移与启动恢复。未知版本、校验和不符、脏记录、损坏账本、无账本的非空 schema 或迁移历史缺口均拒绝启动；失败回滚并关闭连接，不改名、删除或重建原库。账本表与校验和算法沿用最初那套（SHA-384），所以装过旧版本的库照常打得开。既有 SQL 迁移文件保持原字节。
 
