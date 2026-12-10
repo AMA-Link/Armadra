@@ -4,6 +4,7 @@ import {
   WORKFLOW_TASK_RUN_STATUSES,
   WORK_ITEM_STAGES,
   workItemAttentionSchema,
+  integrationRunSchema,
   workItemDeliverySchema,
   workItemExpectSchema,
   workItemReplySchema,
@@ -67,6 +68,16 @@ const taskRowWire = lazySchema(() =>
     runId: z.string().nullable().optional(),
     expect: workItemExpectSchema.nullable().optional(),
     delivery: workItemDeliverySchema.nullable().optional(),
+    /** 这个工作项在汇合里的那一行（§137）；没进过汇合就没有这个字段。 */
+    integration: z
+      .object({
+        runId: z.string(),
+        branch: z.string(),
+        state: z.enum(["pending", "merged", "conflicted", "skipped"]),
+        reason: z.string().optional(),
+        mergeOid: z.string().optional(),
+      })
+      .optional(),
     /** 就地换模型的记录（§135），旧的在前；没换过就没有这个字段。 */
     modelChanges: z
       .array(
@@ -157,6 +168,22 @@ export const coordinator = {
         ...base,
         scope: "canvas:read",
         legacy: { method: "GET", path: "/api/workflows/tasks" },
+      }),
+    ),
+  /** 一块画板上各次运行的汇合记录（契约 §137.5）。 */
+  integrations: oc
+    .input(lazySchema(() => z.object({ boardId: z.string().optional() })))
+    .output(
+      lazySchema(() =>
+        z.object({ integrations: z.array(integrationRunSchema) }),
+      ),
+    )
+    .errors(errors.pick("forbidden"))
+    .meta(
+      meta({
+        ...base,
+        scope: "canvas:read",
+        legacy: { method: "GET", path: "/api/workflows/integrations" },
       }),
     ),
   /** 人打开分派抽屉：这块画板上协调者的回复都标为已读（§101.2）。 */

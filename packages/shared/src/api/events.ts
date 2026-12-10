@@ -38,6 +38,7 @@ import {
   workflowGateEventSchema,
   workflowTaskEventSchema,
   workflowIntakeEventSchema,
+  workflowIntegrationEventSchema,
   workflowReplyEventSchema,
   workflowRunEventSchema,
 } from "./workflows.js";
@@ -308,6 +309,7 @@ export const workspaceEventSchema = lazySchema(() =>
     workflowGateEventSchema,
     workflowTaskEventSchema,
     workflowReplyEventSchema,
+    workflowIntegrationEventSchema,
     workflowIntakeEventSchema,
     /** 节点的交付状态（栏或短语）变了，或名下的 PR 细节变了（#988）；不带 PR 正文。 */
     deliveryChangedEventSchema,

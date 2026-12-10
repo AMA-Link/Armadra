@@ -619,6 +619,66 @@ export const workflowTaskEventSchema = lazySchema(() =>
   }),
 );
 
+/** 一次运行的汇合状态变了（§137）；不带文件与正文。 */
+export const INTEGRATION_STATUSES = [
+  "idle",
+  "merged",
+  "partial",
+  "conflicted",
+] as const;
+export const INTEGRATION_ITEM_STATES = [
+  "pending",
+  "merged",
+  "conflicted",
+  "skipped",
+] as const;
+
+export const workflowIntegrationEventSchema = lazySchema(() =>
+  z.object({
+    type: z.literal("workflow.integration"),
+    runId: z.string(),
+    boardId: z.string(),
+    status: z.enum(INTEGRATION_STATUSES),
+    headOid: z.string(),
+  }),
+);
+
+/** 汇合里的一个工作项（§137.5）。 */
+export const integrationItemSchema = lazySchema(() =>
+  z.object({
+    taskId: z.string(),
+    branch: z.string().nullable(),
+    state: z.enum(INTEGRATION_ITEM_STATES),
+    reason: z.string().nullable(),
+    mergeOid: z.string().nullable(),
+    files: z.array(z.string()),
+  }),
+);
+
+/** 一次运行的汇合记录（§137.5）：集成分支、当前提交、检查结果与各项。 */
+export const integrationRunSchema = lazySchema(() =>
+  z.object({
+    runId: z.string(),
+    branch: z.string(),
+    worktree: z.string(),
+    baseOid: z.string(),
+    headOid: z.string(),
+    status: z.enum(INTEGRATION_STATUSES),
+    check: z
+      .object({
+        exitCode: z.number().int().nullable(),
+        durationMs: z.number().int().nonnegative(),
+        timedOut: z.boolean(),
+        headOid: z.string(),
+        at: z.string(),
+      })
+      .nullable(),
+    updatedAt: z.string(),
+    items: z.array(integrationItemSchema),
+  }),
+);
+export type IntegrationRunWire = z.infer<typeof integrationRunSchema>;
+
 /** 协调者经 `canvas notify` 对人说了一句话（§101）；不带 `--text`。 */
 export const workflowReplyEventSchema = lazySchema(() =>
   z.object({
