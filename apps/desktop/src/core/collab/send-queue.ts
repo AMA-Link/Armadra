@@ -31,7 +31,9 @@ export type QueueOrigin =
   | "child-done"
   // worker 向上级提问与上级的回答（Armadra#1091，`control/ask.ts`）。
   | "ask"
-  | "ask-reply";
+  | "ask-reply"
+  // 声明了交付要求的成员一轮干净结束却没有报告：core 提醒一次（`delivery/unreported.ts`）。
+  | "delivery-nudge";
 
 export type QueueState =
   "queued" | "delivering" | "done" | "cancelled" | "expired";

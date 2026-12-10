@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { EventBus, WorkspaceEvent } from "../bus";
 import {
   type WaitCursor,
+  applyPending,
   type WaitTrackers,
   observe,
   parseCursor,
@@ -9,6 +10,7 @@ import {
   settle,
   waitedOn,
 } from "../collab/control/wait";
+import type { CollabContext } from "../collab/service";
 import {
   type TaskRun,
   publishTask,
@@ -65,6 +67,11 @@ export interface TaskWatchOptions {
   /** 为 `false` 时不武装定时扫描（用例手动调 {@link TaskWatch.sweep}）。 */
   readonly everyMs?: number | false;
   readonly log?: (message: string, fields?: Record<string, unknown>) => void;
+  /**
+   * 协作上下文（提醒要往成员的队列里投、升级要写报告）；协作域还没装好时缺席，
+   * 此时「未报告」只由 `wait` 推进。
+   */
+  readonly collab?: () => CollabContext | undefined;
   /**
    * 搭这条 60 秒兜底扫描的便车（进展看门狗，契约 §91）：定时器每响一次，扫完
    * 任务行就调它一次。事件触发的扫描不调它；不另开定时器。
@@ -196,7 +203,13 @@ export class TaskWatch {
     let settled = 0;
     for (const run of running) {
       const cursor = this.cursors.get(run.taskId) ?? { post: 0, state: "" };
-      const answer = observe(database, run, cursor, this.trackers);
+      let answer = observe(database, run, cursor, this.trackers);
+      if (answer.pending !== undefined) {
+        const context = this.options.collab?.();
+        // 有人在 `wait`：这一步也留给它，免得两边各提醒一次（提醒本身幂等）。
+        if (context === undefined || waitedOn(run.taskId)) continue;
+        answer = applyPending(context, run, answer, this.trackers);
+      }
       const final = answer.status === "done" || answer.status === "failed";
       // 有人在等：结束交给 `wait`（它还要把结果 post 标成已收）。游标不往前
       // 挪，等的人走了之后这里还能看到那条结果。
