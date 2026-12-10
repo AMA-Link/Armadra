@@ -336,6 +336,7 @@ describe("the tool table", () => {
     }
     expect(permission("canvas_interrupt")).toBe("execute");
     expect(permission("canvas_model")).toBe("execute");
+    expect(permission("canvas_integrate")).toBe("execute");
     expect(permission("canvas_close")).toBe("execute");
     expect(permission("browser_upload")).toBe("execute");
     expect(permission("browser_click")).toBe("write");

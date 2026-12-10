@@ -254,6 +254,17 @@ ACP 是同一个 Agent 节点的另一种驱动方式，不是第二条 Agent �
 
 声明了要求的成员一轮干净结束却没有报告时：`wait` 先答 `running` + `unreported`，core 向成员投一条提醒；它再结束一次仍没报告，这一项落 `failed`（原因 `unreported`），core 代写一条 `blocked` 报告，阶段是「卡住」，转给人。没声明要求的成员行为不变。上游声明了交付要求的依赖边，要等交付通过才放行。
 
+### 汇合
+
+并行的写者各自在自己的 worktree 里交付通过后，协调者用 `armadra-hook canvas integrate --run <运行>`（`team` 的答复里有 `run`）把它们的分支按依赖顺序合进集成分支 `armadra/<运行>`（契约 §138）。
+
+- 合并发生在 core 自己的检出 `.worktrees/_integrate-<运行>` 里：协调者的检出、分支与工作区不会被碰，也不推送、不开 PR。要把结果带回自己的分支，由人决定。
+- 只合交付通过、有自己分支、通过之后没再变的项；其余跳过并写明原因：`not_accepted`、`no_branch`、`changed_since_accept`（让成员再报一次）、`upstream_pending`。动词可以重复调，已合的跳过，跳过的重新判定。
+- 冲突时停下，把冲突交回成员：成员在自己的检出里 `git merge <集成分支>`、解决、提交、再 `report --state ready`；协调者收到事件后再调一次同一条命令续上。core 不读也不改冲突内容。
+- 集成分支包含派发时的未提交改动（快照提交）。合回自己的分支之前先提交或暂存，否则 Git 会因为本地改动将被覆盖而拒绝。
+- 合并后的检查命令只取人写在设置 `collab.integrateChecks`（`{ "<工作区 id>": "<命令>" }`）里的值，`--check` 才跑，只记退出码与耗时，不存输出；失败不回滚。
+- 集成检出和各成员的 worktree 都不会自动删除；Git 面板里可以手动移除。
+
 ## 对话交接
 
 交接把来源的一次阶段性工作整理成一份冻结的包交给另一个 Agent，设计见 [Agent 自动化设计 §7](../design/agent-automation-design.md)。入口在 Agent 终端「更多 → 交接到…」，目标二选一：画布上已连线的 Agent 节点（终端或 ACP 会话都可以，SSH 终端里的不行），或「新开 Agent…」——与 mailbox 一样，已有节点的授权依据是 core 里的链接文档，不是界面上的一张图。

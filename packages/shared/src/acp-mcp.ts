@@ -59,6 +59,7 @@ export const ARMADRA_MCP_TOOLS = [
   "canvas_ask",
   "canvas_reply",
   "canvas_model",
+  "canvas_integrate",
   "context_list",
   "context_summary",
   "context_transcript",

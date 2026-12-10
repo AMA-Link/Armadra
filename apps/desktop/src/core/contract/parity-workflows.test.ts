@@ -1434,8 +1434,7 @@ describe("入参形状错：procedure 与旧路径由契约先答 bad_request", 
   });
 });
 
-/* ------------------------------- 两张表 ------------------------------- */
-
+/* 两张表 */
 describe("契约与 core 的两张表（workflows、coordinator）", () => {
   const entries = contractEntries().filter(
     (entry) =>
@@ -1443,7 +1442,7 @@ describe("契约与 core 的两张表（workflows、coordinator）", () => {
       entry.name.startsWith("coordinator."),
   );
 
-  it("18 + 8 条都在契约里，每条都有旧路径", () => {
+  it("18 + 9 条都在契约里，每条都有旧路径", () => {
     expect(entries.map((entry) => entry.name).sort()).toEqual(
       [
         "workflows.answerGate",
@@ -1466,6 +1465,7 @@ describe("契约与 core 的两张表（workflows、coordinator）", () => {
         "workflows.upgradeSchedules",
         "coordinator.deleteSource",
         "coordinator.intake",
+        "coordinator.integrations",
         "coordinator.readReplies",
         "coordinator.retry",
         "coordinator.reviewIntake",

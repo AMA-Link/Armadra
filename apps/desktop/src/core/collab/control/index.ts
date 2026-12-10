@@ -19,6 +19,7 @@ import { color, link, rename } from "./edits";
 import { interrupt } from "./interrupt";
 import { model } from "./model";
 import { ackEventVerb, events } from "./events";
+import { integrate } from "./integrate";
 import { intake } from "./intake";
 import { handback, items, report } from "./items";
 import { resolvePullFlag } from "./pr-bind";
@@ -107,6 +108,8 @@ export const VERBS = [
   "reply",
   // 就地换模型（契约 §135）：额度用尽或被限流的成员换一个模型接着干。
   "model",
+  // 汇合（契约 §138，#1122）：把一次运行里各成员分支合进一条集成分支。
+  "integrate",
 ] as const;
 
 export type ControlVerb = (typeof VERBS)[number];
@@ -343,6 +346,8 @@ export async function run(
       return reply(context, caller, args);
     case "model":
       return model(context, caller, args);
+    case "integrate":
+      return integrate(context, caller, args);
     default:
       throw Refusal.badRequest(`未知的画布动词 \`${verb}\`。`);
   }

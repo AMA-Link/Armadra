@@ -155,7 +155,7 @@ const WORKFLOW_RUNS = /^\/api\/workflows\/runs$/;
 const WORKFLOW_RUN =
   /^\/api\/workflows\/runs\/([^/]+)(\/cancel|\/gates\/[^/]+)?$/;
 /** 协调者任务（契约 §15.7）：列表按画板，重试按任务查。 */
-const WORKFLOW_TASKS = /^\/api\/workflows\/tasks$/;
+const WORKFLOW_TASKS = /^\/api\/workflows\/(tasks|integrations)$/;
 const WORKFLOW_TASK_READ_REPLIES = /^\/api\/workflows\/tasks\/read-replies$/;
 const WORKFLOW_TASK_RETRY = /^\/api\/workflows\/tasks\/([^/]+)\/retry$/;
 /** 协调者的来源与候选（契约 §104.7）：列表按画板，写按来源 / 候选 / 协调者节点查。 */

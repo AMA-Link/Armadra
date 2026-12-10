@@ -92,6 +92,8 @@ An \`intake\` row on the coordinator's event card is an unclaimed issue / pull r
 A dispatched worker that is stuck asks its supervisor with \`canvas_ask\` (\`question\`) and the answer comes back as a message; a supervisor that receives "Question from … (ask <id>)" answers with \`canvas_reply\` (\`ask\`, \`body\`), or relays the question to a person verbatim when the task or the user's instructions do not settle it. Permission requests and a CLI's own questions go only to a person.
 成员被额度或登录挡住时，派发它的上级用 \`canvas_model\`（\`to\`、\`model\`；\`list\` 看能换什么）就地换模型，同一会话接回，不要重发任务。
 A supervisor whose member is blocked by a quota or login switches its model in place with \`canvas_model\` (\`to\`, \`model\`; \`list\` shows options) and does not resend the task.
+成员各自在 worktree 里干完并交付通过后，协调者用 \`canvas_integrate\`（\`run\`）把它们的分支按依赖顺序合进集成分支，不动你的检出、不推送；冲突会交回成员，成员重新交付后再调一次。
+When members have each delivered from their own worktree, the coordinator merges their branches into an integration branch with \`canvas_integrate\` (\`run\`), in dependency order, without touching its own checkout or pushing; a conflict goes back to the member, and the call is repeated after it redelivers.
 
 ${TRUST_RULE}`;
 }

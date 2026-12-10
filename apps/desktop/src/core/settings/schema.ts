@@ -11,6 +11,7 @@
  * unreadable.
  */
 
+import { normalizeIntegrateChecks } from "./integrate-checks";
 import {
   AGENT_DRIVER_CHOICES,
   BREACH_CHECK_CHOICES,
@@ -265,6 +266,7 @@ function normalizeCompletion(document: JsonObject): void {
   const collab = section(document, "collab");
   collab.realtime =
     asBool(collab.realtime) ?? COMPLETION_SETTINGS_DEFAULTS.collab.realtime;
+  normalizeIntegrateChecks(collab);
   document.collab = collab;
   const security = section(document, "security");
   security.requireE2e =

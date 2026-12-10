@@ -49,6 +49,7 @@ const api = vi.hoisted(() => ({
   readReplies: vi.fn(),
   sources: vi.fn(),
   intake: vi.fn(),
+  integrations: vi.fn(),
 }));
 
 vi.mock("./api", async (original) => ({
@@ -184,6 +185,8 @@ beforeEach(() => {
   api.readReplies.mockResolvedValue(0);
   api.sources.mockReset();
   api.intake.mockReset();
+  api.integrations.mockReset();
+  api.integrations.mockResolvedValue([]);
   api.sources.mockResolvedValue([]);
   api.intake.mockResolvedValue({ candidates: [], total: 0, next: null });
   useAgentStatusStore.setState({ statuses: {} });
@@ -1113,4 +1116,161 @@ describe("来源与候选两个 Tab（契约 §104.7）", () => {
     });
     await waitFor(() => expect(api.intake).toHaveBeenCalledTimes(2));
   });
+});
+
+const WORK_EXPECT_X: WorkItemExpect = {
+  commit: true,
+  files: [],
+  note: false,
+  owns: [],
+  access: "write",
+  cwd: "/w/.worktrees/a",
+  baseline: "abc",
+  branch: "armadra/a",
+  worktree: { relative: ".worktrees/a", own: true, carried: false },
+};
+
+describe("汇合摘要与成员汇合状态（契约 §138）", () => {
+  const RUN = {
+    runId: "run1",
+    branch: "armadra/run1",
+    worktree: ".worktrees/_integrate-run1",
+    baseOid: "a".repeat(40),
+    headOid: "b1c2d3e4f5a6".padEnd(40, "0"),
+    status: "partial" as const,
+    check: {
+      exitCode: 0,
+      durationMs: 1200,
+      timedOut: false,
+      headOid: "b1c2d3e4f5a6".padEnd(40, "0"),
+      at: "2026-10-04T08:10:00.000Z",
+    },
+    updatedAt: "2026-10-04T08:10:00.000Z",
+    items: [
+      {
+        taskId: "sess:codex",
+        branch: "armadra/a",
+        state: "merged" as const,
+        reason: null,
+        mergeOid: "c".repeat(40),
+        files: [],
+      },
+      {
+        taskId: "sess:other",
+        branch: null,
+        state: "skipped" as const,
+        reason: "no_branch",
+        mergeOid: null,
+        files: [],
+      },
+    ],
+  };
+
+  function build(integrations: (typeof RUN)[], patch: Partial<DispatchTask>) {
+    const model = buildDispatch({
+      coordinatorId: ID.lead,
+      nodes: NODES,
+      edges: EDGES,
+      tasks: [task(ID.codex, "codex", { runId: "run1", ...patch })],
+      integrations,
+      states: {},
+      now: NOW,
+    });
+    const view = render(
+      <TestProviders>
+        <DispatchView model={model} />
+      </TestProviders>,
+    );
+    return { model, ...view };
+  }
+
+  it("运行摘要：分支 @ 短 oid、已合入 n/m、检查通过", () => {
+    const { model, container } = build([RUN], {});
+    expect(model.integrations).toHaveLength(1);
+    expect(model.integrations[0]).toMatchObject({
+      head: "b1c2d3e",
+      merged: 1,
+      total: 2,
+      check: "passed",
+    });
+    const row = container.querySelector('[data-slot="dispatch-integration"]');
+    expect(row?.textContent).toContain("armadra/run1 @ b1c2d3e");
+    expect(
+      row?.querySelector('[data-slot="dispatch-integration-progress"]')
+        ?.textContent,
+    ).toBe("已合入 1/2");
+    expect(
+      row?.querySelector('[data-slot="dispatch-integration-check"]')
+        ?.textContent,
+    ).toBe("检查通过");
+  });
+
+  it("没有检查记录不画检查徽标；别的运行不显示", () => {
+    const { container } = build(
+      [
+        { ...RUN, check: null as never },
+        { ...RUN, runId: "other", branch: "armadra/other" },
+      ],
+      {},
+    );
+    expect(
+      container.querySelectorAll('[data-slot="dispatch-integration"]'),
+    ).toHaveLength(1);
+    expect(
+      container.querySelector('[data-slot="dispatch-integration-check"]'),
+    ).toBeNull();
+  });
+
+  it("成员行：冲突与跳过带原因，待合入不画", () => {
+    const mine = {
+      runId: "run1",
+      branch: "armadra/a",
+      state: "skipped" as const,
+      reason: "no_branch",
+    };
+    const skipped = build([RUN], { expect: WORK_EXPECT_X, integration: mine });
+    const badge = skipped.container.querySelector(
+      '[data-slot="dispatch-integration-state"]',
+    );
+    expect(badge?.getAttribute("data-state")).toBe("skipped");
+    expect(badge?.textContent).toContain("没有自己的分支");
+    skipped.unmount();
+    const pending = build([RUN], {
+      expect: WORK_EXPECT_X,
+      integration: { ...mine, state: "pending", reason: undefined as never },
+    });
+    expect(
+      pending.container.querySelector(
+        '[data-slot="dispatch-integration-state"]',
+      ),
+    ).toBeNull();
+  });
+
+  it("老 core 没有汇合字段：行与摘要都不出现", () => {
+    const { model, container } = rowOfPlain();
+    expect(model.integrations).toEqual([]);
+    expect(
+      container.querySelector('[data-slot="dispatch-integration"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-slot="dispatch-integration-state"]'),
+    ).toBeNull();
+  });
+
+  function rowOfPlain() {
+    const model = buildDispatch({
+      coordinatorId: ID.lead,
+      nodes: NODES,
+      edges: EDGES,
+      tasks: [task(ID.codex, "codex")],
+      states: {},
+      now: NOW,
+    });
+    const view = render(
+      <TestProviders>
+        <DispatchView model={model} />
+      </TestProviders>,
+    );
+    return { model, ...view };
+  }
 });

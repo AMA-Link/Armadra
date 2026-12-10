@@ -7,6 +7,7 @@ import {
   oneLine,
 } from "../support";
 import { captureBaseline } from "./baseline";
+import { mergeBranch } from "./merge-branch";
 import { tagRecord } from "./branches";
 import { startCherryPick } from "./cherrypick";
 import { ensureIntegrationIdle } from "./integration";
@@ -61,10 +62,12 @@ export async function execute(
     "continueIntegration",
     "abortIntegration",
   ];
-  // 拍快照自己会认出合并 / 变基进行中并退回 HEAD，不需要先拒绝。
+  // 拍快照自己会认出合并 / 变基进行中并退回 HEAD；汇合的合并动作自己会先收拾残留
+  // 的合并状态。两者都不需要先拒绝。
   if (
     !integrationVerbs.includes(action.kind) &&
-    action.kind !== "captureBaseline"
+    action.kind !== "captureBaseline" &&
+    action.kind !== "mergeBranch"
   ) {
     await ensureIntegrationIdle(service, context, signal);
   }
@@ -307,6 +310,8 @@ export async function execute(
     }
     case "captureBaseline":
       return captureBaseline(service, context, action, operation);
+    case "mergeBranch":
+      return mergeBranch(service, context, action, operation);
     case "createWorktree": {
       const target = newWorktreePath(context, action.path);
       const args = ["worktree", "add"];

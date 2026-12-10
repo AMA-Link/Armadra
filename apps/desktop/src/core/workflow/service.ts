@@ -1,5 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { AgentBlockReason, WorkItemStage } from "@armadra/shared";
+import type {
+  AgentBlockReason,
+  IntegrationRunWire as IntegrationWire,
+  WorkItemStage,
+} from "@armadra/shared";
+import {
+  integrationOfItem,
+  integrationWire,
+  integrationsForBoard,
+} from "../collab/delivery/integration-store";
 import { getAgentStatus } from "../agent/status";
 import { validAgentId, type AgentSettings } from "../agent/registry";
 import type { CollabContext } from "../collab/service";
@@ -16,6 +25,7 @@ import {
   upsertFileTemplate,
   writeWorkflowFile,
 } from "./files";
+import type { TaskIntegration } from "./task-runs";
 import { DeliveryRefused, deliverPrompt } from "./dispatch";
 import { parseDraft } from "./draft";
 import type { WorkflowEngine } from "./engine";
@@ -571,6 +581,31 @@ export class WorkflowService {
       throw new DomainError(400, "bad_request", "boardId 不能缺。");
     }
     return taskRunsForBoard(this.database, boardId);
+  }
+
+  /** 一块画板上各次运行的汇合记录（契约 §138.5）。 */
+  integrations(boardId: unknown): IntegrationWire[] {
+    if (typeof boardId !== "string" || boardId === "") {
+      throw new DomainError(400, "bad_request", "boardId 不能缺。");
+    }
+    return integrationsForBoard(this.database, boardId).map(({ run, items }) =>
+      integrationWire(run, items),
+    );
+  }
+
+  /** 一个工作项在汇合里的那一行（任务行用）。 */
+  integrationOf(run: TaskRun): TaskIntegration | null {
+    const found = integrationOfItem(this.database, run.taskId);
+    if (found === undefined) return null;
+    return {
+      runId: found.run.runId,
+      branch: found.item.branch ?? found.run.branch,
+      state: found.item.state,
+      ...(found.item.reason === null ? {} : { reason: found.item.reason }),
+      ...(found.item.mergeOid === null
+        ? {}
+        : { mergeOid: found.item.mergeOid }),
+    };
   }
 
   /**

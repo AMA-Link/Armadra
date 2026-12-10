@@ -107,6 +107,14 @@ export function useWorkflowEvents(): void {
             queryKey: [...workflowKeys.all, "tasks"],
           }),
       ),
+      // 汇合记录（契约 §138.5）：只重读这一组。
+      onWorkspaceEvent(
+        "workflow.integration",
+        () =>
+          void client.invalidateQueries({
+            queryKey: [...workflowKeys.all, "integrations"],
+          }),
+      ),
       // 协调者的来源与候选（契约 §104.7）：两个 Tab 的查询键都挂在 `workflow` 下。
       onWorkspaceEvent("workflow.intake", () => {
         void client.invalidateQueries({

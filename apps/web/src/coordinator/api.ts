@@ -5,6 +5,7 @@ import {
   WORK_ITEM_STAGES,
   agentBlockReasonSchema,
   workItemAttentionSchema,
+  integrationRunSchema,
   workItemDeliverySchema,
   workItemExpectSchema,
   workItemReplySchema,
@@ -62,14 +63,30 @@ export const dispatchTaskSchema = z.object({
   // 协调者经 `canvas notify` 说的最新一句话（契约 §101）：旧 core 没有这个字段。
   reply: workItemReplySchema.nullable().default(null).catch(null),
   // 交付要求与校验结果（契约 §N，#1120 / #1121）：旧 core 没有这两个字段。
+  runId: z.string().nullish().catch(undefined),
   expect: workItemExpectSchema.nullish().catch(undefined),
   delivery: workItemDeliverySchema.nullish().catch(undefined),
+  // 该工作项在汇合里的那一行（契约 §138）：旧 core 没有这个字段。
+  integration: z
+    .object({
+      runId: z.string(),
+      branch: z.string(),
+      state: z.enum(["pending", "merged", "conflicted", "skipped"]),
+      reason: z.string().optional(),
+      mergeOid: z.string().optional(),
+    })
+    .optional()
+    .catch(undefined),
 });
 
 export type DispatchTask = z.infer<typeof dispatchTaskSchema>;
 
 const tasksSchema = z.object({ tasks: z.array(dispatchTaskSchema) });
 const taskSchema = z.object({ task: dispatchTaskSchema });
+const integrationsSchema = z.object({
+  integrations: z.array(integrationRunSchema),
+});
+export type IntegrationRun = z.infer<typeof integrationRunSchema>;
 const readSchema = z.object({ read: z.number() });
 
 /* ----------------------- 来源与候选（契约 §104.7） ----------------------- */
@@ -187,6 +204,9 @@ export const coordinatorKeys = {
   /** 挂在 `workflow` 之下：`workflow.*` 帧整组重读时它跟着重读。 */
   tasks: (boardId: string) =>
     [...srcPrefix(), "workflow", "tasks", boardId] as const,
+  /** 汇合记录与 `tasks` 同前缀；`workflow.integration` 帧重读这一组（契约 §138.5）。 */
+  integrations: (boardId: string) =>
+    [...srcPrefix(), "workflow", "integrations", boardId] as const,
   /** 来源与候选与 `tasks` 同前缀；`workflow.intake` 帧重读这两组。 */
   sources: (boardId: string) =>
     [...srcPrefix(), "workflow", "sources", boardId] as const,
@@ -202,6 +222,17 @@ export const coordinatorApi = {
   tasks: async (boardId: string, source = activeSource()) =>
     tasksSchema.parse(await clientFor(source).coordinator.tasks({ boardId }))
       .tasks,
+  /** 这块画板上各次运行的汇合记录；旧 core 没有这条 procedure，当作没有。 */
+  integrations: async (boardId: string, source = activeSource()) =>
+    (
+      await orEmpty(
+        async () =>
+          integrationsSchema.parse(
+            await clientFor(source).coordinator.integrations({ boardId }),
+          ),
+        { integrations: [] as IntegrationRun[] },
+      )
+    ).integrations,
   /** 打开抽屉：这块画板上协调者的回复标为已读（契约 §101.2）。 */
   readReplies: async (boardId: string, source = activeSource()) =>
     readSchema.parse(

@@ -237,10 +237,14 @@ export function workflowOperations(service: WorkflowService) {
               replyOf(run),
               service.blockReasonOf(run),
               service.triageOf(run),
+              service.integrationOf(run),
             ),
           ),
       };
     },
+    integrations: (boardId: unknown) => ({
+      integrations: service.integrations(optional(boardId)),
+    }),
     readReplies: (boardId: unknown) => ({
       read: service.readReplies(optional(boardId)),
     }),
@@ -279,6 +283,7 @@ export function workflowOperations(service: WorkflowService) {
           null,
           service.blockReasonOf(run),
           service.triageOf(run),
+          service.integrationOf(run),
         );
       })(),
     }),
@@ -423,6 +428,8 @@ export function installWorkflowRoutes(
   } as unknown as DomainHandlers<"workflows">);
   registerProcedures(server, "coordinator", {
     tasks: ({ boardId }: { boardId?: string }) => ops.tasks(boardId),
+    integrations: ({ boardId }: { boardId?: string }) =>
+      ops.integrations(boardId),
     readReplies: ({ boardId }: { boardId: string }) => ops.readReplies(boardId),
     retry: ({ taskId }: { taskId: string }) => ops.retryTask(taskId),
     sources: ({ boardId }: { boardId: string }) => ops.sources(boardId),
@@ -538,6 +545,9 @@ export function installWorkflowRoutes(
 
   route("GET", `${BASE}/tasks`, (_match, request) =>
     ok(ops.tasks(query(request, "boardId"))),
+  );
+  route("GET", `${BASE}/integrations`, (_match, request) =>
+    ok(ops.integrations(query(request, "boardId"))),
   );
   route("POST", `${BASE}/tasks/read-replies`, (_match, request) =>
     ok(ops.readReplies(jsonBody(request).boardId)),

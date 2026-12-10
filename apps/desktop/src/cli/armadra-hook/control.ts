@@ -230,7 +230,9 @@ export function callTimeoutMs(
 ): number {
   if (group === "browser") return browserTimeoutMs();
   if (group === "canvas" && verb === "wait") return waitTimeoutMs(args);
-  if (group === "canvas" && verb === "workflow-run") {
+  // `integrate` 在 core 里一项一项合并（契约 §138），几个分支可能超过普通动词的预算；
+  // 超时会让客户端换下一个候选重发，所以和 `workflow-run` 用同一个长预算。
+  if (group === "canvas" && (verb === "workflow-run" || verb === "integrate")) {
     return workflowRunTimeoutMs();
   }
   return verbTimeoutMs();

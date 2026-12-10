@@ -121,6 +121,12 @@ export const CANVAS_USAGE = `CANVAS:
                                       to another model in place (session kept;
                                       refused mid-turn, on a person's prompt or
                                       while a person types)
+  integrate --run ID [--into BRANCH] [--items A,B] [--resolver ID] [--check] [--dry-run]
+                                      coordinator: merge the run's member branches
+                                      into armadra/<run> in a checkout of its own
+                                      (your checkout is never touched, nothing is
+                                      pushed); a conflict goes back to the member,
+                                      call again after it reports ready
   model --to ID --list                 what it could switch to: other models of
                                       the same CLI, other installed CLIs
   events [--limit N]                   read the coordinator's unacknowledged events

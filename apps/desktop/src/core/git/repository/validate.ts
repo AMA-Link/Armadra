@@ -194,6 +194,10 @@ export async function validateAction(
       }
       for (const oid of action.reuse) requireOid(oid);
       return;
+    case "mergeBranch":
+      requireOid(action.targetOid);
+      await service.validateBranch(repository, action.branch);
+      return;
     case "createWorktree":
       newWorktreePath(context, action.path);
       await service.validateBranch(repository, action.branch);

@@ -558,6 +558,9 @@ const CANVAS: Record<ControlVerb, Row> = {
         "what to tell the person, at most 100 characters (attention: at most 300)",
       ),
       followup: str("answer only: the followup event id you are answering"),
+      run: str(
+        "result only: append the integration branch of this run (default: your only merged integration)",
+      ),
     },
     required: ["purpose", "item", "text"],
   },
@@ -601,6 +604,27 @@ const CANVAS: Record<ControlVerb, Row> = {
       "dry-run": DRY_RUN,
     },
     required: ["to"],
+  },
+  integrate: {
+    description:
+      "Coordinator: merge the branches of the members you dispatched in one run into an integration branch (armadra/<run>), in a checkout of its own under .worktrees/_integrate-<run>. Your checkout, branch and working tree are never touched, and nothing is pushed. Members are merged in dependency order; only items whose delivery passed and whose branch has not moved since are merged, the rest are skipped with a reason. On a conflict it stops, hands the conflict back to the member to resolve in its own checkout, and answers status conflicted; call integrate again after the member reports ready. Safe to repeat: merged items are skipped.",
+    properties: {
+      run: str("the run id (the team's run, or the --run you dispatched with)"),
+      into: str(
+        "integration branch name; only read the first time, default armadra/<run>",
+      ),
+      items: str(
+        "comma-separated work item ids to merge; default all of the run",
+      ),
+      resolver: str(
+        "on a conflict, hand it to this member instead of the item's own",
+      ),
+      check: bool(
+        "after merging, run the check command the person configured for this workspace; only its exit code is recorded",
+      ),
+      "dry-run": bool("only judge each item; nothing is merged"),
+    },
+    required: ["run"],
   },
 };
 
