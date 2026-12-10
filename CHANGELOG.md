@@ -34,6 +34,10 @@ Version aligned with armadra-cloud and armadra-agent (all three ship 0.27.0), wi
   Push when a terminal card answer was not seen to take effect (#1148, contract §143): when the check after answering a terminal approval card ends as `unconfirmed`, `mismatch`, `ambiguous` or `not_sent`, phone and desktop get a `cardUnconfirmed` push asking a person to look at the terminal; notification settings gain a switch.
 - 设置里配置汇合检查命令（#1150，契约 §138.7）：设置 → 工作区新增「检查命令」一行，按工作区保存给 `canvas integrate --check` 用。
   Check command in settings (#1150, contract §138.7): Settings → Workspace gains a "check command" row, stored per workspace for `canvas integrate --check`.
+- 交付产物回收（#1149，#1141 的「清理」三项）：只回收 Armadra 记过账、已终态且过了保留期的派发基线 ref、缺省 worktree、验证者帮手的快照 worktree 与集成检出；有未提交改动、分支未合入或终端还开着时什么都不删，只在日志里记原因；用户自建的 worktree、分支与 ref 不碰。
+  Delivery leftovers are reclaimed (#1149, the three cleanup items of #1141): only dispatch baseline refs, default worktrees, verifier-helper snapshot worktrees and integration checkouts that Armadra recorded, that are finished and past retention are reclaimed; anything dirty, unmerged or still open is kept and only logged, and worktrees, branches and refs created by the user are never touched.
+- 会话界面改版，批 A 版式与批 C 流程图（#1151、#1152，均为 #1145 的一部分）：时间线只剩无框行与抬起卡片两种形态，用户消息为右对齐气泡，栏宽按容器宽度分两档，回合尾显示用时并在悬停时给出复制 / 重新生成 / 用量；工作流运行面板新增列表 / 流程图切换，草案卡显示结构图（工作流功能开关仍关闭）。
+  Session UI revamp, batch A layout and batch C flow chart (#1151, #1152, both part of #1145): the timeline has only frameless rows and raised cards, user messages are right-aligned bubbles, the column has two tiers by container width, and the turn footer shows elapsed time with copy / regenerate / usage on hover; the workflow run panel gains a list / flow chart toggle and the draft card shows its structure (the workflows feature flag stays off).
 - 技能修订号到 38（`SKILLS_REVISION`）：`canvas` 技能随上述命令更新，已装的会话技能在下一次启动时重写。
   Skills revision 38 (`SKILLS_REVISION`): the `canvas` skill is updated with the commands above and installed skills are rewritten on next start.
 - grok transcript 通道参与 blocked 撤回、agy 时间线四个小项（#1147，Closes #1055、#1056）。
