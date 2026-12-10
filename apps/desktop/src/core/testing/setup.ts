@@ -13,3 +13,7 @@ process.env.ARMADRA_NO_GLOBAL_WRITES = "1";
 // 密钥同理：测试起的 core 不碰开发者真正的钥匙串（以及它里面旧名字的条目迁移）。
 // 要测别的后端的用例显式传 env 与假工具。
 process.env.ARMADRA_SECRET_BACKEND ??= "file";
+
+// 选前预检（`agent/preflight.ts`）：测试机上没有真装的 CLI，缺省不核对装没装。
+// 要测它的用例经 `setPreflightDepsForTest` 显式注入。
+process.env.ARMADRA_PREFLIGHT_PROBES ??= "skip";
