@@ -18,7 +18,7 @@ import { randomUUID } from "node:crypto";
  */
 
 /** The product version both implementations report. Asserted against `package.json`. */
-export const VERSION = "0.26.1";
+export const VERSION = "0.27.0";
 
 /**
  * Commit (or `version+timestamp`) this build came from.
