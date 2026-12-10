@@ -59,6 +59,8 @@
 //      单跑，假 CLI 一个吞掉回车、一个正常回显，不要登录与真模型。
 //   22. 额度 / 限流的原因识别与全员空等（#1123）：见 agent-e2e/scenario-22-limit-reason.mjs；
 //      `--only 22` 单跑，假 CLI 一个报限流、两个报就绪，不要登录与真模型。
+//   23. 交付校验与未报告（#1120）：见 agent-e2e/scenario-23-delivery-checks.mjs；`--only 23`
+//      单跑，假 CLI 三个成员（未提交就报 ready、只结束不报告、没声明要求），不要登录与真模型。
 //   10. 六家互读（设计 cli-collaboration §8）：六种 CLI 各起一个交互式 TUI 节点
 //      连成环，下游 `context summary / transcript` 读上游、沿环 send、拒收一条
 //      排队看回执、交接 prepare → accept、会话索引与成本每家都有。没装或认证
@@ -127,6 +129,7 @@ import scenario19 from "./agent-e2e/scenario-19-grok-card-answer.mjs";
 import scenario20 from "./agent-e2e/scenario-20-ask.mjs";
 import scenario21 from "./agent-e2e/scenario-21-submit-confirm.mjs";
 import scenario22 from "./agent-e2e/scenario-22-limit-reason.mjs";
+import scenario23 from "./agent-e2e/scenario-23-delivery-checks.mjs";
 import { cliPrerequisites, planScenarios } from "./agent-e2e/preflight.mjs";
 import { homedir } from "node:os";
 
@@ -157,6 +160,7 @@ const STANDALONE = new Set([
   "20",
   "21",
   "22",
+  "23",
 ]);
 
 async function main() {
@@ -274,6 +278,11 @@ async function main() {
   if (only.has("22")) {
     report.safety.before ??= fingerprint();
     await scenario22();
+  }
+  // 场景 23：交付校验与未报告（#1120），假 CLI、自己起 core，约 3 分钟。
+  if (only.has("23")) {
+    report.safety.before ??= fingerprint();
+    await scenario23();
   }
   for (const [id, reason] of Object.entries(plan.skip))
     scenario(id).skip(reason);
