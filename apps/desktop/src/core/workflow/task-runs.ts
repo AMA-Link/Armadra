@@ -615,6 +615,26 @@ export function stopHelpersOf(
   return stopped;
 }
 
+/**
+ * 工作流步骤被验证退回、重新交付（契约 §142）：回到 `running`、重新计时，清掉
+ * 最近报告、待决问题与交付结果，`expect_json` 不动——新一轮必须重新提交并报告。
+ * 报告历史留着。不管行此刻是什么状态都改（来源步骤的工作项已经 `done`）。
+ */
+export function reopenRound(
+  database: DatabaseSync,
+  taskId: string,
+  now: number,
+): boolean {
+  const changes = database
+    .prepare(
+      "UPDATE workflow_task_runs SET status = 'running', started_at = ?, ended_at = NULL, " +
+        "result_json = ?, report_json = NULL, attention_json = NULL, delivery_json = NULL " +
+        "WHERE task_id = ?",
+    )
+    .run(now, promptOnly(taskRun(database, taskId)), taskId);
+  return Number(changes.changes) > 0;
+}
+
 /** 结束一次任务。只有还在 `running` 的才改，答有没有改到。 */
 export function finishTask(
   database: DatabaseSync,
