@@ -163,6 +163,8 @@ export interface AgentLaunchSpec {
   permissionMode: string;
   modelId: string;
   accountId: string;
+  /** 建计划时节点的驱动：`"acp"`；缺席是终端。 */
+  driver?: string | undefined;
 }
 
 const agentLaunchSpecSchema: z.ZodType<AgentLaunchSpec> = z.object({
@@ -172,6 +174,7 @@ const agentLaunchSpecSchema: z.ZodType<AgentLaunchSpec> = z.object({
   permissionMode: text,
   modelId: text,
   accountId: text,
+  driver: z.string().optional(),
 });
 
 export interface CommandLaunchSpec {

@@ -1,12 +1,7 @@
 import type { CanvasNode } from "@armadra/shared";
 import { describe, expect, it } from "vitest";
 
-import {
-  agentTargets,
-  definitionLacksChannel,
-  withChannels,
-  lacksStateChannel,
-} from "./agent-targets";
+import { agentTargets, frozenLaunch, withChannels } from "./agent-targets";
 
 function terminal(id: string, agentId: string, ssh = false): CanvasNode {
   return {
@@ -25,43 +20,32 @@ function terminal(id: string, agentId: string, ssh = false): CanvasNode {
 }
 
 describe("计划任务的目标", () => {
-  it("没有状态通道的内置 CLI标记出来，有通道的不标", () => {
-    // 判据只看能力清单：用虚构条目，不依赖哪一家真实 CLI。
-    expect(definitionLacksChannel({ capabilities: ["resume"] })).toBe(true);
-    expect(definitionLacksChannel({ capabilities: ["hooks"] })).toBe(false);
-    expect(definitionLacksChannel(undefined)).toBe(false);
-    for (const id of [
-      "claude",
-      "codex",
-      "grok",
-      "opencode",
-      "pi",
-      "omp",
-      "copilot",
-      "ama",
-    ]) {
-      expect(lacksStateChannel(id), id).toBe(false);
-    }
-    // 自定义条目、不认识的 id：按 core 的判断，这里不猜。
-    expect(lacksStateChannel("custom:x")).toBe(false);
+  it("页面不按注册表猜通道：ACP 驱动的 agy 与终端里的 agy 都不预先置灰", () => {
+    const acpNode = terminal("a", "agy");
+    (acpNode.data as { agent: Record<string, unknown> }).agent.driver = "acp";
+    const options = agentTargets([acpNode, terminal("b", "agy")]);
+    expect(options.map((o) => [o.nodeId, o.noStateChannel])).toEqual([
+      ["a", false],
+      ["b", false],
+    ]);
   });
 
-  it("目标列表带着这个标记，远程与没有 Agent 的终端照旧不列", () => {
+  it("目标列表远程与没有 Agent 的终端照旧不列", () => {
     const options = agentTargets([
       terminal("a", "claude"),
       terminal("b", "codex"),
       terminal("c", "codex", true),
     ]);
-    // 标记就是 lacksStateChannel 的答案（不押哪一家 CLI 有没有通道）。
-    expect(
-      options.map((o) => [
-        o.nodeId,
-        o.noStateChannel === lacksStateChannel(o.agentId),
-      ]),
-    ).toEqual([
-      ["a", true],
-      ["b", true],
-    ]);
+    expect(options.map((o) => o.nodeId)).toEqual(["a", "b"]);
+  });
+
+  it("冻结的启动定义带节点当时的驱动，终端缺省不写", () => {
+    const acpNode = terminal("a", "agy");
+    (acpNode.data as { agent: Record<string, unknown> }).agent.driver = "acp";
+    const plain = terminal("b", "agy");
+    const [acpOption, plainOption] = agentTargets([acpNode, plain]);
+    expect(frozenLaunch(acpOption as never, acpNode).driver).toBe("acp");
+    expect(frozenLaunch(plainOption as never, plain).driver).toBeUndefined();
   });
 
   it("core 按节点答 null 的置灰，答了来源名的、没答的保持原样", () => {
