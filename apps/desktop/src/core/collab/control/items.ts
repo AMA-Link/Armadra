@@ -13,6 +13,7 @@ import {
   runningHelpersOf,
   taskRun,
 } from "../../workflow/task-runs";
+import { WORKFLOW_RUNNER } from "../../workflow/step-ids";
 import { bindThread, threadKey } from "../../workflow/threads";
 import { type Triage, triageOf } from "../../workflow/triage";
 import {
@@ -95,6 +96,8 @@ function tellCoordinator(
   if (loadNode(context.database, run.coordinatorNodeId) === undefined) {
     return false;
   }
+  // 工作流步骤的工作项：协调者是起点便签，没有人读它的事件队列。
+  if (run.runnerId === WORKFLOW_RUNNER) return false;
   recordRouterEvent(context, {
     id: `${kind}:${run.taskId}:${version}`,
     coordinatorNodeId: run.coordinatorNodeId,
