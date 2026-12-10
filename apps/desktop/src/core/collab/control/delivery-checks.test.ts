@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -199,22 +199,25 @@ describe("report --state ready", () => {
     });
   });
 
-  it("refuses a file that resolves outside the checkout", async () => {
-    const member = await dispatch("d:o", ["files=link"]);
-    const outside = mkdtempSync(join(tmpdir(), "armadra-outside-"));
-    writeFileSync(join(outside, "f"), "x");
-    execFileSync("ln", ["-s", join(outside, "f"), join(repo, "link")]);
-    try {
-      const out = refused(
-        await run(member, "report", { state: "ready", summary: "linked it" }),
-      );
-      expect(out.detail).toMatchObject({
-        checks: [{ name: "files", code: "file_outside" }],
-      });
-    } finally {
-      rmSync(outside, { recursive: true, force: true });
-    }
-  });
+  it.skipIf(process.platform === "win32")(
+    "refuses a file that resolves outside the checkout",
+    async () => {
+      const member = await dispatch("d:o", ["files=link"]);
+      const outside = mkdtempSync(join(tmpdir(), "armadra-outside-"));
+      writeFileSync(join(outside, "f"), "x");
+      symlinkSync(join(outside, "f"), join(repo, "link"));
+      try {
+        const out = refused(
+          await run(member, "report", { state: "ready", summary: "linked it" }),
+        );
+        expect(out.detail).toMatchObject({
+          checks: [{ name: "files", code: "file_outside" }],
+        });
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("does not check other states, and does not check an undeclared item", async () => {
     const member = await dispatch("d:p", ["commit"]);
