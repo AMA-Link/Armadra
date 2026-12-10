@@ -45,6 +45,7 @@ import {
   placement,
   save,
 } from "./board";
+import { preflightAgent } from "./agents";
 import { newNodeView } from "./agent-driver";
 import {
   type CandidateLoad,
@@ -350,6 +351,23 @@ async function teamHeld(
   ).length;
   const myCwd = dispatcherCwd(context, caller);
   const warnings: DispatchWarning[][] = roster.map(() => []);
+  // 选前预检（契约「`canvas agents` 与选前预检」）：任一角色过不了，整次调用被拒，
+  // 答复指明是哪个角色；放行的 display 档事实进各自的 `warnings`。
+  roster.forEach((role, index) => {
+    const view = newNodeView(context.settings, role.agentId, {
+      resume: role.resume !== undefined,
+      withTask: role.task !== undefined,
+    });
+    for (const code of preflightAgent(context, role.agentId, {
+      driver: view.driver === "acp" ? "acp" : "terminal",
+      model: role.model,
+      dispatch: role.task !== undefined,
+      ignoreLimit: args.flag("ignore-limit"),
+      role: role.title,
+    })) {
+      (warnings[index] as DispatchWarning[]).push({ code });
+    }
+  });
   const decisions = roster.map((role, index) =>
     decideWorktree({
       declared:
