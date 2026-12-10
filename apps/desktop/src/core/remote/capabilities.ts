@@ -46,6 +46,9 @@ export const HANDOFF_CAPABILITY = "remote.handoff.v1";
 /** 目标机上的终端：`term.*`（契约 §148），后端是目标机自己的 tmux / 会话宿主 / direct。 */
 export const TERMINAL_CAPABILITY = "remote.terminal.v1";
 
+/** 目标机上的进程：`proc.*`（契约 §150），配对主机上的 ACP 适配器用。 */
+export const PROCESS_CAPABILITY = "remote.process.v1";
+
 /** 这个构建的 Worker（控制连接）声明的能力。 */
 export const WORKER_CAPABILITIES: readonly string[] = [
   REMOTE_CAPABILITY,
@@ -61,4 +64,5 @@ export const WORKER_CAPABILITIES: readonly string[] = [
   TRANSFER_CAPABILITY,
   ASSETS_CAPABILITY,
   TERMINAL_CAPABILITY,
+  PROCESS_CAPABILITY,
 ];
