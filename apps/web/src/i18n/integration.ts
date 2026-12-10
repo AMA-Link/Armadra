@@ -69,6 +69,10 @@ export const integration: MessageModule = {
     "integration.acp.failure.timeout": "安装超时，已停止",
     "integration.acp.failure.missing":
       "安装完成，但找不到程序，请检查 npm 全局目录是否在 PATH 中", // i18n-exempt
+    "integration.acp.failure.nodeOutdated": "Node 版本过低，需要 {required}",
+    "integration.acp.failure.unsupportedPlatform": "这个系统没有可用的安装包",
+    "integration.acp.failure.checksum": "下载的文件校验未通过，已丢弃",
+    "integration.acp.failure.verify": "装完后无法运行，已恢复原状",
     "integration.history.index": "索引",
     "integration.history.cost": "成本",
     "integration.history.transcript": "转录",
@@ -170,6 +174,14 @@ export const integration: MessageModule = {
     "integration.acp.failure.timeout": "The install timed out and was stopped",
     "integration.acp.failure.missing":
       "Installed, but the program can't be found. Check that npm's global folder is on PATH.",
+    "integration.acp.failure.nodeOutdated":
+      "Node is too old; {required} is required",
+    "integration.acp.failure.unsupportedPlatform":
+      "There is no installer for this system",
+    "integration.acp.failure.checksum":
+      "The downloaded file failed its checksum and was discarded",
+    "integration.acp.failure.verify":
+      "It could not run after installing, so it was restored",
     "integration.history.index": "Index",
     "integration.history.cost": "Cost",
     "integration.history.transcript": "Transcript",

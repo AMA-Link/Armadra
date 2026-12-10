@@ -56,12 +56,19 @@ const FAILURE_KEYS = {
   adapter_install_failed: "integration.acp.failure.failed",
   adapter_install_timeout: "integration.acp.failure.timeout",
   adapter_install_missing: "integration.acp.failure.missing",
+  node_outdated: "integration.acp.failure.nodeOutdated",
+  install_unsupported_platform: "integration.acp.failure.unsupportedPlatform",
+  install_checksum_mismatch: "integration.acp.failure.checksum",
+  install_verify_failed: "integration.acp.failure.verify",
 } as const;
 
 /** 失败的那句话：按码取文案，不展示 core 的原话。 */
 export function failureText(t: Translate, job: AdapterInstallJob): string {
   const code = job.failure?.code ?? "adapter_install_failed";
-  return t(FAILURE_KEYS[code], { code: String(job.exitCode ?? "—") });
+  return t(FAILURE_KEYS[code], {
+    code: String(job.exitCode ?? "—"),
+    required: job.failure?.details?.required ?? "",
+  });
 }
 
 export const adapterInstallKey = (
