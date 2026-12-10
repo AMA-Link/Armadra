@@ -74,9 +74,12 @@ import {
   HANDOFF_CAPABILITY,
   INTEGRATION_CAPABILITY,
   RESOURCES_CAPABILITY,
+  TERMINAL_CAPABILITY,
   TRANSFER_CAPABILITY,
   WATCH_CAPABILITY,
 } from "./capabilities";
+import type { WorkerMode } from "../args";
+import { TERM_OPERATIONS, type TermHostOptions } from "./terminal-worker";
 import { handoffCaptureAsync } from "./handoff-worker";
 import { readRemoteResources } from "./resources-worker";
 import { unwatchFiles, watchFiles } from "./watch-worker";
@@ -120,6 +123,10 @@ export interface OperationContext {
   readonly session?: WorkerSession;
   /** Worker 的 `--state-dir`；画布注入与分块传输的暂存都在它下面。 */
   readonly stateDir?: string | undefined;
+  /** Worker 的启动模式（`--mode`）；缺省或认不出时 `term.*` 一律拒绝。 */
+  readonly workerMode?: WorkerMode | undefined;
+  /** 只给测试与装配：换掉 `term.*` 的后端与准入（`terminal-worker.ts`）。 */
+  readonly terminal?: TermHostOptions;
 }
 
 export type OperationArgs = Record<string, unknown>;
@@ -808,6 +815,19 @@ export const OPERATIONS: Readonly<Record<string, Operation>> = {
         text(args, "onto"),
       ),
   ),
+
+  // 目标机上的终端（契约 §145）。进操作表是为了让 `executeRemote` 与能力门
+  // 认得它们；本机直接调到这里没有会话，`term.*` 只在 Worker 上有意义。
+  ...Object.fromEntries(
+    Object.entries(TERM_OPERATIONS).map(([name, entry]) => [
+      name,
+      {
+        replay: entry.replay,
+        run: async (context, _root, args) =>
+          await entry.run(context, context.terminal, args),
+      } satisfies Operation,
+    ]),
+  ),
 };
 
 export {
@@ -819,6 +839,7 @@ export {
   INTEGRATION_CAPABILITY,
   INTEGRATION_V2_CAPABILITY,
   RESOURCES_CAPABILITY,
+  TERMINAL_CAPABILITY,
   TRANSFER_CAPABILITY,
   WATCH_CAPABILITY,
 } from "./capabilities";
@@ -842,6 +863,7 @@ export function capabilityOf(operation: string): string | undefined {
     return TRANSFER_CAPABILITY;
   }
   if (operation.startsWith("assets.")) return ASSETS_CAPABILITY;
+  if (operation.startsWith("term.")) return TERMINAL_CAPABILITY;
   if (operation === "files.watch" || operation === "files.unwatch") {
     return WATCH_CAPABILITY;
   }

@@ -75,7 +75,7 @@ export function sessionKey(value: string): SessionKey {
  * hibernation are the manager's one implementation rather than a second one.
  * It is never the effective kind: only a request that names it gets it.
  */
-export type BackendKind = "direct" | "tmux" | "sessionHost" | "acp";
+export type BackendKind = "direct" | "tmux" | "sessionHost" | "acp" | "worker";
 
 /**
  * Parsing an unknown value as `direct` would claim a session this build cannot
@@ -85,14 +85,16 @@ export function parseBackendKind(value: string): BackendKind | undefined {
   return value === "direct" ||
     value === "tmux" ||
     value === "sessionHost" ||
-    value === "acp"
+    value === "acp" ||
+    value === "worker"
     ? value
     : undefined;
 }
 
 /** Whether sessions of this backend survive the core process. */
 export function persistent(kind: BackendKind): boolean {
-  return kind === "tmux" || kind === "sessionHost";
+  // `worker`：会话是否活过链路由目标机后端决定，对账靠 `term.list`。
+  return kind === "tmux" || kind === "sessionHost" || kind === "worker";
 }
 
 /* ----------------------------------- types -------------------------------- */
@@ -223,6 +225,11 @@ export type BackendNotice = {
   readonly key: SessionKey;
   readonly generation: number;
   readonly exitCode?: number | undefined;
+  /**
+   * `host_lost`：目标机上已经没有这个会话（目标机重启、会话被别处结束），
+   * 不是它自己退出。只有 `worker` 后端会带（契约 §148）。
+   */
+  readonly reason?: "host_lost" | undefined;
 };
 
 /* --------------------------------- errors --------------------------------- */

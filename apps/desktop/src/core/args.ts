@@ -18,7 +18,7 @@ export const USAGE = `Usage: armadra-core [--listen SPEC]... [--data-dir DIRECTO
 With no --listen the core falls back to ARMADRA_RUNTIME_HOST /
 ARMADRA_RUNTIME_PORT, and then to 127.0.0.1:43120.
 
-       armadra-core worker --stdio [--state-dir DIRECTORY] [--language-link]
+       armadra-core worker --stdio [--state-dir DIRECTORY] [--language-link] [--mode paired|ssh]
 
 runs the remote Worker an execution host's controller reaches over ssh.`;
 
@@ -133,13 +133,24 @@ function defaultListen(
 }
 
 /**
- * `worker --stdio [--state-dir DIR] [--language-link]` — the remote Worker.
+ * `worker --stdio [--state-dir DIR] [--language-link] [--mode paired|ssh]` — the remote Worker.
  *
  * The words are the ones the controller's `workerArgv` writes, and nothing
  * else is accepted: the far side is started by a line this build composed,
  * so an unknown word means the two ends disagree about the protocol and the
  * right answer is to refuse before a single frame is exchanged.
  */
+/**
+ * 这个 Worker 是怎么被启动的（`--mode`）：`paired` 是被控端 `link-host` 在
+ * `host:execute` 与开关都过了之后起的；`ssh` 是控制端经 SSH 起的，SSH 凭据本身
+ * 就是授权。只认这两个词；缺省或认不出的模式对 `term.*` 一律拒绝。
+ */
+export type WorkerMode = "paired" | "ssh";
+
+export function parseWorkerMode(value: string): WorkerMode | undefined {
+  return value === "paired" || value === "ssh" ? value : undefined;
+}
+
 export type WorkerArgumentsResult =
   | {
       readonly kind: "worker";
@@ -147,6 +158,7 @@ export type WorkerArgumentsResult =
         readonly stdio: boolean;
         readonly stateDir: string | undefined;
         readonly languageLink: boolean;
+        readonly mode: WorkerMode | undefined;
       };
     }
   | { readonly kind: "error"; readonly reason: string };
@@ -157,12 +169,19 @@ export function parseWorkerArguments(
   let stdio = false;
   let languageLink = false;
   let stateDir: string | undefined;
+  let mode: WorkerMode | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index] as string;
     if (argument === "--stdio") {
       stdio = true;
     } else if (argument === "--language-link") {
       languageLink = true;
+    } else if (argument === "--mode") {
+      mode = parseWorkerMode(argv[index + 1] ?? "");
+      if (mode === undefined) {
+        return { kind: "error", reason: "--mode must be paired or ssh" };
+      }
+      index += 1;
     } else if (argument === "--state-dir") {
       const value = argv[index + 1];
       if (value === undefined || value === "") {
@@ -178,5 +197,5 @@ export function parseWorkerArguments(
     }
   }
   if (!stdio) return { kind: "error", reason: "worker needs --stdio" };
-  return { kind: "worker", args: { stdio, stateDir, languageLink } };
+  return { kind: "worker", args: { stdio, stateDir, languageLink, mode } };
 }

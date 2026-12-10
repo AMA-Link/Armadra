@@ -102,20 +102,27 @@ describe("the ssh command lines", () => {
         stateDir: "/var/lib/armadra/worker",
       },
     );
-    expect(argv.slice(-8)).toEqual([
+    expect(argv.slice(-10)).toEqual([
       "-p",
       "2222",
       "ada@example.com",
       "/opt/armadra/armadra-core",
       "worker",
       "--stdio",
+      "--mode",
+      "ssh",
       "--state-dir",
       "/var/lib/armadra/worker",
     ]);
   });
 
   it("makes the state directory two arguments and only when configured", () => {
-    expect(workerArgv(DATA, host(), worker()).at(-1)).toBe("--stdio");
+    // The mode is always spelled out: a Worker without one refuses `term.*`.
+    expect(workerArgv(DATA, host(), worker()).slice(-3)).toEqual([
+      "--stdio",
+      "--mode",
+      "ssh",
+    ]);
     const argv = workerArgv(DATA, host(), {
       path: "/opt/armadra/armadra-core",
       stateDir: "/var/lib/armadra/worker",
@@ -141,6 +148,7 @@ describe("the ssh command lines", () => {
     // Directly after `--stdio`, so the state directory still trails the line
     // the way `workerArgv` promises.
     expect(link[link.indexOf("--stdio") + 1]).toBe("--language-link");
+    expect(link).toContain("ssh");
     expect(link.slice(-2)).toEqual(["--state-dir", "/var/lib/armadra/worker"]);
   });
 

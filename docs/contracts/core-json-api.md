@@ -7352,3 +7352,17 @@ owner 的配对设备会话才答（否则 `403 host_forbidden`）：`{ enabled:
 - **用到它的调用点**（原拒绝码不变，消息按原因区分，机读字段在 `detail.reason` / 拒绝体的 `reason`）：`send` 的来源与目标连线能力位（`DRIVE_DENIED`，`no_injection` 时消息写「终端里没有画布注入」）与运行投递的目标；收件箱 `mailbox` 的调用者与目标；`ask`、`model`、动词总入口（`custom:` 调用者）、`context-link`；交接来源（预览、批准、读取）；交接新开目标（`target_agent_unsupported` / `target_surface_unsupported` 的判据换成 `capabilityOn({ agentId, driver: 形态 })`）；浏览器动词的授权（裸终端照旧放行）；计划任务的探测与 `target-channels`（见 §120 的计划任务一条）；`newNodeView` 的「无注入时忽略终端偏好」。**不改**：`agent/launch.ts` 的启动行 `resume` 与选模型（这家 CLI 的事实）、`history/availability.ts`（按 Agent 的历史可用性）、`hook/ingest.ts`（hook 面）、`remote/worker.ts`。
 - **会话摘要**：`GET /api/workspaces/{id}/sessions` 的行在连线能力位对这个驱动不成立时多 `link: false` 与 `linkReason`（`CAPABILITY_DENIALS` 之一）；成立时两个字段都省略。页面据此禁用连线与交接菜单项，不在页面里重算判据。
 - **计划任务**：见 §120 的计划任务一条；`agentLaunch.driver`、`unsupported` 的 `reason`（`no_state_channel` / `driver_changed`，探测内部的答复，激活被拒时写进错误消息）。
+
+## 148. 执行主机上的 Worker 终端：`term.*` 与 `worker` 后端（`#1105`，总 Issue `#1103`）
+
+> 状态：实施契约（跨机器 Agent 批 W2）。不加端点、不加迁移；Worker 协议主版本不变，新能力名 `remote.terminal.v1`。Windows 的会话宿主还没有真机验收，Windows 目标机上的可靠性受它限制。
+
+控制端的 `terminal_sessions.backend_kind = 'worker'` 表示会话的 PTY 在执行主机上，由那台机器的 Worker 持有。`worker` 从不是 effective 后端，只有点名它（`spec.workerHostId`）的创建请求拿到。
+
+- **`backend_ref`**：`<hostId>:<内层 kind>:<内层 ref>`。内层 kind 是目标机自己选的后端（tmux / sessionHost / direct，同 §15.1 的选择树，缺省的 shell 取目标机自己的 `defaultShell`）。
+- **Worker 操作**（`remote.terminal.v1`，请求体仍是 `{ root, args }`，`root` 对 `term.create` 是会话 `cwd`，其余是 `/`）：`term.create`、`term.adopt`、`term.attach`、`term.detach`、`term.input`、`term.paste`、`term.resize`、`term.capture`、`term.signal`、`term.terminate`、`term.foreground`、`term.list`、`term.destroy`。`term.list` 与 `term.capture`、`term.foreground` 可重放，其余答复丢失后不重发。按会话寻址的请求带 `key`、`generation` 与内层 `ref`：Worker 进程每次链路重建都是新进程，不认得上一轮的会话，据 `ref` 先接回；接不回答 404 `session_gone`。
+- **推送帧**（只在有 attachment 时推）：`term.output { key, attachmentId, seq, data, replay }`（`data` 是 base64，每帧至多 48 KiB，`seq` 按 attachment 从 1 递增，控制端发现不连续就重新 attach）与 `term.exit { key, generation, exitCode? }`。`attachmentId` 由控制端取。
+- **两道门与启动模式**：Worker 由启动行显式传 `--mode`，只认 `paired` 与 `ssh`。`paired` 由被控端 `link-host` 在 `host:execute` 与开关都过之后传入，此时每个 `term.*` 在执行前仍同时过 `host:execute`（`paired` 即其凭证）与 `host.allowExecute`（每次请求现读 `<数据目录>/worker-settings.json`，缺省关；数据目录推不出按关）。缺前者 403 `host_forbidden`，缺后者 403 `host_disabled`。`ssh`（SSH 启动行写 `--mode ssh`）没有这两道门，授权就是那把 SSH 凭据。模式缺省或认不出时 `term.*` fail closed（403 `host_forbidden`）；`--mode` 取值不在白名单时 Worker 拒绝启动。
+- **接回对账**：链路恢复（`connected`）时对每台主机跑一次：`term.list` 里还有的会话先 `term.adopt` 再把每个 attachment 重新 attach（控制端先发一个终端复位，目标机重画屏幕）；`term.list` 里没有的结束为 `host_lost`：后端 `notices` 带 `reason: "host_lost"`，attachment 走 `onExit`，之后对它的请求答 404 `host_lost`。启动对账（`list`）只问库里还有未结束 `worker` 行的主机；主机不可达（10 秒内没答）时 `list` 抛错、行原样保留。
+- **提交确认的 capture**：`TerminalBackend.capture` 经 `term.capture` 取目标机后端的屏幕，调用方不变。
+- **没做**：背压（`pause/resume`）、`resizeViewer`、`reply`；断线续传靠目标机后端重画屏幕，不是按字节序号补发。

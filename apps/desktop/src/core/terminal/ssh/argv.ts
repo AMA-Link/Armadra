@@ -120,6 +120,8 @@ export function streamArgv(
 function remoteCommand(worker: SshWorker, languageLink: boolean): string[] {
   const words = [worker.path, "worker", "--stdio"];
   if (languageLink) words.push("--language-link");
+  // 显式的模式：缺省的 Worker 对 `term.*` fail closed（契约 §148）。
+  words.push("--mode", "ssh");
   if (worker.stateDir !== undefined) {
     words.push("--state-dir", worker.stateDir);
   }
