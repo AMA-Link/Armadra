@@ -5,6 +5,9 @@
 //   * `custom:limboss`：启动后用 `canvas open-agent --task` 派出三个成员，之后只回显；
 //   * `custom:limlimit`：收到任务后报 UserPromptSubmit，再报带 `error: rate_limit` 的 StopFailure；
 //   * `custom:limready`（两个）：收到任务后报 UserPromptSubmit / Stop，再 `canvas report --state ready`。
+// 续（#1123 B2，契约 §135）：协调者对被限流的成员跑 `canvas model --list` 与 `--dry-run`，
+// 演练过了权限链与状态门（blocked 允许、有会话）但不真换。
+// 真的退出重启要真 CLI 的会话恢复，这里不覆盖，由休眠执行者与 control 单测承担。
 // 页面不在，成员节点的终端由场景自己开（与场景 20 / 21 相同）。
 //
 // 断言：
@@ -84,6 +87,16 @@ setTimeout(() => {
   canvas(["open-agent", "--agent", "custom:limready", "--title", "ready1", "--task-id", "T-READY1", "--task", "TASK-READY do the thing"]);
   canvas(["open-agent", "--agent", "custom:limready", "--title", "ready2", "--task-id", "T-READY2", "--task", "TASK-READY do the thing"]);
 }, 3000);
+// 场景 22 续（契约 §135）：被限流之后协调者看能换什么、演练一次就地换模型。
+let modelTries = 0;
+const modelTimer = setInterval(() => {
+  modelTries += 1;
+  const dry = canvas(["model", "--to", "limit", "--model", "probe-model", "--dry-run"]);
+  if ((dry.stdout || "").includes("演练") || modelTries >= 40) {
+    clearInterval(modelTimer);
+    canvas(["model", "--to", "limit", "--list"]);
+  }
+}, 5000);
 messages((line) => {
   report("UserPromptSubmit", { prompt: line });
   process.stdout.write("echo\n");
@@ -354,6 +367,26 @@ export default async function run() {
         )}`,
       );
     });
+    await waitFor(
+      "协调者的 canvas model 演练有结果",
+      () => (traceText().includes("演练") ? true : undefined),
+      { timeout: 120_000, interval: 1000 },
+    ).catch(() => undefined);
+    const modelLines = traceText()
+      .split("\n")
+      .filter((line) => line.startsWith('"limboss" canvas model'));
+    s.check(
+      "对被限流的成员演练通过（演练，不真换）",
+      modelLines.some(
+        (line) => line.includes("演练") && line.includes("probe-model"),
+      ),
+      modelLines,
+    );
+    s.check(
+      "演练没有改节点的模型",
+      ((await document()).nodes.find((node) => node.id === limitNode.id)?.data
+        ?.agent?.model ?? null) === null,
+    );
     await new Promise((done) => setTimeout(done, 75_000));
     s.check(
       "全员空等事件恰好一条（再过一轮扫描也不重复）",
