@@ -13,7 +13,6 @@ import {
   type CatalogAgent,
   type CatalogAgentId,
   catalogAgent,
-  isCatalogAgentId,
 } from "@armadra/shared";
 import { agentPath, hookClient } from "../terminal/environment";
 import { type ShimTarget, fileProbe, shimTarget } from "./windows-shim";
@@ -340,8 +339,8 @@ export function definition(agentId: string): AgentDefinition | undefined {
 /** Whether an id names a built-in agent, a catalog `acp:` entry or a `custom:` entry. */
 export function validAgentId(agentId: string): boolean {
   if (definition(agentId) !== undefined) return true;
-  // 目录家只看写法：设置里记着的 id 在目录条目换了名字之后不该让整份设置读不进来。
-  if (isCatalogAgentId(agentId)) return true;
+  // 目录家按表查（上面的 `definition`）：表里没有的 `acp:` 名字不是一家 Agent，
+  // 工作流草案等处引用它要被拒。设置里记着的 id 只看写法（`settings/custom-agents.ts`）。
   const suffix = agentId.startsWith("custom:")
     ? agentId.slice("custom:".length)
     : undefined;

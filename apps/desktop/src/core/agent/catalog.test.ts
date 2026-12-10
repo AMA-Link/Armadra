@@ -137,10 +137,11 @@ describe("the registry's view of an acp: id", () => {
     });
   });
 
-  it("accepts the namespace's spelling without looking the entry up", () => {
-    expect(validAgentId("acp:anything-at-all")).toBe(true);
-    expect(validAgentId("acp:")).toBe(false);
+  it("looks an acp: id up in the table: an unknown name is not an agent", () => {
+    expect(validAgentId("acp:anything-at-all")).toBe(false);
     expect(validAgentId("gemini")).toBe(false);
+    register(entry());
+    expect(validAgentId("acp:fixture")).toBe(true);
   });
 
   it("derives a definition and a dialect from an entry, never from a table row", () => {
