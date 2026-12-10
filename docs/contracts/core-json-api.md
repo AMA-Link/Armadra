@@ -7048,3 +7048,35 @@ core 不读、不改冲突内容。
 ### 140.5 文本
 
 `SKILLS_REVISION` 加一（35）：`worker` 参考加「帮手」一节，`coordinator` 参考加 `--helpers` 一条；任务前缀按档位多一句（`off` 的前缀一字不改），帮手的前缀带「You are a helper of …」；ama 指令加一段，`task` 的 `helper` 字段转成 `--helper`；MCP 动词表给 `open-agent` 加 `helper`，给 `open-agent` / `team` 加 `helpers`。
+
+## 141. `open-agent --fork`：原生分叉与读取指针回退（`#1124`，总 Issue `#1126`）
+
+无迁移。节点设置 `data.agent.fork`（字符串，CLI 的会话 id，≤ 200 字符；与 `resume` 互斥，只有 core 起节点时读）。
+
+### 141.1 注册表
+
+`AGENT_REGISTRY` 与 `agent/launch.ts` 的每个 CLI 多可选的 `fork` 行，只登记 `--help` 核实过的写法（漂移探针 `tools/probes/agent-e2e/fork-drift.mjs`）：
+
+| CLI                       | 形状                      | 启动行                         |
+| ------------------------- | ------------------------- | ------------------------------ |
+| Claude                    | `with-resume`             | `--resume <id> --fork-session` |
+| Grok                      | `with-resume`             | `--resume <id> --fork-session` |
+| Codex                     | `positional`（子命令）    | `fork <id>`，在所有旗标之前    |
+| Pi                        | `flag`                    | `--fork <id>`                  |
+| ama                       | `flag`                    | `--fork <id>`                  |
+| OpenCode                  | 无（`--fork` 只在 `run`） | 回退                           |
+| OMP、Copilot、Antigravity | 无                        | 回退                           |
+
+`planLaunch` / `assembleLaunchArgv` 多输入 `fork`：与 `resume` 同一个位置、`resume` 优先、盖过预铸的 `sessionId`；该 CLI 没有 `fork` 行或自定义条目关了 `resume` 时 `LaunchRefused`。
+
+### 141.2 动词
+
+`open-agent --fork self|<节点>`（`team` 不支持）。与 `--resume` 互斥（`400`）。源必须是调用者自己，或在调用者的链接文档里、同一画板、是 Agent 终端且对外开放转录（`contextShare` 为 `full`，与 `context transcript` 同一个判定），否则 `403 fork_not_readable`（认不出的与读不到的同答）。
+
+- **原生分叉**：同一家（`baseAgent` 相同）、有 `fork` 行、源报过会话 id、新节点是终端驱动 → 节点数据写 `agent.fork`，core 起它时拼分叉行。因为敲分叉行只有终端驱动做得到，这样的节点与 `--resume` 一样不缺省建 worktree、由 core 起终端。
+- **回退**：其余情况不经人确认，新节点冷启动，第一条任务最前加一句固定英文的读取指针（`context transcript --node <源>` / `context summary`；没给 `--task` 时任务就是这一句）；源不是调用者时再补一条新节点指向源的对等线，让它读得到转录。原因 `reason`：`cross_cli`、`fork_unsupported`、`no_provider_session`、`acp_driver`（显式要 ACP 驱动的新节点；规范里的会话分叉还不稳定）。
+- 答复多 `fork: { mode: "native" | "handoff", reason?, source, mayLag }`。`mayLag` 为真（源是调用者自己，或源正在回合中）表示分叉取的是 CLI 已落盘的历史，最后几条可能不在。
+
+### 141.3 文本
+
+`SKILLS_REVISION` 加一（36）：`worker` 参考加「分叉」一节；MCP 动词表给 `open-agent` 加 `fork`；ama 的 `task` 的 `fork` 字段（字符串，`true` 当 `self`）转成 `--fork`。
