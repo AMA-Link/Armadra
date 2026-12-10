@@ -35,6 +35,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/ui/select";
+import { IntegrateCheckField } from "@/panels/settings/pages/IntegrateCheck";
 import { Switch } from "@/ui/switch";
 import { useCompactLayout } from "@/platform/layout";
 import { IconButton } from "@/ui/icon-button";
@@ -261,6 +262,29 @@ function TableStates() {
  * 搜索与内容面板，用量页）+「Agent CLI」「本机服务」两页的假数据（托盘、表格卡），再加
  * 表格卡的空态与骨架。本分区没有 core：query 缓存预先放好，不去请求。
  */
+/** 「工作区」页的汇合检查：已填、空、不合格三态。 */
+function IntegrateCheckSample() {
+  const [values, setValues] = React.useState([
+    "pnpm lint && pnpm test",
+    "",
+    "x".repeat(320),
+  ]);
+  return (
+    <SettingsGroup>
+      {values.map((value, index) => (
+        <IntegrateCheckField
+          key={index}
+          value={value}
+          onChange={(next) =>
+            setValues((all) => all.map((v, i) => (i === index ? next : v)))
+          }
+          onCommit={() => undefined}
+        />
+      ))}
+    </SettingsGroup>
+  );
+}
+
 export default function SettingsSection() {
   const client = useQueryClient();
   // 顶栏的作用范围徽标会读源表：渲染之前放一份空表，不发请求。
@@ -282,6 +306,11 @@ export default function SettingsSection() {
       <Sample name="settings-service" full>
         <div className="w-full">
           <ServiceSample />
+        </div>
+      </Sample>
+      <Sample name="settings-integrate-check" full>
+        <div className="w-full">
+          <IntegrateCheckSample />
         </div>
       </Sample>
       <Sample name="settings-table-states" full>

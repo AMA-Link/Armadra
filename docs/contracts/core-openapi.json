@@ -81232,7 +81232,8 @@
                                 "comment",
                                 "workflowGate",
                                 "result",
-                                "attention"
+                                "attention",
+                                "cardUnconfirmed"
                               ],
                               "type": "string"
                             }
@@ -81445,7 +81446,8 @@
                               "comment",
                               "workflowGate",
                               "result",
-                              "attention"
+                              "attention",
+                              "cardUnconfirmed"
                             ],
                             "type": "string"
                           }
@@ -81607,7 +81609,8 @@
                               "comment",
                               "workflowGate",
                               "result",
-                              "attention"
+                              "attention",
+                              "cardUnconfirmed"
                             ],
                             "type": "string"
                           }
