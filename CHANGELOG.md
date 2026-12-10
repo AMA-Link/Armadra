@@ -2,6 +2,59 @@
 
 每个版本一节，按发布倒序。括号里是合入的 PR 编号（github.com/AMA-Link/Armadra，2026-10-11 前为 Owlbay/Armadra，旧编号照常跳转）。兼容范围以 `tools/release/compatibility.json` 为准，发布说明里的 `armadra-compatibility` 围栏由它渲染。桌面、服务器与手机 / 平板 App 共用一条版本线和一个标签 `vX.Y.Z`（规则见 `docs/guides/ci-release.md`「版本规则」）；有手机端改动的版本，在「手机与平板」小节里写，其余写在「桌面 / 服务器」下。2026-10-10 之前手机端曾单独编号（1.0.0、1.1.0），内容并入对应的 0.2.5、0.2.6。
 
+## 0.27.0（2026-12-10）
+
+版本统一：Armadra、armadra-cloud、armadra-agent 同为 0.27.0。随包 `@armadra/agent` 0.27.0（`task` 透传交付、帮手与分叉字段，宿主事件带 `error_kind`）与平台协议包 0.27.0（没有形状变化，云端协议仍是 1.4）；配套镜像 `armadra-cloud` / `armadra-relay` 0.27.0（仓内无改动）。本版的主线是多 Agent 交付可靠性（总 Issue #1126）：派发时声明交付要求与文件归属，并行写者缺省各有独立 worktree；交付校验与未报告；额度、限流与未登录能识别原因并在原会话上换模型接回；按编号引用而不复述；汇合到集成分支；成员加帮手与分叉上下文；工作流步骤同样支持交付与汇合。核心库迁移到 0081，契约新增 §133–§143。另修复 Windows 安装包在取不到下载目录时启动被拒的回归。
+
+Version aligned with armadra-cloud and armadra-agent (all three ship 0.27.0), with `@armadra/agent` 0.27.0 (`task` passes delivery, helper and fork fields through, host events carry `error_kind`) and platform protocol 0.27.0 (no shape changes, the cloud protocol is still 1.4); matching images `armadra-cloud` / `armadra-relay` 0.27.0 (no changes in that repository). The headline is multi-agent delivery reliability (umbrella issue #1126): dispatch declares delivery requirements and file ownership and parallel writers get their own worktree by default; delivery checks and unreported endings; quota, rate-limit and sign-in causes are recognized and a blocked member is moved to another model on the same session; work is referenced by number instead of restated; results are integrated into an integration branch; members can add helpers and fork a node's context; workflow steps support delivery and integration too. The core database moves to 0081 and the contract gains §133–§143. Also fixed: a regression where the Windows installer refused to start when the downloads directory could not be resolved.
+
+### 桌面 / 服务器
+
+- 交付声明、存储与缺省 worktree（#1127，Closes #1121，契约 §133，迁移 0075）：`open-agent` / `team` 新增 `--run`、`--expect`（commit / files / note / none，可重复）、`--owns`、`--access write|read`、`--no-worktree`、`--no-carry`；并行写者缺省各有独立 worktree，并带上派发者未提交的改动。
+  Delivery declaration, storage and default worktrees (#1127, Closes #1121, contract §133, migration 0075): `open-agent` / `team` gain `--run`, `--expect` (commit / files / note / none, repeatable), `--owns`, `--access write|read`, `--no-worktree` and `--no-carry`; parallel writers get their own worktree by default, carrying the dispatcher's uncommitted changes.
+- 交付校验与未报告（#1131，Closes #1120，契约 §136）：`report --state ready` 与结果 `post` 在落库前核对声明的交付要求，不过就 409 `delivery_rejected` 且什么都不写；声明了要求的成员一轮干净结束却没有报告时，core 提醒一次，再停一次转人（`failed` + `unreported`）。
+  Delivery checks and unreported endings (#1131, Closes #1120, contract §136): `report --state ready` and result `post` check the declared requirements before anything is stored and answer 409 `delivery_rejected` otherwise; a member with declared requirements that ends a turn cleanly without a report is reminded once, then stopped and handed to a person (`failed` + `unreported`).
+- 限流原因识别与全员空等（#1128，契约 §134，迁移 0076）：节点被提供方拒了一轮（额度用尽、被限流、没登录）时记 `blocked` 并带原因，协调者收到 `limited` 事件；所有成员都在等人时写一条全员空等事件；节点头与分派抽屉显示原因。
+  Limit-reason detection and all-waiting (#1128, contract §134, migration 0076): when a provider rejects a turn (quota, rate limit, not signed in) the node is `blocked` with a reason and the coordinator gets a `limited` event; when every member is waiting for a person one all-waiting event is written; the node header and dispatch drawer show the reason.
+- 就地换模型（#1132，契约 §135，迁移 0077）：被挡住的成员，协调者用 `canvas model` 在同一个会话上换模型接回，不重发任务。
+  In-place model switch (#1132, contract §135, migration 0077): a blocked member is moved to another model on the same session by its coordinator with `canvas model`, without resending the task.
+- ama 读取结构化错误类别（#1134，Closes #1129，契约 §134）：适配器把宿主 API minor 6 的 `error_kind` / `status` 抄进上报载荷并订阅 `auto_retry_start`，ama 节点遇到额度、限流、未登录时与 Claude 同类情形一致。
+  ama reads the structured error kind (#1134, Closes #1129, contract §134): the adapter copies `error_kind` / `status` from host API minor 6 into the report payload and subscribes to `auto_retry_start`, so ama nodes behave like Claude nodes on quota, rate-limit and sign-in failures.
+- 按编号引用（#1135，契约 §137，迁移 0078）：工作项 `#<id>`、报告 `#<id>:r<n>`、交回 `#<id>:h`、信箱消息 `#m<序号>`；入队前校验引用与读取许可；转交结论时写编号，不复述。
+  Reference by number (#1135, contract §137, migration 0078): work items `#<id>`, reports `#<id>:r<n>`, hand-backs `#<id>:h`, mailbox messages `#m<seq>`; references and read permission are checked before enqueue; pass a conclusion on by number instead of restating it.
+- 汇合（#1136，Closes #1122，契约 §138，迁移 0079）：`canvas integrate --run <run>` 把已通过交付校验的成员分支按依赖顺序合进集成分支 `armadra/<run>`（core 自管的 `.worktrees/_integrate-<run>`，不碰主检出，不推送）；冲突时停下并交回该成员；可选 `--check` 跑工作空间配置的检查命令。
+  Integration (#1136, Closes #1122, contract §138, migration 0079): `canvas integrate --run <run>` merges member branches that passed the delivery check into the integration branch `armadra/<run>` in a core-managed `.worktrees/_integrate-<run>` (the main checkout is untouched, nothing is pushed); a conflict stops the merge and hands it back to that member; the optional `--check` runs the workspace's check command.
+- 注意事项排序（#1137，Closes #1125，契约 §139）：共用分类器（决定 > 失败 > 审阅 > 卡住 > 额度 > 其他）用于任务行、协调者事件卡片、`canvas items` 与分派抽屉，并带来源编号。
+  Attention ordering (#1137, Closes #1125, contract §139): one shared classifier (decision > failure > review > stuck > quota > other) drives task rows, coordinator event cards, `canvas items` and the dispatch drawer, with source references.
+- 成员加帮手与分叉上下文（#1138、#1139，Closes #1124，契约 §140、§141，迁移 0080）：节点设置 `helpers`（`off` / `verifier` / `any`），`open-agent --helper`；`open-agent --fork <节点>` 原生分叉，不满足条件时回退为读取指针交接。
+  Helpers and context fork (#1138, #1139, Closes #1124, contracts §140, §141, migration 0080): node setting `helpers` (`off` / `verifier` / `any`) and `open-agent --helper`; `open-agent --fork <node>` forks natively and falls back to a read-pointer hand-off when the conditions are not met.
+- 工作流步骤的交付与汇合（#1140，契约 §142，迁移 0081）：步骤 `expect`、`collect.integrate`、保留角色 `worktree: "auto"`；校验、被拒、提醒、汇合与冲突续跑与 `team` 派发的成员一致。
+  Delivery and integration in workflow steps (#1140, contract §142, migration 0081): step `expect`, `collect.integrate` and the reserved role `worktree: "auto"`; checks, rejections, reminders, integration and conflict resume match members dispatched by `team`.
+- 终端卡答复未被看到生效时推送（#1148，契约 §143）：终端审批卡答复后核对结果为 `unconfirmed` / `mismatch` / `ambiguous` / `not_sent` 时，给手机与桌面推一条 `cardUnconfirmed`，请人去终端看一眼；通知设置多一个开关。
+  Push when a terminal card answer was not seen to take effect (#1148, contract §143): when the check after answering a terminal approval card ends as `unconfirmed`, `mismatch`, `ambiguous` or `not_sent`, phone and desktop get a `cardUnconfirmed` push asking a person to look at the terminal; notification settings gain a switch.
+- 设置里配置汇合检查命令（#1150，契约 §138.7）：设置 → 工作区新增「检查命令」一行，按工作区保存给 `canvas integrate --check` 用。
+  Check command in settings (#1150, contract §138.7): Settings → Workspace gains a "check command" row, stored per workspace for `canvas integrate --check`.
+- 技能修订号到 38（`SKILLS_REVISION`）：`canvas` 技能随上述命令更新，已装的会话技能在下一次启动时重写。
+  Skills revision 38 (`SKILLS_REVISION`): the `canvas` skill is updated with the commands above and installed skills are rewritten on next start.
+- grok transcript 通道参与 blocked 撤回、agy 时间线四个小项（#1147，Closes #1055、#1056）。
+  The grok transcript channel takes part in blocked withdrawal and four small agy timeline items (#1147, Closes #1055, #1056).
+- 修复 Windows 安装包启动回归（#1143，Closes #1142）：#1102 之后取不到下载目录（临时 HOME）时同步抛错绕过 `.catch`，整个桌面壳启动被拒、窗口不开；现在下载目录取不到只降级浏览器驱动通道，启动照常。
+  Windows installer start-up regression (#1143, Closes #1142): since #1102 an unresolvable downloads directory (a temporary HOME) threw synchronously past the `.catch` and rejected the whole desktop start so no window opened; it now only degrades the browser driver channel and start-up proceeds.
+- 集成页探针按 aria-label 找导航行（#1144，Closes #1133）：设置导航行追加待处理徽标后，按文本全等的探针永远找不到，导致 ui-features-e2e 偶发超时。
+  The integrations-page probe finds its nav row by aria-label (#1144, Closes #1133): once the settings nav row gained a pending-count badge the exact-text probe could no longer find it, which made ui-features-e2e time out intermittently.
+
+### 随包 Agent
+
+- `@armadra/agent` 0.27.0（AMA-Link/armadra-agent#349，宿主 API minor 6）：`task` 透传交付、帮手与分叉字段（`expect`、`owns`、`run`、`helper`、`fork`），宿主拒绝的错误码原样交给模型且不重试；`agent_end` 与新增的 `auto_retry_start` 带 `error_kind` 与 `status`。
+  `@armadra/agent` 0.27.0 (AMA-Link/armadra-agent#349, host API minor 6): `task` passes delivery, helper and fork fields through (`expect`, `owns`, `run`, `helper`, `fork`) and host refusal codes reach the model verbatim without retry; `agent_end` and the new `auto_retry_start` carry `error_kind` and `status`.
+
+### 部署说明
+
+- 核心库迁移到 0081（新增 0075–0081）；云端协议（1.4）不变，没有新的 cloud 迁移。
+  The core database migrates to 0081 (0075–0081 are new); the cloud protocol (1.4) is unchanged and there are no new cloud migrations.
+- 配套镜像 `ghcr.io/ama-link/armadra-cloud:0.27.0`、`ghcr.io/ama-link/armadra-relay:0.27.0` 与协议包 0.27.0 同号（仓内无改动；控制台页面取自本版服务器壳镜像）；推送中继镜像 `ghcr.io/ama-link/armadra-push-relay:0.27.0` 与服务器壳镜像同号。发版顺序同 0.26.1：先打 Armadra `v0.27.0` 标签，服务器壳镜像推送完成后再打 armadra-cloud `v0.27.0`。
+  Matching images `ghcr.io/ama-link/armadra-cloud:0.27.0` and `ghcr.io/ama-link/armadra-relay:0.27.0` share the number with protocol package 0.27.0 (no changes in that repository; console pages come from this version's server shell image); the push-relay image `ghcr.io/ama-link/armadra-push-relay:0.27.0` shares the number with the server shell image. Release order as in 0.26.1: tag Armadra `v0.27.0` first, then tag armadra-cloud `v0.27.0` once the server shell image has been pushed.
+
 ## 0.26.1（2026-12-08）
 
 版本统一：Armadra、armadra-cloud、armadra-agent 同为 0.26.1。随包 `@armadra/agent` 0.26.1（单文件包更小、冷启动更快、长会话内存更省）与平台协议包 0.26.1（没有形状变化，云端协议仍是 1.4）；配套镜像 `armadra-cloud` / `armadra-relay` 0.26.1（数据面性能优化）。修复版，主线是性能：桌面渲染产物约减半、服务器壳入口约三分之一、首屏预加载与常驻内存明显下降，空闲时不再定时唤醒；修复一批依赖安全告警；另修 `upgrade --binary` 的两处问题。没有迁移，核心库仍是 0074；核心 JSON API 没有变化。
