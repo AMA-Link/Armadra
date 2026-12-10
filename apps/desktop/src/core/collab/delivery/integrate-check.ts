@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 import type { IntegrationCheck } from "./integration-store";
 
@@ -63,8 +63,12 @@ export function runIntegrationCheck(input: {
     const timer = setTimeout(() => {
       timedOut = true;
       try {
-        if (!windows && child.pid !== undefined)
-          process.kill(-child.pid, "SIGKILL");
+        if (windows && child.pid !== undefined)
+          spawnSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
+            stdio: "ignore",
+            windowsHide: true,
+          });
+        else if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
         else child.kill("SIGKILL");
       } catch {
         // 已经退出了
