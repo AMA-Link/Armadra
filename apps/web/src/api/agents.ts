@@ -1,4 +1,5 @@
 import {
+  CATALOG_PROTOCOL_MINOR,
   ManualRunResponseSchema,
   adapterInstallJobSchema,
   type AdapterInstallTarget,
@@ -205,7 +206,11 @@ export const agentsApiFor = (rpc: (source?: Source) => ArmadraClient) => ({
     ),
 
   /* ----------------------------------- Agent ---------------------------- */
-  agents: async () => agentListSchema.parse(await rpc().agents.list()),
+  // 报上自己的协议 minor：core 只把目录行（`acp:` id）发给认得它们的页面。
+  agents: async () =>
+    agentListSchema.parse(
+      await rpc().agents.list({ protocolMinor: CATALOG_PROTOCOL_MINOR }),
+    ),
   /**
    * 节点头部「模型」菜单的候选（F7）。按发布日期倒序，每条注明来自 CLI 自己、
    * models.dev 目录，还是离线兜底表。Runtime 侧缓存 10 分钟，所以开菜单时
