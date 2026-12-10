@@ -3732,6 +3732,18 @@ human initiator。页面不接收任何 controller 凭据；body owner/controlle
 - 任务出参多 `target`、`rollback?`（仅回滚任务为 `true`）与 `previousVersion?`；`npm ls` 的输出不进 `output`。失败码与 §39.7 相同；`adapter_install_missing` 对 `cli` 指 PATH 上找不到 CLI。
 - 审计两条照旧，`detail` 多 `kind`（`adapter` / `cli`）与 `rollback`。权限不变：owner 且 `settings:write` / `settings:read`，成员 403。
 
+### 47.1 目录 Agent 的安装来源（`#1146`，A4）
+
+设计：工作区 `docs/armadra/drafts/agent-catalog-acp.md` §5。实现在 `core/agent/adapter-install.ts`（按来源分派）与新文件 `core/agent/archive-install.ts` / `archive-extract.ts`。无迁移、无协议 minor 变化；目录表仍为空时没有可见行为。
+
+- 目录家（`acp:<名>`）没有独立适配器：只认 `target: "cli"`，`target: "adapter"` 与没有可代装来源的条目答 400 `adapter_not_installable`。来源取条目 `install` 里第一个本机可用的（`installSourceFor(agentId, hostKey)`，`detect` 不算，没有本机资产的归档跳过）。内置家的安装不变（不加 `--ignore-scripts`）。
+- 代装位置在数据目录下 `<数据目录>/agents/<名>/`：npm 来源装到隔离前缀 `agents/<名>/npm`（子进程 `npm_config_prefix`，不碰用户的全局目录与别家）；归档来源解到 `agents/<名>/<版本>/`，`current.json` 记 `{ version, bin, previous?, previousBin? }`（不用符号链接），只留当前与上一个版本。用户自己装在 PATH 上的优先，装之前已在 PATH 上仍答 409 `adapter_already_installed`。
+- **npm 来源**：命令固定 `npm install --global --ignore-scripts <包>`（条目写 `ignoreScripts: false` 才去掉旗标）；`package` 必须固定精确版本 `[@范围/]名@x.y.z`（可带预发布 / 构建后缀），无版本、范围、tag、`latest`、地址、路径、旗标一律在安装前拒绝：400 `adapter_not_installable`，`details.reason` 为 `npm_version_missing` / `npm_version_not_exact` / `npm_package_invalid`（`@armadra/shared` 的 `npmPinProblem`，目录守卫测试也用它）。条目有 `node` 区间时装之前跑 npm 同目录的 `node --version`，不满足任务失败 `node_outdated`，`failure.details = { installed, required }`，不装。装完用隔离前缀里的程序跑 `--version`，起不来任务失败 `install_verify_failed`，并装回上一版本（没有上一版本就 `npm rm --global`）。
+- **归档来源**：取本机 `<platform>-<arch>` 的资产，没有任务失败 `install_unsupported_platform`；下载只认 https（重定向后仍须 https，不带账号口令），总时限 10 分钟、上限 400 MB，边下边计数；整个文件算 sha256，与条目不等任务失败 `install_checksum_mismatch` 并删文件，**校验之前不解包、不执行**；解包由 core 自己读 tar.gz / zip，拒绝绝对路径、含 `..` 的路径、硬链接、指向目录外的符号链接、写入经符号链接逃出根、特殊条目、加密条目，解出总字节与条目数有上限；`bin` 必须是普通文件；改名为 `<版本>/` 后跑 `<bin> --version`，失败删掉新版本目录（同版本重装则把旧目录挪回）任务失败 `install_verify_failed`。任何一步失败都清掉 `agents/.tmp/` 里的下载与 `.partial` 目录。
+- 回滚：`rollback: true` 对归档把 `current.json` 指回 `previous`（先验证它还能跑，两个版本换位，可再换回）；对 npm 与 §47 相同（装回 `<包>@<previousVersion>`）。没有上一版本答 409 `adapter_rollback_unavailable`。
+- 任务出参多可省字段：`source`（`npm` / `archive`）、`progress`（`{ downloaded, total? }`，归档下载中）与 `failure.details`（字符串映射）；`failure.code` 多四个：`node_outdated`、`install_unsupported_platform`、`install_checksum_mismatch`、`install_verify_failed`。任务键、并发（同一家同一样在装时答那一个任务）、输出尾部脱敏、只在内存里，与 §47 相同；审计 `detail` 多 `source`。
+- 出站：归档下载由 core 自己发，登记为 `agentArchive`（`net/outbound.ts`），主机名单取自目录条目的归档地址（`archiveHostsOf`）；npm 来源仍是 `npmRegistry`。权限不变：只有 owner。只在本机装。
+
 ## 48. 在画布中创建 Agent 的可用性：`agents.integration.canvasAgents`
 
 自协议 1.22 起。`agents.integration`（与 `GET /api/agents/{agentId}/integration`、安装 / 卸载的出参，同一份实现）多一个字段：

@@ -291,6 +291,18 @@ export const OUTBOUND = {
     defaultOn: false,
     documented: true,
   },
+  agentArchive: {
+    // core 自己下载（`agent/archive-install.ts`）：目录 Agent 的归档来源（设计
+    // `agent-catalog-acp.md` §5.3）。主机名单从目录条目的归档地址派生
+    // （`archiveHostsOf`，`archive-install.test.ts` 守着两边一致），这里只是占位主机。
+    // 只认 https，重定向后仍须 https；整个文件校验 sha256 之后才解包。
+    url: "https://<目录条目里的归档主机>",
+    purpose: "目录 Agent 的归档安装（固定版本、校验 sha256 的下载）",
+    cadence: "用户动作：点「安装」时 1 次，10 分钟超时、400 MB 上限",
+    switch: null,
+    defaultOn: false,
+    documented: true,
+  },
 } as const satisfies Record<string, OutboundEndpoint>;
 
 export type OutboundId = keyof typeof OUTBOUND;

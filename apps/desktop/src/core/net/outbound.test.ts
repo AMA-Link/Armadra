@@ -156,6 +156,14 @@ describe("出站地址表", () => {
     }
   });
 
+  it("目录 Agent 的归档下载：用户点安装才连，地址是占位（设计 §5.3）", () => {
+    expect(OUTBOUND.agentArchive.switch).toBeNull();
+    expect(OUTBOUND.agentArchive.defaultOn).toBe(false);
+    expect(OUTBOUND.agentArchive.url).toContain("<");
+    // core 自己下载，不是子进程：不在子进程登记里。
+    expect(Object.keys(SPAWNED_OUTBOUND)).not.toContain("agentArchive");
+  });
+
   it("起 npm install 的源文件都在子进程登记里", () => {
     const registered = new Set(
       Object.values(SPAWNED_OUTBOUND).map((entry) => entry!.file),

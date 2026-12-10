@@ -435,8 +435,9 @@ core 的全部出站地址集中在一处（新 `core/net/outbound.ts` 导出常
 | `api.pwnedpasswords.com/range/*`                                                     | 口令检查    | 设口令时         | `identity.passwords.breachCheck` |
 | ACME 目录、APNs、FCM、SMTP、GlitchTip DSN                                            | 各节        | 事件驱动         | 不配置即无                       |
 | `registry.npmjs.org`（或用户 `.npmrc` 的镜像，经 core 起的 npm）                     | 适配器安装  | 用户点安装时     | 不点即无                         |
+| 目录 Agent 条目里的归档地址（只认 https，core 自己下载，校验 sha256）                | 归档安装    | 用户点安装时     | 不点即无                         |
 
-浏览器节点与各 CLI 自己的网络访问不在此表（它们是用户的程序）；core 替用户起的联网子进程（如代装 ACP 适配器的 npm）在表里。
+浏览器节点与各 CLI 自己的网络访问不在此表（它们是用户的程序）；core 替用户起的联网子进程（如代装 ACP 适配器的 npm）在表里。目录 Agent 的归档由 core 自己下载（`agentArchive`）：主机名单取自目录条目的归档地址，重定向后仍须 https，大小上限 400 MB、总时限 10 分钟，校验 sha256 之前不解包。
 
 ## 13. 用户需提供（按优先级）
 

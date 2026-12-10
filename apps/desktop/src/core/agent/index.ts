@@ -211,7 +211,10 @@ export function install(context: CoreContext): CollabContext {
     amaCredentials: amaKeys,
   });
   // ACP 适配器的安装（契约 §39.7）：任务在内存里，页面轮询。
-  installAdapterInstallRoutes(context.server, new AdapterInstaller());
+  installAdapterInstallRoutes(
+    context.server,
+    new AdapterInstaller({ dataDir: context.dataDir }),
+  );
   amaKeys.load().catch((error: unknown) => {
     context.log.warn("could not read ama's model keys", {
       error: error instanceof Error ? error.message : String(error),

@@ -5,6 +5,8 @@ import {
   agentIdSchema,
   permissionModeSchema,
 } from "../domain/index.js";
+import { catalogAgent } from "../agent-catalog/table.js";
+import type { InstallSource } from "../agent-catalog/types.js";
 import { MAX_ACP_ATTACHMENTS } from "./uploads.js";
 import { lazySchema } from "../lazy-schema.js";
 
@@ -141,6 +143,42 @@ export function installablePackage(
 }
 
 /**
+ * 这家由 core 代装时用哪个来源（设计 §5.4）：内置家答 CLI 表里的 npm 包（安装方式
+ * 不变，不加 `--ignore-scripts`，故 `ignoreScripts: false`）；目录家答条目里第一个
+ * 本机可用的来源，`detect` 不算。给了 `hostKey`（`<platform>-<arch>`，如
+ * `darwin-arm64`）时，没有本机资产的归档来源跳过；不给就不按平台筛。没有答 `null`。
+ */
+export function installSourceFor(
+  agentId: string,
+  hostKey?: string,
+): Exclude<InstallSource, { readonly kind: "detect" }> | null {
+  const entry = catalogAgent(agentId);
+  if (entry !== undefined) {
+    for (const source of entry.install) {
+      if (source.kind === "detect") continue;
+      if (
+        source.kind === "archive" &&
+        hostKey !== undefined &&
+        !Object.prototype.hasOwnProperty.call(source.assets, hostKey)
+      ) {
+        continue;
+      }
+      return source;
+    }
+    return null;
+  }
+  const name = installablePackage(agentId, "cli");
+  return name === null
+    ? null
+    : {
+        kind: "npm",
+        package: name,
+        ignoreScripts: false,
+        scriptsReason: "内置家的安装方式不变（设计 Q6）",
+      };
+}
+
+/**
  * 复制给用户的安装命令：给了 `target` 就是那一样；不给时先适配器、再 CLI（新建
  * 向导的口径：缺的是 ACP 入口）。表里都没有的答 `null`。
  */
@@ -200,13 +238,24 @@ export const ADAPTER_INSTALL_STATES = [
  * 一次安装结束时的失败码（不是 HTTP 拒绝，是任务的结果）：
  * `adapter_install_failed` npm 非零退出或起不来；`adapter_install_timeout`
  * 超时被结束；`adapter_install_missing` npm 说成功了，但补齐过的 PATH 上仍找
- * 不到适配器程序（全局目录不在 PATH 上）。
+ * 不到适配器程序（全局目录不在 PATH 上）。目录家（设计 §5）另有四个：
+ * `node_outdated` 这家要的 Node 比 npm 旁边那个新（`details: { installed, required }`，
+ * 不装）；`install_unsupported_platform` 归档没有本机 `<platform>-<arch>` 的资产；
+ * `install_checksum_mismatch` 下载的文件与条目里的 sha256 不等（已删，没解包）；
+ * `install_verify_failed` 装完 `--version` 起不来或 `bin` 不存在（已回滚）。
  */
 export const ADAPTER_INSTALL_FAILURES = [
   "adapter_install_failed",
   "adapter_install_timeout",
   "adapter_install_missing",
+  "node_outdated",
+  "install_unsupported_platform",
+  "install_checksum_mismatch",
+  "install_verify_failed",
 ] as const;
+
+/** 一次安装用的来源；老 core 不带。 */
+export const ADAPTER_INSTALL_SOURCES = ["npm", "archive"] as const;
 
 /** 一家一样东西的安装任务（`agents.installAdapter` / `agents.adapterInstall`）。 */
 export const adapterInstallJobSchema = lazySchema(() =>
@@ -217,6 +266,15 @@ export const adapterInstallJobSchema = lazySchema(() =>
     /** 装的是哪一样；1.22 之前的 core 不带，按 `adapter` 读。 */
     target: z.enum(ADAPTER_INSTALL_TARGETS).optional(),
     reinstall: z.boolean().optional(),
+    /** 这次用的来源（`npm` / `archive`）；老 core 不带，按 `npm` 读。 */
+    source: z.enum(ADAPTER_INSTALL_SOURCES).optional(),
+    /** 归档的下载进度（已下字节 / 总字节，总数未知时缺席）。 */
+    progress: z
+      .looseObject({
+        downloaded: z.number(),
+        total: z.number().optional(),
+      })
+      .optional(),
     /** 这次是「恢复上一版本」。 */
     rollback: z.boolean().optional(),
     /** 开始前已装的版本；拿不到就缺席，页面也就没有「恢复上一版本」。 */
@@ -232,6 +290,8 @@ export const adapterInstallJobSchema = lazySchema(() =>
       .looseObject({
         code: z.enum(ADAPTER_INSTALL_FAILURES),
         message: z.string(),
+        /** `node_outdated` 的 `{ installed, required }` 等。 */
+        details: z.record(z.string(), z.string()).optional(),
       })
       .optional(),
   }),
