@@ -838,15 +838,14 @@ describe("team", () => {
       const rows = members(
         ok(await run(me, "team", { member: ["claude|甲|a", "codex|乙|b"] })),
       );
+      // Checkouts on Windows may convert line endings.
+      const text = (file: string) =>
+        readFileSync(file, "utf8").replace(/\r\n/g, "\n");
       for (const row of rows) {
         const checkout = join(fixture.directory, ".worktrees", row.item);
-        expect(readFileSync(join(checkout, "staged.txt"), "utf8")).toBe("s\n");
-        expect(readFileSync(join(checkout, "a.txt"), "utf8")).toBe(
-          "a edited\n",
-        );
-        expect(readFileSync(join(checkout, "untracked.txt"), "utf8")).toBe(
-          "u\n",
-        );
+        expect(text(join(checkout, "staged.txt"))).toBe("s\n");
+        expect(text(join(checkout, "a.txt"))).toBe("a edited\n");
+        expect(text(join(checkout, "untracked.txt"))).toBe("u\n");
         expect(row.worktree).toMatchObject({ carried: true });
         expect(ledger(row.item).expect?.worktree?.carried).toBe(true);
         // The snapshot, not the dispatcher's HEAD, is the baseline.
