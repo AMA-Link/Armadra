@@ -1443,7 +1443,7 @@ describe("契约与 core 的两张表（workflows、coordinator）", () => {
       entry.name.startsWith("coordinator."),
   );
 
-  it("18 + 8 条都在契约里，每条都有旧路径", () => {
+  it("18 + 9 条都在契约里，每条都有旧路径", () => {
     expect(entries.map((entry) => entry.name).sort()).toEqual(
       [
         "workflows.answerGate",
@@ -1466,6 +1466,7 @@ describe("契约与 core 的两张表（workflows、coordinator）", () => {
         "workflows.upgradeSchedules",
         "coordinator.deleteSource",
         "coordinator.intake",
+        "coordinator.integrations",
         "coordinator.readReplies",
         "coordinator.retry",
         "coordinator.reviewIntake",
