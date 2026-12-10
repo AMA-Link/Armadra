@@ -15,6 +15,8 @@ import {
   CardTitle,
 } from "@/ui/card";
 import { Input } from "@/ui/input";
+import { FlowChart } from "@/flow/FlowChart";
+import { workflowGraph } from "@/flow/from-workflow";
 import { useCanvasStore } from "@/store/canvas-store";
 import { featureEnabled } from "@/lib/features";
 import {
@@ -56,7 +58,7 @@ export function DraftLayer() {
   return (
     <div
       data-slot="workflow-drafts"
-      className="pointer-events-none fixed top-[calc(3.5rem+var(--safe-top))] left-1/2 z-[var(--z-banners)] flex w-[min(360px,calc(100vw-24px))] -translate-x-1/2 flex-col gap-2"
+      className="pointer-events-none fixed top-[calc(3.5rem+var(--safe-top))] left-1/2 z-[var(--z-banners)] flex w-[min(440px,calc(100vw-24px))] -translate-x-1/2 flex-col gap-2"
     >
       {pending.slice(0, 3).map((row) => (
         <DraftCard key={row.id} row={row} />
@@ -89,6 +91,7 @@ export function DraftCard({ row }: { row: WorkflowDraftRowWithHints }) {
     onSuccess: () => void refresh(),
     onError: (error) => toast.error(t(workflowErrorKey(error))),
   });
+  const graph = React.useMemo(() => workflowGraph(row.draft), [row.draft]);
   const busy = save.isPending || discard.isPending;
   return (
     <Card
@@ -120,6 +123,12 @@ export function DraftCard({ row }: { row: WorkflowDraftRowWithHints }) {
             })}
           </Badge>
         ) : null}
+        <FlowChart
+          graph={graph}
+          label={t("flow.chart")}
+          maxHeight={160}
+          className="rounded-control bg-sunken"
+        />
         <Input
           aria-label={t("workflow.draft.name")}
           value={name}

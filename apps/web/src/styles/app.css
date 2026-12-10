@@ -17,6 +17,8 @@
 /* 关键帧与动效工具类（设计系统 §8）、设置工作台的容器查询规则 */
 @import "./motion.css";
 @import "./settings.css";
+/* 流程图的状态外环与边的线型（会话界面改版设计稿 §4.4、§4.5） */
+@import "./flow.css";
 /* 手机统一缩放：浮层、面板与表格的 `--spacing` 乘 `--phone-scale`（#822） */
 @import "./phone-scale.css";
 
