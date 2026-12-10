@@ -2,6 +2,7 @@ import { resolveInRoot } from "../../workspaces/roots";
 import { validateCloneUrl } from "../clone";
 import { badRequest, requireOid } from "../support";
 import { isUuid } from "../../workspaces/support";
+import { validBaselineSlug } from "./baseline";
 import { RepositoryService, type RepositoryContext } from "./service";
 import { validateMessage, validateStateToken } from "./stash";
 import { newWorktreePath } from "./worktrees";
@@ -181,6 +182,17 @@ export async function validateAction(
       return;
     case "removeRemote":
       await service.validateRemoteName(repository, action.name);
+      return;
+    case "captureBaseline":
+      if (action.slugs.length > 16) {
+        throw badRequest("A baseline pins at most 16 names");
+      }
+      for (const slug of action.slugs) {
+        if (!validBaselineSlug(slug)) {
+          throw badRequest("Baseline name is invalid");
+        }
+      }
+      for (const oid of action.reuse) requireOid(oid);
       return;
     case "createWorktree":
       newWorktreePath(context, action.path);

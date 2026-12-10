@@ -6,6 +6,7 @@ import {
   malformed,
   oneLine,
 } from "../support";
+import { captureBaseline } from "./baseline";
 import { tagRecord } from "./branches";
 import { startCherryPick } from "./cherrypick";
 import { ensureIntegrationIdle } from "./integration";
@@ -60,7 +61,11 @@ export async function execute(
     "continueIntegration",
     "abortIntegration",
   ];
-  if (!integrationVerbs.includes(action.kind)) {
+  // 拍快照自己会认出合并 / 变基进行中并退回 HEAD，不需要先拒绝。
+  if (
+    !integrationVerbs.includes(action.kind) &&
+    action.kind !== "captureBaseline"
+  ) {
     await ensureIntegrationIdle(service, context, signal);
   }
 
@@ -300,6 +305,8 @@ export async function execute(
       }
       return;
     }
+    case "captureBaseline":
+      return captureBaseline(service, context, action, operation);
     case "createWorktree": {
       const target = newWorktreePath(context, action.path);
       const args = ["worktree", "add"];

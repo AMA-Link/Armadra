@@ -75,6 +75,8 @@ export interface Operation {
   awaitingResolution: boolean;
   /** The newest percentage the running `git --progress` reported. */
   progress: number;
+  /** What a core-internal action wants its caller to read (`baseline.ts`). */
+  outcome?: unknown;
 }
 
 export interface IntegrationOwner {
