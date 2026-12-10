@@ -39,6 +39,8 @@ import {
   setControlDispatcher,
 } from "../collab/control";
 import { installRoutes } from "./routes";
+import type { AgentModel } from "../models/agents";
+import { suggestFor } from "../models/suggest";
 
 /**
  * A throwaway core for the agent-domain tests.
@@ -100,6 +102,26 @@ export interface StubTerminal {
   readonly remote: Set<string>;
   /** 下一次 `writeSubmit` 抛这个。 */
   submitError: Error | undefined;
+  /** 每一次 `restartForModel` 的节点 id（就地换模型，契约 §135）。 */
+  readonly restarts: string[];
+  /** 接下来每次 `restartForModel` 依次抛的错；空了就成功。 */
+  readonly restartFailures: Error[];
+  /** 每一次 `setAcpModel`。 */
+  readonly acpSets: { nodeId: string; model: string }[];
+  /** 下一次 `setAcpModel` 抛这个。 */
+  acpSetError: Error | undefined;
+  /** 模型建议的取数（契约 §135）：模型菜单按 Agent id、本机装了哪些、哪些有登录佐证。 */
+  readonly menus: Map<string, { id: string; label: string; source: string }[]>;
+  readonly installed: Set<string>;
+  readonly loggedIn: Set<string>;
+  /** 活着的 ACP 会话报的模型目录，按节点 id。 */
+  readonly acpCatalog: Map<
+    string,
+    {
+      currentModelId: string;
+      availableModels: { modelId: string; name?: string }[];
+    }
+  >;
   bridge: TerminalBridge;
 }
 
@@ -113,6 +135,14 @@ export function stubTerminal(): StubTerminal {
     programs: new Map(),
     remote: new Set(),
     submitError: undefined,
+    restarts: [],
+    restartFailures: [],
+    acpSets: [],
+    acpSetError: undefined,
+    menus: new Map(),
+    installed: new Set(),
+    loggedIn: new Set(),
+    acpCatalog: new Map(),
     capture: "",
     inputRevisionValue: 0,
     onCapture: undefined,
@@ -153,6 +183,16 @@ export function stubTerminal(): StubTerminal {
       observed: (sessionId) => stub.activity.get(sessionId),
       programStatus: (sessionId) => stub.programs.get(sessionId),
       remote: (sessionId) => stub.remote.has(sessionId),
+      restartForModel: async (nodeId) => {
+        stub.restarts.push(nodeId);
+        const failure = stub.restartFailures.shift();
+        if (failure !== undefined) throw failure;
+      },
+      setAcpModel: async (nodeId, model) => {
+        stub.acpSets.push({ nodeId, model });
+        if (stub.acpSetError !== undefined) throw stub.acpSetError;
+      },
+      acpModels: (nodeId) => stub.acpCatalog.get(nodeId),
     },
   };
   return stub;
@@ -245,6 +285,15 @@ export function agentFixture(): AgentFixture {
     // `send --interrupt` 等 `idle` 的那一段：注入一个空操作，用例才不用真的睡
     // 五秒去证明「等不到就退回排队」。
     delay: async () => {},
+    suggest: (nodeId) =>
+      suggestFor(database, nodeId, {
+        settings,
+        menu: async (agentId) =>
+          (terminal.menus.get(agentId) ?? []) as AgentModel[],
+        acpModels: (id) => terminal.acpCatalog.get(id),
+        installed: (agentId) => terminal.installed.has(agentId),
+        loggedIn: (agentId) => terminal.loggedIn.has(agentId),
+      }),
     // 出队泵在 agent 域装配，这里只记下「谁被推了一下」：用例要断言的是
     // `post` 有没有去敲那一下，泵自己的行为由它自己的用例守。
     nudge: (nodeId) => {

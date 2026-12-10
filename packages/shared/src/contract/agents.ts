@@ -645,6 +645,47 @@ export const agents = {
         legacy: { method: "DELETE", path: `${DELIVERIES}/{deliveryId}` },
       }),
     ),
+  /**
+   * 人在节点头上「立即切换」模型（契约 §135）：与 hook 面的 `canvas model` 同一份
+   * 实现。终端驱动的结束当前这一代并在同一个会话行上接回，ACP 驱动的落进会话；
+   * 在回合里 409 `target_busy`，停在审批上 409 `target_awaiting_human`，人握着驱
+   * 动权或输入框里有半截输入 409 `target_input_pending`，不能续接的 CLI 400
+   * `model_switch_unsupported`，接不回来 409 `model_switch_failed`（已写回旧模型）。
+   * 要 `terminal:drive`，按路径里的工作空间判。
+   */
+  switchModel: oc
+    .input(
+      lazySchema(() =>
+        workspaceRef.extend({
+          nodeId: z.string(),
+          model: z.string().min(1).max(120),
+          reason: z.string().max(100).optional(),
+        }),
+      ),
+    )
+    .output(
+      lazySchema(() =>
+        z.object({
+          id: z.string(),
+          title: z.string(),
+          from: z.string().nullable(),
+          to: z.string(),
+          driver: z.enum(AGENT_DRIVERS),
+          resumed: z.boolean(),
+          item: z.string().optional(),
+          unchanged: z.boolean().optional(),
+        }),
+      ),
+    )
+    .errors(errors.pick("bad_request", "forbidden", "not_found", "conflict"))
+    .meta(
+      meta({
+        since: "1.63",
+        contract: "§135.1",
+        scope: "terminal:drive",
+        workspaceKey: "workspaceId",
+      }),
+    ),
   /** 谁读过这个节点的转录：总次数与最近几条（`limit` 缺省 20、上限 200）。 */
   contextReads: oc
     .input(lazySchema(() => nodeRef.extend({ limit: queryNumber })))

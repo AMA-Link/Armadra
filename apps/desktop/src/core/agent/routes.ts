@@ -5,6 +5,13 @@ import { readBoard } from "../canvas/documents";
 import { type MoveResult, pinSession, unpinSession } from "../canvas/move";
 import { getWorkspace } from "../workspaces/table";
 import { answerConfirm } from "../collab/control";
+import {
+  readModelName,
+  readReason,
+  switchModel,
+} from "../collab/control/model";
+import { Refused } from "../collab/refusals";
+import { CoreFailure } from "../http/errors";
 import { cancelQueued, listDeliveries, listQueued } from "../collab/deliveries";
 import { nowSeconds, type CollabContext } from "../collab/service";
 import { getAgentStatus, markAgentStatusRead } from "./status";
@@ -178,6 +185,44 @@ export function installRoutes(deps: AgentRouteDeps): void {
     }
     return result;
   };
+  // 人在节点头上「立即切换」模型（契约 §135）：与 `canvas model` 同一份实现。
+  registerProcedures(server, "agents", {
+    switchModel: async ({
+      workspaceId,
+      nodeId,
+      model: wanted,
+      reason,
+    }: {
+      workspaceId: string;
+      nodeId: string;
+      model: string;
+      reason?: string;
+    }) => {
+      const target = loadNode(collab.database, nodeId);
+      if (target === undefined || target.workspaceId !== workspaceId) {
+        throw notFound("这个节点不在这个工作空间里");
+      }
+      try {
+        return await switchModel(collab, {
+          target,
+          model: readModelName(wanted),
+          reason: readReason(reason),
+          by: "person",
+        });
+      } catch (error) {
+        if (error instanceof Refused) {
+          throw new CoreFailure(
+            error.status,
+            error.code,
+            error.message,
+            error.detail,
+          );
+        }
+        throw error;
+      }
+    },
+  } as unknown as DomainHandlers<"agents">);
+
   // 会话页的会话（契约 §129.1，Armadra#1062 S2）。
   registerProcedures(server, "agents", {
     startSession: (request: StartSessionRequest) =>
