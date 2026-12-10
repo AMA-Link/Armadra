@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 
 import { useT } from "@/app/preferences-store";
+import { useCanvasStore } from "@/store/canvas-store";
 import { RunPanel } from "@/workflow/RunPanel";
 import { TemplateEditor } from "@/workflow/TemplateEditor";
 import { TemplateLibrary } from "@/workflow/TemplateLibrary";
@@ -41,6 +42,14 @@ export default function WorkflowSection() {
   // 视图状态是全局 store：渲染前摆好，第一帧就是展开的样子。
   useState(() => {
     useWorkflowView.setState({ expanded: EXPANDED, compare: COMPARED });
+    useCanvasStore.setState({
+      workspace: {
+        id: "ws",
+        name: "armadra",
+        rootPath: "/work/armadra",
+        permissions: { read: true, write: true, execute: true },
+      } as never,
+    });
     return null;
   });
   return (
@@ -58,6 +67,14 @@ export default function WorkflowSection() {
           inline
           template={TEMPLATES[0]!}
           initialStep={TEMPLATES[0]!.template.steps[1]!.id}
+          onClose={noop}
+        />
+      </Sample>
+      <Sample label={t("workflow.integrate.title")}>
+        <TemplateEditor
+          inline
+          template={TEMPLATES[0]!}
+          initialStep={TEMPLATES[0]!.template.steps[2]!.id}
           onClose={noop}
         />
       </Sample>

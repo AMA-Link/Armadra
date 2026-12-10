@@ -169,7 +169,7 @@ beforeAll(() => installDomPolyfills());
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
   usePreferencesStore.getState().setLocale("zh-CN");
-  useCanvasStore.setState({ boardId: "b1" });
+  useCanvasStore.setState({ boardId: "b1", workspace: null });
   useWorkflowView.setState({
     tab: "templates",
     expanded: null,
@@ -786,5 +786,201 @@ describe("模型", () => {
     );
     expect(model.runTone("succeeded")).toBe("done");
     expect(model.outputCount(run())).toBe(1);
+  });
+});
+
+describe("模板编辑器：交付要求与汇合", () => {
+  const WS = {
+    id: "ws",
+    rootPath: "/tmp/ws",
+    permissions: { read: true, write: true, execute: true },
+  };
+  const COLLECT: WorkflowDraft = {
+    ...BODY,
+    steps: [
+      BODY.steps[0]!,
+      {
+        id: "c1",
+        kind: "collect",
+        role: "lead",
+        from: ["s1"],
+        prompt: "汇总",
+        after: ["s1"],
+      },
+      {
+        id: "c2",
+        kind: "collect",
+        role: "lead",
+        from: ["c1"],
+        prompt: "再汇总",
+        after: ["c1"],
+      },
+    ],
+  };
+  const tpl = (body: WorkflowDraft): WorkflowTemplateJson => ({
+    ...TEMPLATE,
+    template: body,
+  });
+  function open(body: WorkflowDraft, workspace: object | null = WS) {
+    useCanvasStore.setState({ workspace: workspace as never });
+    api.updateTemplate.mockResolvedValue({
+      template: TEMPLATE,
+      frozenSchedules: [],
+    });
+    return render(
+      <TestProviders>
+        <TemplateEditor template={tpl(body)} onClose={() => {}} />
+      </TestProviders>,
+    );
+  }
+  const saved = async () => {
+    fireEvent.click(screen.getByText("保存"));
+    await waitFor(() => expect(api.updateTemplate).toHaveBeenCalled());
+    return api.updateTemplate.mock.calls.at(-1)![1].template as WorkflowDraft;
+  };
+  const choose = async (label: string) => {
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "交付要求" }), {
+      key: "Enter",
+    });
+    fireEvent.click(await screen.findByRole("option", { name: label }));
+  };
+  const selectStep = (id: string) =>
+    fireEvent.click(
+      within(
+        document.querySelector(`[data-step-id="${id}"]`) as HTMLElement,
+      ).getByText(id),
+    );
+
+  beforeEach(() => api.updateTemplate.mockClear());
+
+  it("三态：默认不写字段，关闭写 null，自定义写对象", async () => {
+    open(BODY);
+    expect((await saved()).steps[0]).not.toHaveProperty("expect");
+    api.updateTemplate.mockClear();
+    await choose("关闭");
+    expect(JSON.parse(JSON.stringify((await saved()).steps[0]))).toMatchObject({
+      expect: null,
+    });
+    api.updateTemplate.mockClear();
+    await choose("自定义");
+    // 三项全空：标错、不能保存。
+    expect(screen.getByText("至少选一项")).toBeTruthy();
+    expect(
+      (screen.getByText("保存").closest("button") as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    fireEvent.click(screen.getByLabelText("要有提交"));
+    fireEvent.click(screen.getByLabelText("要有说明"));
+    fireEvent.change(screen.getByLabelText("要有文件"), {
+      target: { value: "src/a.ts\n\n docs/b.md " },
+    });
+    expect((await saved()).steps[0]).toMatchObject({
+      expect: { commit: true, note: true, files: ["src/a.ts", "docs/b.md"] },
+    });
+    // 回到默认：字段不写。
+    api.updateTemplate.mockClear();
+    await choose("跟随默认");
+    expect(
+      JSON.parse(JSON.stringify((await saved()).steps[0])),
+    ).not.toHaveProperty("expect");
+  });
+
+  it("路径：绝对路径与 .. 当场标错并禁用保存", async () => {
+    open(BODY);
+    await choose("自定义");
+    fireEvent.click(screen.getByLabelText("要有提交"));
+    const files = screen.getByLabelText("要有文件");
+    fireEvent.change(files, { target: { value: "/etc/passwd" } });
+    expect(screen.getByText("只能写相对路径")).toBeTruthy();
+    fireEvent.change(files, { target: { value: "a/../b" } });
+    expect(screen.getByText("路径不能含 ..")).toBeTruthy();
+    expect(
+      (screen.getByText("保存").closest("button") as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    fireEvent.change(files, { target: { value: "a/b" } });
+    expect(
+      (screen.getByText("保存").closest("button") as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+  });
+
+  it("汇合开关与 into：第二个汇合的 into 只读并跟随第一个", async () => {
+    open(COLLECT);
+    selectStep("c1");
+    fireEvent.click(screen.getByLabelText("开始前汇合"));
+    fireEvent.change(screen.getByLabelText("集成分支"), {
+      target: { value: "armadra/wf-x" },
+    });
+    selectStep("c2");
+    fireEvent.click(screen.getByLabelText("开始前汇合"));
+    const into = screen.getByLabelText("集成分支") as HTMLInputElement;
+    expect(into.readOnly).toBe(true);
+    expect(into.value).toBe("armadra/wf-x");
+    fireEvent.click(screen.getByLabelText("汇合后跑检查"));
+    const out = await saved();
+    expect(out.steps[1]).toMatchObject({ integrate: { into: "armadra/wf-x" } });
+    expect(out.steps[2]).toMatchObject({
+      integrate: { into: "armadra/wf-x", check: true },
+    });
+  });
+
+  it("into 留空可存（缺省分支作占位）；非法分支名标错", () => {
+    open(COLLECT);
+    selectStep("c1");
+    fireEvent.click(screen.getByLabelText("开始前汇合"));
+    const into = screen.getByLabelText("集成分支") as HTMLInputElement;
+    expect(into.placeholder).toBe("armadra/wf-<运行 id>");
+    expect(
+      (screen.getByText("保存").closest("button") as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+    fireEvent.change(into, { target: { value: "bad name" } });
+    expect(screen.getByText("不是有效的分支名")).toBeTruthy();
+    expect(
+      (screen.getByText("保存").closest("button") as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
+
+  it("远端工作区：汇合开关禁用并说明", () => {
+    open(COLLECT, { ...WS, executionHostId: "host-1" });
+    selectStep("c1");
+    expect(
+      (screen.getByLabelText("开始前汇合") as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(screen.getByText("此工作区不支持汇合")).toBeTruthy();
+  });
+
+  it("点流程图节点等于选中左列那一步", () => {
+    open(COLLECT);
+    fireEvent.click(document.querySelector('[data-flow-node="c2"]')!);
+    expect(
+      document
+        .querySelector('[data-step-id="c2"]')
+        ?.getAttribute("data-selected"),
+    ).toBe("true");
+  });
+});
+
+describe("交付字段的纯函数", () => {
+  it("路径、三态与 incompleteSteps 同口径", () => {
+    expect(model.filesError(["a", "/b"])).toBe("absolute");
+    expect(model.filesError(["C:\\x"])).toBe("absolute");
+    expect(model.filesError(["a\\..\\b"])).toBe("parent");
+    expect(
+      model.filesError(Array.from({ length: 17 }, (_, i) => `f${i}`)),
+    ).toBe("tooMany");
+    expect(model.filesError(["a/b"])).toBeNull();
+    expect(model.intoValid("armadra/wf-1")).toBe(true);
+    expect(model.intoValid("a..b")).toBe(false);
+    const empty = {
+      ...BODY,
+      steps: [
+        { ...BODY.steps[0]!, expect: {} } as WorkflowDraft["steps"][number],
+      ],
+    };
+    expect(model.incompleteSteps(empty)).toEqual(["s1"]);
+    expect(model.expectMode(empty.steps[0]!)).toBe("custom");
   });
 });
