@@ -12,6 +12,7 @@
  */
 
 import { bareLaunchOf, supportsBareLaunch } from "@armadra/shared";
+import { parseIntegrateChecks } from "./integrate-checks";
 import { clone, isJsonObject, type JsonObject, type JsonValue } from "./local";
 
 /**
@@ -322,12 +323,15 @@ export function liveAgentSettings(snapshot: () => JsonValue): {
   disabledAgents(): string[];
   bareLaunch(agentId: string): boolean;
   answerCards(agentId: string): boolean;
+  integrateCheck(workspaceId: string): string | undefined;
 } {
   return {
     customAgents: () => parseCustomAgents(snapshot()),
     disabledAgents: () => parseDisabledAgents(snapshot()),
     bareLaunch: (agentId) => parseBareLaunch(snapshot(), agentId),
     answerCards: (agentId) => parseAnswerCards(snapshot(), agentId),
+    integrateCheck: (workspaceId) =>
+      parseIntegrateChecks(snapshot())[workspaceId],
   };
 }
 

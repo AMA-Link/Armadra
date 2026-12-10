@@ -545,6 +545,15 @@ export function taskRunsForBoard(
   return rows.map(taskRunOf);
 }
 
+/** 任务行里的汇合状态（契约 §137）：该工作项在 `integration_items` 里的那一行。 */
+export interface TaskIntegration {
+  readonly runId: string;
+  readonly branch: string;
+  readonly state: "pending" | "merged" | "conflicted" | "skipped";
+  readonly reason?: string;
+  readonly mergeOid?: string;
+}
+
 /**
  * 页面看到的一行（契约 §15.7）。不带任务正文与成员的结果正文：抽屉只要状态、
  * 时刻与「能不能重试」，正文留在库里。
@@ -557,6 +566,8 @@ export function taskRowJson(
   blockReason: AgentBlockReason | null = null,
   /** 注意事项分类与来源编号（§139）；不带就没有 `triage` 字段。 */
   triage: { class: string; sourceRef: string | null } | null = null,
+  /** 这个工作项在汇合里的那一行（契约 §138）；没进过汇合就不带这个字段。 */
+  integration: TaskIntegration | null = null,
 ): Record<string, unknown> {
   const result = run.result as { reason?: unknown } | null;
   const reason =
@@ -603,10 +614,28 @@ export function taskRowJson(
     runId: run.runId,
     expect: run.expect,
     delivery: run.delivery,
+    ...(integration === null ? {} : { integration }),
     ...(run.modelChanges.length === 0
       ? {}
       : { modelChanges: run.modelChanges }),
   };
+}
+
+/**
+ * 汇合冲突交回成员时把行放回进行中（设计稿 §4.4）：只有已 `done` 的才动，只改
+ * `status` 与 `ended_at`，结果与报告不碰。已经在跑或已失败的原样不动。
+ */
+export function reopenDelivered(
+  database: DatabaseSync,
+  taskId: string,
+): TaskRun | undefined {
+  database
+    .prepare(
+      "UPDATE workflow_task_runs SET status = 'running', ended_at = NULL " +
+        "WHERE task_id = ? AND status = 'done'",
+    )
+    .run(taskId);
+  return taskRun(database, taskId);
 }
 
 export function taskRunJson(run: TaskRun): Record<string, unknown> {

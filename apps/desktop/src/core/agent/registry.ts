@@ -356,6 +356,11 @@ export interface AgentSettings {
    * 缺席 = 关。
    */
   answerCards?(agentId: string): boolean;
+  /**
+   * 汇合后的检查命令（`settings.collab.integrateChecks[工作区 id]`，契约 §137.7）。
+   * 只有人能写；缺席或没配 = 不检查。
+   */
+  integrateCheck?(workspaceId: string): string | undefined;
 }
 
 export const NO_CUSTOM_AGENTS: AgentSettings = { customAgents: () => [] };

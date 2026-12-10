@@ -295,6 +295,13 @@ export interface WorkspaceEventPayloads {
       readonly needsYou: number;
     };
   };
+  /** 一次运行的汇合状态变了（契约 §137）；页面据此重读 `/api/workflows/integrations`。 */
+  "workflow.integration": {
+    readonly runId: string;
+    readonly boardId: string;
+    readonly status: "idle" | "merged" | "partial" | "conflicted";
+    readonly headOid: string;
+  };
   "workflow.reply": {
     readonly replyId: string;
     readonly taskId: string;
@@ -472,6 +479,7 @@ export const WORKSPACE_EVENT_TYPES = [
   "workflow.gate",
   "workflow.task",
   "workflow.reply",
+  "workflow.integration",
   "delivery.changed",
   "workflow.intake",
   "schedule.fired",
