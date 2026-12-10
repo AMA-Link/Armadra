@@ -393,6 +393,8 @@ export const FLOW_TASKS: DispatchTask[] = [
     runId: FLOW_INTEGRATION_RUN,
   })),
   task(FLOW_IDS.helper, "claude-h", {
+    // 帮手的协调者是加它的成员，不是 ama（契约 §140）。
+    coordinatorNodeId: COORDINATOR_IDS.working,
     startedAt: "2026-10-03T09:10:00.000Z",
     helper: { role: "verifier", parentTaskId: "sess:codex", depth: 1 },
   }),
