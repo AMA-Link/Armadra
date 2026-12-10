@@ -174,6 +174,11 @@ export class DeliveryCleaner {
     this.timer = undefined;
   }
 
+  /** 排着的回收都做完（关停与测试收尾用）。 */
+  async idle(): Promise<void> {
+    await this.chain;
+  }
+
   /** 任务行刚结束：只看这一行（验证者帮手在终端放手后立刻回收）。 */
   reclaimTask(taskId: string): Promise<CleanupReport> {
     return this.enqueue(() => this.run([taskId], false));

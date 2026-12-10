@@ -352,6 +352,7 @@ describe("delivery cleanup", () => {
         await new Promise((done) => setTimeout(done, 25));
       }
       expect(existsSync(a.cwd)).toBe(false);
+      await live.idle();
     } finally {
       live.stop();
     }
