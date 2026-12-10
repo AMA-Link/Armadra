@@ -267,11 +267,13 @@ function MemberRow({
       size="xs"
       className={cn(
         "rounded-none border-0 border-l-2 px-2",
+        member.helperOf !== undefined && "ml-4",
         fresh && "bg-accent",
       )}
       style={{ borderLeftColor: agentColorVar(member.agentId) }}
       data-slot="dispatch-member"
       data-node-id={member.nodeId}
+      data-helper-of={member.helperOf}
       data-tone={member.status.tone}
       data-fresh={fresh ? "true" : undefined}
     >

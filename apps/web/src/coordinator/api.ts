@@ -77,6 +77,15 @@ export const dispatchTaskSchema = z.object({
     })
     .optional()
     .catch(undefined),
+  // 帮手行（契约 §140）：旧 core 没有这个字段。
+  helper: z
+    .object({
+      role: z.enum(["verifier", "writer"]),
+      parentTaskId: z.string().nullable(),
+      depth: z.number(),
+    })
+    .optional()
+    .catch(undefined),
 });
 
 export type DispatchTask = z.infer<typeof dispatchTaskSchema>;
