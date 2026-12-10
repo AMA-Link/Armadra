@@ -162,6 +162,17 @@ export interface AgentDefinition {
     | { readonly style: "flag"; readonly flag: string }
     | { readonly style: "positional"; readonly verb: string };
   /**
+   * How this CLI is told to fork an existing session into a new one (contract
+   * §141): `with-resume` adds a flag to the resume line (`claude --resume <id>
+   * --fork-session`), `flag` takes the id itself (`pi --fork <id>`), and
+   * `positional` is a subcommand (`codex fork <id>`). Absent = no native fork
+   * is registered, so `open-agent --fork` falls back to a context pointer.
+   */
+  readonly fork?:
+    | { readonly style: "with-resume"; readonly flag: string }
+    | { readonly style: "flag"; readonly flag: string }
+    | { readonly style: "positional"; readonly verb: string };
+  /**
    * The CLI's own quit command, typed into its prompt before an Eco sleep ends
    * the session (terminal host design §7.2): a CLI that quits itself writes
    * its session state out, which is what `resume` reads back. Absent = the
@@ -191,6 +202,8 @@ export const AGENT_REGISTRY: Readonly<Record<BuiltinAgentId, AgentDefinition>> =
       modelFlag: "--model",
       sessionIdFlag: "--session-id",
       resume: { style: "flag", flag: "--resume" },
+      // 分叉：只登记 `--help` 核实过的写法（契约 §141，漂移探针 fork-drift.mjs）；没登记的走交接回退。
+      fork: { style: "with-resume", flag: "--fork-session" },
       exitCommand: "/exit",
       capabilities: [
         "hooks",
@@ -219,6 +232,8 @@ export const AGENT_REGISTRY: Readonly<Record<BuiltinAgentId, AgentDefinition>> =
       },
       modelFlag: "--model",
       resume: { style: "positional", verb: "resume" },
+      // 分叉：只登记 `--help` 核实过的写法（契约 §141，漂移探针 fork-drift.mjs）；没登记的走交接回退。
+      fork: { style: "positional", verb: "fork" },
       exitCommand: "/quit",
       capabilities: [
         "hooks",
@@ -274,6 +289,8 @@ export const AGENT_REGISTRY: Readonly<Record<BuiltinAgentId, AgentDefinition>> =
       },
       modelFlag: "--model",
       resume: { style: "flag", flag: "--session" },
+      // 分叉：只登记 `--help` 核实过的写法（契约 §141，漂移探针 fork-drift.mjs）；没登记的走交接回退。
+      fork: { style: "flag", flag: "--fork" },
       exitCommand: "/quit",
       // Pi has no command hooks; its status source is an in-process TS
       // extension on the same `hook.sock`, which is the same three layers of
@@ -371,6 +388,8 @@ export const AGENT_REGISTRY: Readonly<Record<BuiltinAgentId, AgentDefinition>> =
       defaultRole: "coordinator",
       sessionIdFlag: "--session-id",
       resume: { style: "flag", flag: "--resume" },
+      // 分叉：只登记 `--help` 核实过的写法（契约 §141，漂移探针 fork-drift.mjs）；没登记的走交接回退。
+      fork: { style: "flag", flag: "--fork" },
       exitCommand: "/exit",
       // Our own agent (docs/design/coordinator-agent.md §2.2). No `subagent`:
       // the canvas rules want it to open sibling nodes (`canvas open-agent` /
@@ -445,6 +464,8 @@ export const AGENT_REGISTRY: Readonly<Record<BuiltinAgentId, AgentDefinition>> =
       modelFlag: "--model",
       sessionIdFlag: "--session-id",
       resume: { style: "flag", flag: "--resume" },
+      // 分叉：只登记 `--help` 核实过的写法（契约 §141，漂移探针 fork-drift.mjs）；没登记的走交接回退。
+      fork: { style: "with-resume", flag: "--fork-session" },
       exitCommand: "/quit",
       // `hooks` 在这里的意思是「有状态源」：core 读它自己写的会话文件（`events.jsonl`，
       // 按节点 PTY 进程在 `active_sessions.json` 里的行绑定，契约 §123），不是有 hook
@@ -584,6 +605,12 @@ export interface AssembleLaunchCommandInput {
    * and reopening one are mutually exclusive requests.
    */
   resume?: string;
+  /**
+   * Fork this provider session into a new one instead of resuming it
+   * (contract §141). Ignored by agents without a `fork` entry; wins over
+   * `sessionId`, loses to `resume`.
+   */
+  fork?: string;
   /** Absolute path or alternative program from settings; replaces `launchCmd`. */
   programOverride?: string;
   /**
@@ -697,6 +724,21 @@ export function assembleLaunchArgv(
     args.push(resumeId);
   }
 
+  // Fork (contract §141): the same slot as resume, never both.
+  const forkId = resumeId && resume ? undefined : input.fork?.trim();
+  const fork = forkId ? base.fork : undefined;
+  if (forkId && fork) {
+    if (fork.style === "with-resume") {
+      const mode = base.resume;
+      if (mode) {
+        args.push(mode.style === "positional" ? mode.verb : mode.flag, forkId);
+        args.push(fork.flag);
+      }
+    } else {
+      args.push(fork.style === "positional" ? fork.verb : fork.flag, forkId);
+    }
+  }
+
   const permissionMode = input.permissionMode ?? "default";
   if (!(PERMISSION_MODES as readonly string[]).includes(permissionMode)) {
     throw new Error(`Unknown permission mode: ${permissionMode}`);
@@ -719,7 +761,12 @@ export function assembleLaunchArgv(
 
   // `--session-id` mints a new session; asking for both is a contradiction and
   // claude rejects the pair outright, so resume silently wins.
-  if (input.sessionId && base.sessionIdFlag && !(resumeId && resume)) {
+  if (
+    input.sessionId &&
+    base.sessionIdFlag &&
+    !(resumeId && resume) &&
+    !(forkId && fork)
+  ) {
     args.push(base.sessionIdFlag, input.sessionId);
   }
 

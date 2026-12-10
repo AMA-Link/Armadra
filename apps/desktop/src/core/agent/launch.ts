@@ -66,6 +66,15 @@ export type ResumeStyle =
   /** `codex resume <id> --model …` — a subcommand before every flag. */
   | { readonly style: "positional"; readonly verb: string };
 
+/** How a CLI is told to fork a session (contract §141); mirrors `packages/shared`. */
+export type ForkStyle =
+  /** `claude --resume <id> --fork-session` — the resume line plus a flag. */
+  | { readonly style: "with-resume"; readonly flag: string }
+  /** `pi --fork <id>` — the flag takes the id. */
+  | { readonly style: "flag"; readonly flag: string }
+  /** `codex fork <id>` — a subcommand before every flag. */
+  | { readonly style: "positional"; readonly verb: string };
+
 interface LaunchProfile {
   readonly permissionFlag: Readonly<Record<PermissionMode, readonly string[]>>;
   readonly modelFlag?: string;
@@ -73,6 +82,8 @@ interface LaunchProfile {
   readonly tierFlag?: string;
   readonly sessionIdFlag?: string;
   readonly resume?: ResumeStyle;
+  /** Only what `--help` confirmed (tools/probes/agent-e2e/fork-drift.mjs). */
+  readonly fork?: ForkStyle;
   /** `flag-prompt` CLIs take the first prompt behind a flag. */
   readonly promptFlag?: string;
   /** `argv` prompts: a separator word before the prompt (grok's `--`). */
@@ -102,6 +113,7 @@ const PROFILES: Readonly<Record<string, LaunchProfile>> = {
     modelFlag: "--model",
     sessionIdFlag: "--session-id",
     resume: { style: "flag", flag: "--resume" },
+    fork: { style: "with-resume", flag: "--fork-session" },
     exitCommand: "/exit",
   },
   codex: {
@@ -113,6 +125,7 @@ const PROFILES: Readonly<Record<string, LaunchProfile>> = {
     },
     modelFlag: "--model",
     resume: { style: "positional", verb: "resume" },
+    fork: { style: "positional", verb: "fork" },
     exitCommand: "/quit",
   },
   opencode: {
@@ -137,6 +150,7 @@ const PROFILES: Readonly<Record<string, LaunchProfile>> = {
     },
     modelFlag: "--model",
     resume: { style: "flag", flag: "--session" },
+    fork: { style: "flag", flag: "--fork" },
     exitCommand: "/quit",
   },
   omp: {
@@ -176,6 +190,7 @@ const PROFILES: Readonly<Record<string, LaunchProfile>> = {
     tierFlag: "--tier",
     sessionIdFlag: "--session-id",
     resume: { style: "flag", flag: "--resume" },
+    fork: { style: "flag", flag: "--fork" },
     exitCommand: "/exit",
   },
   // Antigravity: `--mode` takes accept-edits / plan; there is no flag for the
@@ -203,6 +218,7 @@ const PROFILES: Readonly<Record<string, LaunchProfile>> = {
     modelFlag: "--model",
     sessionIdFlag: "--session-id",
     resume: { style: "flag", flag: "--resume" },
+    fork: { style: "with-resume", flag: "--fork-session" },
     promptSeparator: "--",
     exitCommand: "/quit",
   },
@@ -253,6 +269,12 @@ export function canResume(settings: AgentSettings, agentId: string): boolean {
   return PROFILES[baseAgent(settings, agentId)]?.resume !== undefined;
 }
 
+/** Whether this id may be forked natively: resume allowed and a fork row registered. */
+export function canFork(settings: AgentSettings, agentId: string): boolean {
+  if (!canResume(settings, agentId)) return false;
+  return PROFILES[baseAgent(settings, agentId)]?.fork !== undefined;
+}
+
 /** ama 从这一版起认 `--tier`（登记在 `tools/release/version.mjs`）。 */
 export const AMA_TIER_SINCE = "0.23.0";
 
@@ -297,6 +319,8 @@ export interface LaunchRequest {
   readonly role?: AgentRole;
   /** Continue this provider session; wins over {@link sessionId}. */
   readonly resume?: string;
+  /** Fork this provider session into a new one (contract §141); loses to {@link resume}. */
+  readonly fork?: string;
   /** Pre-mint the provider session id, for a CLI that takes one. */
   readonly sessionId?: string;
   /** The first prompt, for a CLI that takes one on the command line. */
@@ -351,6 +375,22 @@ export function planLaunch(
     args.push(resumeId);
   }
 
+  const forkId =
+    resumeId === undefined || resumeId === "" ? request.fork?.trim() : "";
+  if (forkId !== undefined && forkId !== "") {
+    if (!canFork(settings, request.agentId)) {
+      throw new LaunchRefused("Session fork is not available for this agent");
+    }
+    const fork = profile.fork as ForkStyle;
+    if (fork.style === "with-resume") {
+      const resume = profile.resume as ResumeStyle;
+      args.push(resume.style === "positional" ? resume.verb : resume.flag);
+      args.push(forkId, fork.flag);
+    } else {
+      args.push(fork.style === "positional" ? fork.verb : fork.flag, forkId);
+    }
+  }
+
   const mode = (request.permissionMode ?? "default") as PermissionMode;
   if (!(PERMISSION_MODES as readonly string[]).includes(mode)) {
     throw new LaunchRefused(`Unknown permission mode: ${mode}`);
@@ -388,7 +428,8 @@ export function planLaunch(
     sessionId !== undefined &&
     sessionId !== "" &&
     profile.sessionIdFlag !== undefined &&
-    (resumeId === undefined || resumeId === "")
+    (resumeId === undefined || resumeId === "") &&
+    (forkId === undefined || forkId === "")
   ) {
     args.push(profile.sessionIdFlag, sessionId);
   }
