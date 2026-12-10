@@ -36,6 +36,9 @@ export const ASSETS_CAPABILITY = "remote.assets.v1";
 /** 交接材料在执行主机上的采集。 */
 export const HANDOFF_CAPABILITY = "remote.handoff.v1";
 
+/** 目标机上的终端：`term.*`（契约 §148），后端是目标机自己的 tmux / 会话宿主 / direct。 */
+export const TERMINAL_CAPABILITY = "remote.terminal.v1";
+
 /** 这个构建的 Worker（控制连接）声明的能力。 */
 export const WORKER_CAPABILITIES: readonly string[] = [
   REMOTE_CAPABILITY,
@@ -49,4 +52,5 @@ export const WORKER_CAPABILITIES: readonly string[] = [
   HANDOFF_CAPABILITY,
   TRANSFER_CAPABILITY,
   ASSETS_CAPABILITY,
+  TERMINAL_CAPABILITY,
 ];
