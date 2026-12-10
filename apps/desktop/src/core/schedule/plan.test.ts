@@ -246,3 +246,35 @@ describe("工作流目标（契约 §15.6）", () => {
     ).toThrow(ScheduleError);
   });
 });
+
+describe("冻结的驱动（#1016）", () => {
+  function withDriver(driver: string | undefined) {
+    const input = config();
+    if (input.target?.agentLaunch === undefined) throw new Error("no launch");
+    if (driver !== undefined) input.target.agentLaunch.driver = driver;
+    return input;
+  }
+
+  it("终端（缺省或 terminal）不进线上：摘要与没有这个字段时逐字节相同", () => {
+    const plain = normalize(withDriver(undefined));
+    const terminal = normalize(withDriver("terminal"));
+    expect(JSON.stringify(planConfigToJson(terminal))).toEqual(
+      JSON.stringify(planConfigToJson(plain)),
+    );
+    expect(JSON.stringify(planConfigToJson(plain))).not.toContain("driver");
+    expect(configHash(terminal)).toEqual(configHash(plain));
+  });
+
+  it("acp 进线上、改变摘要，归一化幂等", () => {
+    const acp = normalize(withDriver("acp"));
+    expect(JSON.stringify(planConfigToJson(acp))).toContain('"driver":"acp"');
+    expect(configHash(acp)).not.toEqual(
+      configHash(normalize(withDriver(undefined))),
+    );
+    expect(configHash(normalize(acp))).toEqual(configHash(acp));
+  });
+
+  it("别的驱动名不合法", () => {
+    expect(() => normalize(withDriver("pty"))).toThrow(ScheduleError);
+  });
+});

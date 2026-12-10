@@ -16,9 +16,13 @@ import {
   baseAgent,
   channelUnbound,
   refreshNodeState,
-  nodeStateChannel,
   startsSilently,
 } from "../agent/registry";
+import {
+  type NodeDriver,
+  nodeDriver,
+  stateChannelOn,
+} from "../agent/node-capability";
 import type { AgentStatus } from "../agent/status";
 import { currentDriverStatus } from "../terminal/manager-status";
 import {
@@ -173,8 +177,11 @@ export class TerminalDispatcher implements Dispatcher {
         known === undefined
           ? false
           : (this.context.terminals()?.remote?.(known.sessionId) ?? false);
+      // 按节点此刻的驱动判：ACP 驱动的 grok / agy 有协议自己的上报，终端里的没有。
       answer[id] =
-        nodeStateChannel(baseAgent(settings, agentId), {
+        stateChannelOn(settings, {
+          agentId,
+          driver: nodeDriver(this.context.database, node),
           remote,
           unbound: channelUnbound(id),
         }) ?? null;
@@ -221,13 +228,36 @@ export class TerminalDispatcher implements Dispatcher {
       known === undefined
         ? false
         : (this.context.terminals()?.remote?.(known.sessionId) ?? false);
+    // 有活着的会话只看**当前**驱动（冻结的是 ACP、现在是终端而这家终端里没有通道
+    // → 不支持；反过来照常放行）；没有会话的节点看它数据里的驱动（冷启动再核对冻结的）。
+    const driver = nodeDriver(this.context.database, node);
+    const alive =
+      known !== undefined &&
+      this.context.terminals()?.generation(known.sessionId) !== undefined;
+    const coldLaunch =
+      !alive &&
+      coldStart &&
+      target.coldStartPolicy === AutomationColdStartPolicy.LAUNCH_FROZEN;
+    if (coldLaunch && frozenDriver(launch.driver) !== driver) {
+      return {
+        state: "unsupported",
+        generation: 0,
+        reason: "driver_changed",
+      };
+    }
     if (
-      nodeStateChannel(baseAgent(settings, node.agentId), {
+      stateChannelOn(settings, {
+        agentId: node.agentId,
+        driver,
         remote,
         unbound: channelUnbound(node.id),
       }) === undefined
     ) {
-      return { state: "unsupported", generation: 0 };
+      return {
+        state: "unsupported",
+        generation: 0,
+        reason: "no_state_channel",
+      };
     }
     const terminals = this.context.terminals();
     if (terminals === undefined) return { state: "unknown", generation: 0 };
@@ -276,7 +306,10 @@ export class TerminalDispatcher implements Dispatcher {
     }
     // 人打了一半的输入：租约过期之后那半行还在，写进去就接在它后面一起提交。
     // 与 `send` 的 `TARGET_INPUT_PENDING` 是同一条（终端域的输入围栏）。
-    const observed = terminals.observed?.(session.sessionId);
+    // ACP 驱动的会话没有半截输入（整条 prompt 进去），也没有画面（下面的画面门
+    // 同样跳过）：两处都只对终端驱动有意义。
+    const acp = driver === "acp";
+    const observed = acp ? undefined : terminals.observed?.(session.sessionId);
     if (observed?.pending === true) return { state: "busy", generation: live };
     // 我们冷启动的会话：旧会话留下的那行状态不算，要等它起来之后自己报一条。
     const startedAt = this.coldStarts.startedAt(node.id, session.sessionId);
@@ -290,13 +323,15 @@ export class TerminalDispatcher implements Dispatcher {
     // 前台——CLI 自己的对话框（信任目录、升级、把 auto 设为缺省……）停在那里时
     // 写进去，回车就替人选了缺省项。停在对话框上、或首投时看不见提示符，算忙，
     // 等下一拍再看；人在终端里答掉之后下一次探测自然放行。
-    const screen = await checkScreen({
-      terminals,
-      settings: this.context.settings?.() ?? NO_CUSTOM_AGENTS,
-      agentId: node.agentId,
-      sessionId: session.sessionId,
-      first: firstDelivery(status, startedAt),
-    });
+    const screen = acp
+      ? ({ kind: "clear" } as const)
+      : await checkScreen({
+          terminals,
+          settings: this.context.settings?.() ?? NO_CUSTOM_AGENTS,
+          agentId: node.agentId,
+          sessionId: session.sessionId,
+          first: firstDelivery(status, startedAt),
+        });
     if (screen.kind !== "clear") {
       return { state: "busy", generation: live, reason: screen.reason };
     }
@@ -350,11 +385,14 @@ export class TerminalDispatcher implements Dispatcher {
     if (spec === undefined || launch === undefined || settings === undefined) {
       return offline;
     }
-    let line: string;
-    try {
-      line = launchLine(settings, spec, this.context.dataDir);
-    } catch {
-      return { state: "unsupported", generation: 0 };
+    // ACP 驱动不拼启动行：终端域按节点的驱动起适配器，会话开好就能收 prompt。
+    let line = "";
+    if (frozenDriver(spec.driver) !== "acp") {
+      try {
+        line = launchLine(settings, spec, this.context.dataDir);
+      } catch {
+        return { state: "unsupported", generation: 0 };
+      }
     }
     const cwd =
       (spec.workingDirectory ?? "") !== ""
@@ -621,4 +659,9 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
     if (a[index] !== b[index]) return false;
   }
   return true;
+}
+
+/** 冻结的驱动：缺省（空串）是终端。 */
+function frozenDriver(value: string | undefined): NodeDriver {
+  return value === "acp" ? "acp" : "terminal";
 }
