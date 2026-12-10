@@ -32,7 +32,7 @@ const READ: Readonly<Record<string, readonly string[]>> = {
 
 /** Verbs that stop, close or reach outside the board. */
 const EXECUTE: Readonly<Record<string, readonly string[]>> = {
-  canvas: ["interrupt", "close", "model"],
+  canvas: ["interrupt", "close", "model", "integrate"],
   context: [],
   browser: ["upload", "download", "close"],
 };

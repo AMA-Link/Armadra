@@ -26,6 +26,7 @@ import {
   rejection,
 } from "../delivery/checks";
 import { type Caller, loadNode } from "../nodes";
+import { integrationOfItem } from "../delivery/integration-store";
 import { readItemRef, recordNumberedReport } from "../refs";
 import {
   nodeName,
@@ -157,6 +158,19 @@ function defaultItem(database: DatabaseSync, caller: Caller): TaskRun {
   );
 }
 
+/** 该项在汇合里正停在冲突上、成员重新报 ready：提示协调者可以续（契约 §137.4）。 */
+function conflictHint(
+  database: DatabaseSync,
+  taskId: string,
+  state: string,
+): string {
+  if (state !== "ready") return "";
+  const found = integrationOfItem(database, taskId);
+  return found?.item.state === "conflicted"
+    ? `（可继续 canvas integrate --run ${found.run.runId}）`
+    : "";
+}
+
 /** `canvas report` */
 export async function report(
   context: CollabContext,
@@ -256,7 +270,8 @@ export async function report(
         versionOf(Date.parse(updated.report?.at ?? "") || 0),
         `${state}：${clip(oneLine(summary), NOTICE_CHARS)}` +
           (action === undefined ? "" : ` ? ${oneLine(action)}`) +
-          ` #${ref}`,
+          ` #${ref}` +
+          conflictHint(context.database, item.taskId, state),
       )
     : false;
   return result(

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import { type TaskRun, taskRun } from "../../workflow/task-runs";
+import { type TaskRun, runItems, taskRun } from "../../workflow/task-runs";
+import { integrationsOfCoordinator } from "../delivery/integration-store";
 import { stageOf } from "../../workflow/work-items";
 import type { Caller } from "../nodes";
 import { Args, Refused, stripControl } from "../refusals";
@@ -136,6 +137,35 @@ function replyId(
   }
 }
 
+/**
+ * 结果通知后面追加的一行集成分支（契约 §137.6）：给了 `--run` 就用那次运行；没给
+ * 时调用者只有一条已合入或部分合入的记录才追加。记录里有派发时的快照就多写一句。
+ */
+function integrationLine(
+  database: DatabaseSync,
+  coordinatorNodeId: string,
+  runId: string | undefined,
+): string {
+  const candidates = integrationsOfCoordinator(database, coordinatorNodeId);
+  const picked =
+    runId === undefined
+      ? (() => {
+          const open = candidates.filter(
+            (run) => run.status === "merged" || run.status === "partial",
+          );
+          return open.length === 1 ? open[0] : undefined;
+        })()
+      : candidates.find((run) => run.runId === runId);
+  if (picked === undefined) return "";
+  const carried = runItems(database, picked.runId).some(
+    (item) => item.expect?.worktree?.carried === true,
+  );
+  return (
+    `\n集成分支：${picked.branch} @ ${picked.headOid.slice(0, 7)}（未推送）` +
+    (carried ? "，含派发时的未提交改动" : "")
+  );
+}
+
 /** `canvas notify` */
 export function notify(
   context: CollabContext,
@@ -174,7 +204,10 @@ export function notify(
     itemId: run.taskId,
     purpose,
     stage,
-    text,
+    text:
+      purpose === "result"
+        ? text + integrationLine(database, caller.node.id, args.text("run"))
+        : text,
     createdAt: nowDate(context).getTime(),
   });
   publishReply(context, run, purpose, id);

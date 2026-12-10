@@ -145,6 +145,16 @@ describe("the verb tool table", () => {
     expect(toWireArgs(reply, { ask: "a1" })).toHaveProperty("error");
   });
 
+  it("has integrate (run required, dry-run switch)", () => {
+    const integrate = toolByName("canvas_integrate")!;
+    expect(integrate.path).toBe("/control/integrate");
+    expect(integrate.inputSchema.required).toEqual(["run"]);
+    expect(toWireArgs(integrate, { run: "team-a", "dry-run": true })).toEqual({
+      ok: { run: "team-a", "dry-run": true },
+    });
+    expect(toWireArgs(integrate, {})).toHaveProperty("error");
+  });
+
   it("has model (to required, list and dry-run switches)", () => {
     const model = toolByName("canvas_model")!;
     expect(model.path).toBe("/control/model");
