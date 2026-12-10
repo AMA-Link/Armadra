@@ -312,7 +312,7 @@ describe("GET /api/agents rows", () => {
     expect(idsOf(53).some((id) => id.startsWith("acp:"))).toBe(false);
   });
 
-  it("describes a catalog row without an acp half or an integration", () => {
+  it("describes a catalog row with its ACP half but no integration", () => {
     register(entry({ stage: "preview" }));
     install();
     const row = listAgents(options({ protocolMinor: 54 })).find(
@@ -332,7 +332,12 @@ describe("GET /api/agents rows", () => {
         transcript: "unsupported",
       },
     });
-    expect(row?.acp).toBeUndefined();
+    // A2 之后目录家有 ACP 适配器行：只有 ACP 会话，没有 hook 注入的那一半。
+    expect(row?.acp).toMatchObject({
+      support: "native",
+      program: PROGRAM,
+      installed: true,
+    });
     expect(row?.clientRevision).toBeUndefined();
     expect(row?.launcher).toBeUndefined();
     const enabled = listAgents({

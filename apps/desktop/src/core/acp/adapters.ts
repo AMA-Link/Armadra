@@ -1,12 +1,18 @@
 import {
   type AcpModeMapping,
   type AgentRole,
+  type CatalogAgent,
+  type CatalogAgentId,
+  type EffectiveVerified,
+  catalogAgent,
+  effectiveVerified,
   roleFlags,
 } from "@armadra/shared";
 
 import type { AcpExtRequestSpec } from "./ext-requests";
 import { type AcpSessionMeta } from "./session-meta";
 import { DIALECTS } from "../agent/dialects";
+import { storedDegraded, storedProbe } from "../agent/probe";
 import { type PermissionMode, PERMISSION_MODES } from "../agent/launch";
 import {
   type AgentId,
@@ -64,13 +70,18 @@ export type { AcpSessionMeta } from "./session-meta";
 export { systemPromptAppendMeta } from "./session-meta";
 
 export interface AcpAdapter {
-  /** 内置 id；`ama` 在 core 的注册表补上之前单列（G1-7）。 */
-  readonly agentId: AgentId | "ama";
+  /** 内置 id、目录 id（`acp:<名>`）；`ama` 在 core 的注册表补上之前单列（G1-7）。 */
+  readonly agentId: AgentId | CatalogAgentId | "ama";
   readonly support: AcpSupport;
   /** 在补齐过的 PATH 上找的程序名。 */
   readonly program: string;
   /** 程序之后固定的 argv。 */
   readonly args: readonly string[];
+  /**
+   * 目录条目固定的环境变量（关自更新之类）；并进子进程环境。值不进日志，键不得以
+   * `ARMADRA_` 开头（目录守卫用例）。内置与自定义条目缺席。
+   */
+  readonly env?: Readonly<Record<string, string>>;
   /**
    * 固定 argv 里**必须排在最后**的那一段，放在模式 argv、注入 argv 之后。grok 的
    * `stdio` 是子命令，它的 `--always-approve`、`--plugin-dir` 这些选项要在它之前
@@ -263,7 +274,54 @@ export function acpLaunchPlan(
 }
 
 /**
- * 这个 Agent 以 ACP 起时用哪一行适配器。`custom:` 条目借它基础 CLI 的；基础
+ * 目录家的适配器行（设计 §3.2）：纯函数，由条目与生效的 `verified` 位算出，不加新
+ * 枚举值。没核实的位一律取最保守的值：`mcp` 假 = 不带 `mcpServers`、没有画布
+ * 工具；`load` 假 = 只能新开；`modes` 假 = 只有 `default`。
+ */
+export function catalogAdapter(
+  entry: CatalogAgent,
+  effective: EffectiveVerified,
+): AcpAdapter {
+  const modes = Object.fromEntries(
+    PERMISSION_MODES.map((mode) => [
+      mode,
+      mode === "default"
+        ? effective.modes
+          ? (entry.modes.default ?? {})
+          : {}
+        : effective.modes
+          ? (entry.modes[mode] ?? null)
+          : null,
+    ]),
+  ) as AcpAdapter["modes"];
+  return {
+    agentId: entry.id,
+    support: "native",
+    program: entry.launch.program,
+    args: [...entry.launch.args],
+    ...(entry.launch.env === undefined ? {} : { env: { ...entry.launch.env } }),
+    sessionId: "opaque",
+    resume: effective.load ? "load" : "none",
+    modes,
+    injection: { mcp: effective.mcp, reuse: [] },
+    expectedProcess: [
+      ...(entry.launch.expectedProcess ?? [entry.launch.program]),
+    ],
+    canvasTools: effective.mcp ? "mcp" : "none",
+  };
+}
+
+/** 目录条目按探测缓存与失败记录算出的适配器行（读缓存，不起进程）。 */
+export function catalogAdapterOf(entry: CatalogAgent): AcpAdapter {
+  return catalogAdapter(
+    entry,
+    effectiveVerified(entry, storedProbe(entry.id), storedDegraded(entry.id)),
+  );
+}
+
+/**
+ * 这个 Agent 以 ACP 起时用哪一行适配器。次序：内置 → 目录 → 借内置的自定义。
+ * 自定义 ACP Agent（A3）在目录之后、借内置之前插入。`custom:` 条目借它基础 CLI 的；基础
  * CLI 自己就是 ACP 入口（`native`）时，条目的启动程序与参数顶替表里的程序——
  * 一个包装了 `opencode` 的自定义条目，它的 ACP 入口就是那个包装。
  */
@@ -271,6 +329,8 @@ export function adapterFor(
   settings: AgentSettings,
   agentId: string,
 ): AcpAdapter | undefined {
+  const listed = catalogAgent(agentId);
+  if (listed !== undefined) return catalogAdapterOf(listed);
   const adapter = acpAdapter(baseAgent(settings, agentId));
   if (adapter === undefined) return undefined;
   const custom = customAgent(settings, agentId);
