@@ -17,7 +17,6 @@ import {
 
 import { RuntimeRequestError, runtimeApi } from "@/api/client";
 import { onWorkspaceConnection, onWorkspaceEvent } from "@/api/events";
-import { agentLabel } from "@/agent/launch";
 import { useAgentStatus } from "@/agent/status-store";
 import { useT } from "@/app/preferences-store";
 import { useCanAnswer } from "@/app/use-access";
@@ -26,10 +25,8 @@ import { putLocalBlob } from "@/timeline/blobs";
 import type { TimelineViewServices } from "@/timeline/view/services";
 import { latestPlan, PlanBar } from "@/timeline/view/PlanBar";
 import { TimelineView } from "@/timeline/view/TimelineView";
-import { AgentAvatar } from "@/ui/agent-avatar";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/ui/alert";
 import { Button } from "@/ui/button";
-import { Empty, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import { DeferredSkeleton } from "@/loading/DeferredSkeleton";
 import { SkeletonTurns } from "@/ui/skeletons";
 import { Spinner } from "@/ui/spinner";
@@ -42,6 +39,7 @@ import {
   usePromptAttachments,
 } from "./PromptAttachments";
 import { useTimelineTitle } from "@/meta/timeline-title";
+import { SessionEmpty } from "./EmptyState";
 import { lastApprovalRejected } from "./placeholder";
 import { PromptBox, type PromptPrefill } from "./PromptBox";
 import { EMPTY_DELIVERY, useAcpStore, type PendingPrompt } from "./store";
@@ -872,22 +870,7 @@ export function SessionView({
       </div>
     );
   } else if (empty) {
-    // 没有任何回合：头像与名字居中，之下没有说明文字；下一步由输入框占位指出。
-    body = (
-      <Empty className="h-full border-0 p-4" data-slot="acp-empty">
-        <EmptyHeader className="items-center gap-2">
-          <AgentAvatar agentId={agentId} size={32} />
-          <EmptyTitle className="text-section font-medium text-strong">
-            {agentLabel(agentId)}
-          </EmptyTitle>
-          {readOnly && (
-            <span className="text-caption text-muted-foreground">
-              {t("acp.empty.readOnly")}
-            </span>
-          )}
-        </EmptyHeader>
-      </Empty>
-    );
+    body = <SessionEmpty agentId={agentId} readOnly={readOnly} />;
   } else {
     body = (
       <TimelineView
