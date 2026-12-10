@@ -1,4 +1,8 @@
-import { CHILD_DONE_MODES, HELPER_MODES } from "@armadra/shared";
+import {
+  CATALOG_AGENT_ID_PATTERN,
+  CHILD_DONE_MODES,
+  HELPER_MODES,
+} from "@armadra/shared";
 import {
   badRequest,
   isHexColor,
@@ -407,9 +411,10 @@ function validAgentBlock(agent: unknown): boolean {
   );
 }
 
-/** Built-in ids plus `custom:<id>` for user-defined CLIs. */
+/** Built-in ids, catalog ids (`acp:<name>`), plus `custom:<id>` for user-defined CLIs. */
 export function validAgentId(value: string): boolean {
   if ((BUILTIN_AGENT_IDS as readonly string[]).includes(value)) return true;
+  if (CATALOG_AGENT_ID_PATTERN.test(value)) return true;
   if (!value.startsWith("custom:")) return false;
   const suffix = value.slice("custom:".length);
   return (

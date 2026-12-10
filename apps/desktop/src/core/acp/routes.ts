@@ -10,7 +10,7 @@
 
 import type { DatabaseSync } from "node:sqlite";
 
-import { MAX_ACP_ATTACHMENTS } from "@armadra/shared";
+import { MAX_ACP_ATTACHMENTS, catalogAgent } from "@armadra/shared";
 
 import {
   agentRoleOf,
@@ -278,6 +278,8 @@ function acpStatus(code: string): number {
     case "acp_model_unsupported":
     case "acp_auth_required":
     case "acp_cli_outdated":
+    case "acp_node_outdated":
+    case "acp_protocol_unsupported":
     case "acp_cwd_missing":
     case "pi_outdated":
     case "pi_missing":
@@ -875,6 +877,20 @@ export function installRoutes(context: CoreContext, deps: AcpRouteDeps): void {
     const driver = optionalString({ driver: value }, "driver");
     if (driver !== "acp" && driver !== "terminal") {
       throw badRequest("driver must be acp or terminal");
+    }
+    // 目录家只有 ACP 驱动（设计 D2）：没有终端启动行、权限旗标与画面特征。
+    const nodeAgent = loadNode(database, nodeId)?.agentId;
+    if (
+      driver === "terminal" &&
+      nodeAgent !== null &&
+      nodeAgent !== undefined &&
+      catalogAgent(nodeAgent) !== undefined
+    ) {
+      throw domain(
+        400,
+        "driver_unsupported",
+        `${nodeAgent} only runs as an ACP session; it has no terminal driver`,
+      );
     }
     // 时间线（契约 §82）：切换期间活动是 `switching`，切完写一条 `driver_switched`。
     // 同一行同一条时间线，所以切换前后的内容连在一起。

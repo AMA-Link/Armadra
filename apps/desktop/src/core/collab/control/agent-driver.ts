@@ -1,6 +1,7 @@
 import {
   type AgentDriver,
   type AgentView,
+  catalogAgent,
   defaultAgentView,
 } from "@armadra/shared";
 
@@ -72,6 +73,25 @@ export function newNodeView(
     readonly withTask?: boolean;
   } = {},
 ): { driver?: AgentDriver; view?: AgentView } {
+  // 目录家只有 ACP 驱动（设计 D2）：指定终端形态直接拒绝；其余恒走 ACP，不看
+  // 用户的默认视图偏好。适配器程序没装时带着任务建节点同样当场拒绝。
+  if (catalogAgent(agentId) !== undefined) {
+    if (options.surface === "terminal") {
+      throw new Refused(
+        400,
+        "driver_unsupported",
+        `${agentId} 只有 ACP 会话，没有终端驱动。`,
+      );
+    }
+    if (options.withTask === true && !acpSurfaceAvailable(settings, agentId)) {
+      throw new Refused(
+        400,
+        "target_surface_unsupported",
+        `${agentId} 的 ACP 入口在这台机器上不可用；先装好它再派任务。`,
+      );
+    }
+    return { driver: "acp" };
+  }
   if (options.surface !== undefined) return { driver: options.surface };
   // 没有画布注入的内置 CLI（契约 §120）：终端里没有状态来源也没有技能与 MCP，
   // 投不进任务、也读不到画布。用户的「终端」偏好在这里不适用，ACP 能用就走 ACP；

@@ -21,15 +21,21 @@
 import { statSync } from "node:fs";
 
 import {
+  type AcpCliFloor,
   acpCliFloor,
+  catalogAgent,
   floorHint,
-  acpCliOutdated,
   compareVersions,
   parseCliVersion,
+  versionInRange,
 } from "@armadra/shared";
 
 import { runVersion } from "../agent/probe";
-import { AGENT_REGISTRY, resolveCommand } from "../agent/registry";
+import {
+  AGENT_REGISTRY,
+  resolveCatalogProgram,
+  resolveCommand,
+} from "../agent/registry";
 import { agentPath } from "../terminal/environment";
 import { AcpError } from "./client";
 
@@ -62,13 +68,35 @@ function versionOf(output: string): string | undefined {
   return pre !== null && pre[0].startsWith(base) ? pre[0] : base;
 }
 
+/** 这家的版本下限：内置查共享登记，目录家取条目的 `cli.floor`（设计 §2.3）。 */
+function floorOf(agentId: string): AcpCliFloor | undefined {
+  const entry = catalogAgent(agentId);
+  if (entry === undefined) return acpCliFloor(agentId);
+  return entry.cli.floor === undefined
+    ? undefined
+    : {
+        minVersion: entry.cli.floor,
+        ...(entry.cli.updateCommand === undefined
+          ? {}
+          : { updateCommand: entry.cli.updateCommand }),
+      };
+}
+
 /** 低于下限的详情；预发布按低于同号正式版算。 */
 function outdatedOf(agentId: string, version: string | undefined) {
-  const plain = acpCliOutdated(agentId, version);
-  if (plain !== undefined || version === undefined) return plain;
+  const floor = floorOf(agentId);
+  if (floor === undefined || version === undefined) return undefined;
+  if (!/^\d+\.\d+/.test(version)) return undefined;
+  if (compareVersions(version, floor.minVersion) < 0) {
+    return {
+      agentId,
+      installed: version,
+      minimum: floor.minVersion,
+      ...floorHint(floor),
+    };
+  }
   const dash = version.indexOf("-");
-  const floor = acpCliFloor(agentId);
-  if (dash < 0 || floor === undefined) return undefined;
+  if (dash < 0) return undefined;
   if (compareVersions(version.slice(0, dash), floor.minVersion) !== 0) {
     return undefined;
   }
@@ -87,7 +115,7 @@ function outdatedOf(agentId: string, version: string | undefined) {
  */
 export function outdatedError(
   launchCmd: string,
-  outdated: NonNullable<ReturnType<typeof acpCliOutdated>>,
+  outdated: NonNullable<ReturnType<typeof outdatedOf>>,
 ): AcpError {
   const updateCommand =
     outdated.package === undefined
@@ -119,12 +147,16 @@ export async function checkCliFloor(
   ambient: NodeJS.ProcessEnv = process.env,
   run: CliVersionRunner = runVersion,
 ): Promise<AcpError | undefined> {
-  if (acpCliFloor(agentId) === undefined) return undefined;
-  const launchCmd = AGENT_REGISTRY.find(
-    (definition) => definition.id === agentId,
-  )?.launchCmd;
+  if (floorOf(agentId) === undefined) return undefined;
+  const entry = catalogAgent(agentId);
+  const launchCmd =
+    entry?.launch.program ??
+    AGENT_REGISTRY.find((definition) => definition.id === agentId)?.launchCmd;
   if (launchCmd === undefined) return undefined;
-  const program = resolveCommand(launchCmd, ambient);
+  const program =
+    entry === undefined
+      ? resolveCommand(launchCmd, ambient)
+      : resolveCatalogProgram(entry, ambient);
   if (program === undefined) return undefined;
   const key = stamp(program);
   let version = known.get(key);
@@ -140,4 +172,39 @@ export async function checkCliFloor(
   if (outdated === undefined && version !== undefined) known.set(key, version);
   if (outdated === undefined) return undefined;
   return outdatedError(launchCmd, outdated);
+}
+
+/**
+ * 目录家要的 Node 区间（设计 §5.2）：包型 CLI 的 `#!/usr/bin/env node` 解析到的是
+ * PATH 上的那个 `node`。不满足答 `acp_node_outdated`（不起进程）；条目没写 `node`、
+ * PATH 上没有 `node`、问不出版本都放行——问不出来不等于过旧。
+ */
+export async function checkCatalogNode(
+  agentId: string,
+  ambient: NodeJS.ProcessEnv = process.env,
+  run: CliVersionRunner = runVersion,
+): Promise<AcpError | undefined> {
+  const required = catalogAgent(agentId)?.node;
+  if (required === undefined) return undefined;
+  const env = { ...ambient, PATH: agentPath(ambient) };
+  const program = resolveCommand("node", env);
+  if (program === undefined) return undefined;
+  const key = `node:${stamp(program)}`;
+  let version = known.get(key);
+  if (version === undefined) {
+    const output = await run(program, env);
+    version = output === undefined ? undefined : versionOf(output);
+  }
+  if (
+    version === undefined ||
+    versionInRange(version.split("-")[0] as string, required)
+  ) {
+    if (version !== undefined) known.set(key, version);
+    return undefined;
+  }
+  return new AcpError(
+    "acp_node_outdated",
+    `${agentId} needs Node ${required}, but ${version} is on PATH; install a matching Node`,
+    { agentId, installed: version, required },
+  );
 }
