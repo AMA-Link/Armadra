@@ -553,7 +553,7 @@ export function PermissionCard({
                 <Button
                   size={size}
                   variant={
-                    reject.kind === "reject_always" ? "destructive" : "outline"
+                    reject.kind === "reject_always" ? "destructive" : "ghost"
                   }
                   shortcut="Esc"
                   title={reject.name}

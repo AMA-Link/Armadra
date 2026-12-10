@@ -6,6 +6,7 @@
  * 给进来。已答复 / 已取消的条目收成一行结局。
  */
 import * as React from "react";
+import { Check, X } from "lucide-react";
 import type {
   AcpElicitationForm,
   AcpPermissionOption,
@@ -18,8 +19,6 @@ import type {
 import { acpElicitationFormSchema, acpToolKindSchema } from "@armadra/shared";
 
 import { useT } from "@/app/preferences-store";
-import { Badge } from "@/ui/badge";
-import { StatusPill } from "@/ui/status-pill";
 import { useAnsweredStore } from "./answered";
 import type {
   AcpElicitationView,
@@ -180,23 +179,28 @@ function OutcomeLine({
   by: string | undefined;
   tone?: "allow" | "reject";
 }) {
+  // 已决议折成一行：图标与文字两个通道（对勾 / 叉），颜色之外不靠色。
+  const Icon = tone === "reject" ? X : Check;
   return (
     <div
       data-slot={slot}
-      className="flex items-center gap-1.5 text-meta text-muted-foreground"
+      data-tone={tone}
+      className="flex h-(--row-h) items-center gap-2 px-1.5 text-meta text-muted-foreground @min-[640px]/timeline:text-body"
     >
-      {tone === undefined ? (
-        <Badge variant="outline" size="sm">
-          {label}
-        </Badge>
-      ) : (
-        <StatusPill
-          tone={tone === "allow" ? "done" : "failed"}
-          label={label}
-          pulse={false}
-        />
+      <Icon
+        aria-hidden
+        className={
+          tone === "allow"
+            ? "text-success-text"
+            : tone === "reject"
+              ? "text-danger-text"
+              : "text-muted-foreground"
+        }
+      />
+      <span>{label}</span>
+      {by !== undefined && by !== "" && (
+        <span className="truncate text-faint">{by}</span>
       )}
-      {by !== undefined && by !== "" && <span className="truncate">{by}</span>}
     </div>
   );
 }

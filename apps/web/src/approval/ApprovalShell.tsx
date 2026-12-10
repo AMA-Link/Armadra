@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Check, ShieldAlert, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 
 import { useT } from "@/app/preferences-store";
 import { cn } from "@/lib/cn";
@@ -7,6 +7,7 @@ import { useCompactLayout } from "@/platform/layout";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
+import { StatusDot } from "@/ui/status-pill";
 
 /**
  * 审批与提问共用的一套展示：ACP 会话的权限卡、elicitation 卡、只读转录里的
@@ -14,8 +15,8 @@ import { Card } from "@/ui/card";
  */
 
 /**
- * 卡片外壳（设计系统 §5.1）：1px `--warn` 40% 的边（不用单边色条，圆角处会被削成弧），
- * 内边距 10px 配 6px 的控件圆角，外圆角取 `rounded-float`（16 = 6 + 10，同心）。
+ * 卡片外壳（设计系统 §5.1）：抬起的卡片——`--card` 底、`--shadow-card`，不画边框；
+ * 内边距 12px 配 6px 的控件圆角，外圆角取 `rounded-card`（12；同心的差由内边距承担）。
  * `role="group"` + `aria-labelledby` 让读屏念出「这是在问什么」。
  */
 export const ApprovalShell = React.forwardRef<
@@ -42,14 +43,14 @@ export const ApprovalShell = React.forwardRef<
       data-slot={slot}
       data-pending-id={pendingId}
       onKeyDown={onKeyDown}
-      className={cn("gap-2 rounded-float border-warn/40 p-2.5", className)}
+      className={cn("gap-2 rounded-card border-0 p-3", className)}
     >
       {children}
     </Card>
   );
 });
 
-/** 标题行：警示图标 + 一段正文（命令走 `ApprovalCommand`）+ 右侧徽标（风险）。 */
+/** 标题行：`attention` 圆点 + 一段正文（命令走 `ApprovalCommand`）+ 右侧徽标（风险）。 */
 export function ApprovalTitle({
   id,
   children,
@@ -61,10 +62,7 @@ export function ApprovalTitle({
 }) {
   return (
     <div className="flex items-start gap-2">
-      <ShieldAlert
-        aria-hidden
-        className="mt-0.5 size-3.5 shrink-0 text-warn-text"
-      />
+      <StatusDot tone="attention" size={8} pulse={false} className="mt-[5px]" />
       <div id={id} className="min-w-0 flex-1">
         {children}
       </div>
