@@ -6894,6 +6894,39 @@
                                   "type": "object",
                                   "properties": {
                                     "type": {
+                                      "const": "workflow.integration"
+                                    },
+                                    "runId": {
+                                      "type": "string"
+                                    },
+                                    "boardId": {
+                                      "type": "string"
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "idle",
+                                        "merged",
+                                        "partial",
+                                        "conflicted"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "headOid": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "runId",
+                                    "boardId",
+                                    "status",
+                                    "headOid"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
                                       "const": "workflow.intake"
                                     },
                                     "boardId": {
@@ -78611,6 +78644,33 @@
                               }
                             ]
                           },
+                          "integration": {
+                            "type": "object",
+                            "properties": {
+                              "runId": {
+                                "type": "string"
+                              },
+                              "branch": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "enum": [
+                                  "pending",
+                                  "merged",
+                                  "conflicted",
+                                  "skipped"
+                                ],
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "mergeOid": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["runId", "branch", "state"]
+                          },
                           "helpers": {
                             "enum": ["verifier", "any"],
                             "type": "string"
@@ -78723,6 +78783,210 @@
           "legacy": {
             "method": "GET",
             "path": "/api/workflows/tasks"
+          }
+        }
+      }
+    },
+    "/api/rpc/coordinator/integrations": {
+      "post": {
+        "operationId": "coordinator.integrations",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "boardId": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "integrations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "runId": {
+                            "type": "string"
+                          },
+                          "branch": {
+                            "type": "string"
+                          },
+                          "worktree": {
+                            "type": "string"
+                          },
+                          "baseOid": {
+                            "type": "string"
+                          },
+                          "headOid": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": ["idle", "merged", "partial", "conflicted"],
+                            "type": "string"
+                          },
+                          "check": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "exitCode": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "durationMs": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "timedOut": {
+                                    "type": "boolean"
+                                  },
+                                  "headOid": {
+                                    "type": "string"
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "exitCode",
+                                  "durationMs",
+                                  "timedOut",
+                                  "headOid",
+                                  "at"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          },
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "taskId": {
+                                  "type": "string"
+                                },
+                                "branch": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "state": {
+                                  "enum": [
+                                    "pending",
+                                    "merged",
+                                    "conflicted",
+                                    "skipped"
+                                  ],
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "mergeOid": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "files": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "taskId",
+                                "branch",
+                                "state",
+                                "reason",
+                                "mergeOid",
+                                "files"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "runId",
+                          "branch",
+                          "worktree",
+                          "baseOid",
+                          "headOid",
+                          "status",
+                          "check",
+                          "updatedAt",
+                          "items"
+                        ]
+                      }
+                    }
+                  },
+                  "required": ["integrations"]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreError"
+                }
+              }
+            }
+          }
+        },
+        "x-armadra": {
+          "contract": "§43.3",
+          "scope": "canvas:read",
+          "since": "1.12",
+          "legacy": {
+            "method": "GET",
+            "path": "/api/workflows/integrations"
           }
         }
       }
@@ -79245,6 +79509,33 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "integration": {
+                          "type": "object",
+                          "properties": {
+                            "runId": {
+                              "type": "string"
+                            },
+                            "branch": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "enum": [
+                                "pending",
+                                "merged",
+                                "conflicted",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "mergeOid": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["runId", "branch", "state"]
                         },
                         "helpers": {
                           "enum": ["verifier", "any"],
