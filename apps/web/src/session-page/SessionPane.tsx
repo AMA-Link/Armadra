@@ -1,6 +1,6 @@
 import * as React from "react";
 import { displayName } from "@/sidebar/display-name";
-import { ArrowLeft, Crosshair, Pin, PinOff } from "lucide-react";
+import { ArrowLeft, Crosshair, Ellipsis, Pin, PinOff } from "lucide-react";
 
 import { SessionSkeleton } from "@/acp/SessionSkeleton";
 import { driverOf } from "@/acp/driver";
@@ -18,6 +18,9 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
 import { AgentAvatar } from "@/ui/agent-avatar";
@@ -119,25 +122,12 @@ export function SessionPane({
         <DeliveryQueueBadge nodeId={item.nodeId} workspaceId={workspaceId} />
         <ContextReadsBadge nodeId={item.nodeId} visible />
         <div className="flex-1" />
-        {item.onSessionBoard ? (
-          <PinToBoard workspaceId={workspaceId} nodeId={item.nodeId} />
-        ) : (
-          <>
-            <IconButton
-              label={t("sessionPage.unpin")}
-              onClick={() => {
-                void runtimeApi
-                  .unpinSession(workspaceId, item.nodeId)
-                  .catch((error: unknown) => moveFailed(t, error));
-              }}
-            >
-              <PinOff />
-            </IconButton>
-            <IconButton label={t("sessionPage.locate")} onClick={locate}>
-              <Crosshair />
-            </IconButton>
-          </>
-        )}
+        <SessionMore
+          workspaceId={workspaceId}
+          nodeId={item.nodeId}
+          onSessionBoard={item.onSessionBoard}
+          onLocate={locate}
+        />
       </header>
       <div className="relative min-h-0 flex-1">
         <React.Suspense fallback={<SessionSkeleton />}>
@@ -254,51 +244,88 @@ function moveFailed(t: ReturnType<typeof useT>, error: unknown): void {
   );
 }
 
-/** 会话板上的会话：选一块画板，连同它那一组钉过去（Armadra#1062 S5）。 */
-function PinToBoard({
+/**
+ * 头部「更多」：会话板上的会话是「钉到画布」（子菜单选画板）；画布上的会话是「收回到会话页」
+ * 与「在画布上定位」。常驻头部的只有头像、标题、状态与等答复的审批。
+ */
+function SessionMore({
   workspaceId,
   nodeId,
+  onSessionBoard,
+  onLocate,
 }: {
   workspaceId: string;
   nodeId: string;
+  onSessionBoard: boolean;
+  onLocate: () => void;
 }) {
   const t = useT();
   const [boards, setBoards] = React.useState<
     readonly { id: string; name: string }[] | null
   >(null);
+  const loadBoards = () => {
+    if (workspaceId === "") return;
+    void runtimeApi
+      .listBoards(workspaceId)
+      .then((list) => setBoards(list))
+      .catch(() => setBoards([]));
+  };
   return (
-    <DropdownMenu
-      onOpenChange={(open) => {
-        if (!open || workspaceId === "") return;
-        void runtimeApi
-          .listBoards(workspaceId)
-          .then((list) => setBoards(list))
-          .catch(() => setBoards([]));
-      }}
-    >
+    <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton label={t("sessionPage.pin")}>
-          <Pin />
+        <IconButton label={t("sessionPage.more")}>
+          <Ellipsis />
         </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="z-(--z-menu)">
-        {boards === null ? (
-          <DropdownMenuItem disabled>
-            {t("sessionPage.loading")}
-          </DropdownMenuItem>
+        {onSessionBoard ? (
+          <DropdownMenuSub
+            onOpenChange={(open) => {
+              if (open) loadBoards();
+            }}
+          >
+            <DropdownMenuSubTrigger>
+              <Pin />
+              {t("sessionPage.pin")}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="z-(--z-menu)">
+              {boards === null ? (
+                <DropdownMenuItem disabled>
+                  {t("sessionPage.loading")}
+                </DropdownMenuItem>
+              ) : (
+                boards.map((board) => (
+                  <DropdownMenuItem
+                    key={board.id}
+                    onSelect={() => {
+                      void runtimeApi
+                        .pinSession(workspaceId, nodeId, board.id)
+                        .catch((error: unknown) => moveFailed(t, error));
+                    }}
+                  >
+                    {displayName(board.name, t)}
+                  </DropdownMenuItem>
+                ))
+              )}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
         ) : (
-          boards.map((board) => (
+          <>
             <DropdownMenuItem
-              key={board.id}
               onSelect={() => {
                 void runtimeApi
-                  .pinSession(workspaceId, nodeId, board.id)
+                  .unpinSession(workspaceId, nodeId)
                   .catch((error: unknown) => moveFailed(t, error));
               }}
             >
-              {displayName(board.name, t)}
+              <PinOff />
+              {t("sessionPage.unpin")}
             </DropdownMenuItem>
-          ))
+            <DropdownMenuItem onSelect={onLocate}>
+              <Crosshair />
+              {t("sessionPage.locate")}
+            </DropdownMenuItem>
+          </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>
