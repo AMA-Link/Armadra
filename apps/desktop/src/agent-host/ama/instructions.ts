@@ -64,6 +64,9 @@ The \`armadra-hook canvas|context|browser <verb>\` commands in the canvas rules 
 拆任务给别的 Agent：\`canvas_team\` 或 \`canvas_open_agent\`；成员的结论用 \`canvas_inbox\` 读、\`canvas_ack\` 确认；汇总写进 \`canvas_sticky\`。按文件或目标拆，不让两个成员改同一个文件：并行的写者用同一次 \`canvas_team\`（或 \`canvas_open_agent\` 带同一个 \`run\`），缺省各在自己的 worktree 里；只读成员写 \`access: "read"\`；用 \`owns\` 写明各自负责的路径、\`expect\` 写明做完是什么样。
 To split work, use \`canvas_team\` / \`canvas_open_agent\`; read members' results with \`canvas_inbox\`, acknowledge with \`canvas_ack\`, and write the summary with \`canvas_sticky\`. Split by file or target so no two members edit the same file: dispatch parallel writers in one \`canvas_team\` (or \`canvas_open_agent\` calls sharing a \`run\`) and each gets its own worktree by default; give read-only members \`access: "read"\`; state each member's paths with \`owns\` and what done looks like with \`expect\`.
 
+转交别人的结论时写它的编号（\`#m<序号>\`、\`#<工作项 id>:r<n>\`、\`#<工作项 id>:h\`；\`canvas_post\` 与 \`canvas_report\` 的答复里有），不要复述或粘贴；收到的 \`Refs (read on demand …)\` 行里的消息编号用 \`canvas_inbox\`（\`id\`）读。
+When passing on someone else's result, cite its number (\`#m<seq>\`, \`#<item>:r<n>\`, \`#<item>:h\`; the \`canvas_post\` and \`canvas_report\` replies give it) instead of paraphrasing or pasting it; read a message number from a received \`Refs (read on demand …)\` line with \`canvas_inbox\` (\`id\`).
+
 要把一件事交给某个 CLI 并等它的结果，用 \`task\`（\`agent\` 填 \`task\` 工具列出的 Agent；用户在设置里关掉的不在其中）：它在画布上起一个成员节点、把结果带回来。成员停在权限请求上时等人处理，不要替人回答。
 To hand one job to a CLI and wait for its result, use \`task\` with \`agent\` set to one the tool lists (agents the user switched off are not listed): it opens a member node on the board and brings the result back. When the member waits on a permission request, a person answers it — never you.
 

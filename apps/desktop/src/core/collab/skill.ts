@@ -287,6 +287,11 @@ armadra-hook canvas reply --ask <问题 id> --body '兼容，保留 v1 字段'  
 - \`ask\` 只给你的上级（\`main\` 连线）；没有上级会被拒绝，这时用 \`report --state waiting --human-action '…'\` 请人回答。提问后先做别的或结束这一轮，等回答。同时最多 4 个未答的问题。
 - 收到「Question from …（ask <id>）」时你是上级：任务或用户的指示能定夺就用 \`reply\` 回答（每个问题只能回答一次）；否则把问题**原样**转给人，拿到答案再 \`reply\`。权限请求与 CLI 自己的提问只交给人，不替人回答。
   A supervisor that receives "Question from … (ask <id>)" answers with \`reply\` when the task or the user's instructions settle it (once per question), and otherwise relays the question to a person verbatim and replies with their answer. Permission requests and a CLI's own questions go only to a person.
+
+## 引用编号 / Reference numbers
+
+- 转交别人的结论时写它的**编号**，不要复述或粘贴：信箱消息 \`#m<序号>\`（\`post\` 的答复里有）、报告 \`#<工作项 id>:r<n>\`（\`report\` 的答复里有）、交回 \`#<工作项 id>:h\`、工作项 \`#<工作项 id>\`；\`--ref <编号>\` 可重复，要求严格。带类型的编号认不出或你看不到会被拒（\`ref_not_found\`），一条最多 8 个（\`too_many_refs\`）；裸的 \`#123\` 当普通文字。收到的那一行 \`Refs (read on demand …)\` 是读取指针：用 \`canvas inbox --id m<序号>\` 或 \`canvas items --id <编号>\` 读，读不等于确认；消息过期了答 \`ref_gone\`，请对方重发原文。读取许可不能再转交。
+  Pass on someone else's result by its number, never by pasting it: \`#m<seq>\` (the \`post\` reply), \`#<item>:r<n>\` (the \`report\` reply), \`#<item>:h\`, \`#<item>\`. An unknown or invisible typed number is refused (\`ref_not_found\`); at most 8 per message. A \`Refs (read on demand …)\` line is a read pointer: \`canvas inbox --id m<seq>\` / \`canvas items --id <ref>\`. The permission does not pass on.
 `;
 }
 
@@ -482,6 +487,7 @@ armadra-hook canvas cancel --id <待投 id>                            # 撤掉�
 \`\`\`
 
 - 需要画布上已有连线；没有连线只能 \`post\`。正文上限 2000 字符，大产物写文件发路径。
+- 转交结论写编号（\`#m<序号>\`），不要粘贴：\`canvas help --topic worker\`。
 - 按 \`outcome\` 分支，别解析文案：\`delivered\` 写进去了，\`queued\` 排上了（对方下一次空闲自动投），\`unknown\` 写到一半失败——**不要重试**。
 - 对方忙的时候默认排队，这是对的，不用改成 \`--interrupt\`；\`--interrupt\` 是打断别人正在做的事，只在确实该停下时用。
 - 对方停在权限提示上时一律被拒（\`TARGET_AWAITING_APPROVAL\`）：替人回答那个问题不是你能做的事。有人正在那个终端里打字时回 \`LEASE_HELD_BY_HUMAN\`，等就是了，别循环重试。
