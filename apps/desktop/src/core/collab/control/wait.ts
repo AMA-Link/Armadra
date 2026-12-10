@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { AgentBlockReason } from "@armadra/shared";
 import { type AgentStatus, getAgentStatus } from "../../agent/status";
 import { evaluate } from "../../dependencies/evaluate";
 import {
@@ -112,6 +113,11 @@ export interface WaitAnswer {
   readonly nodeId: string;
   /** `blocked`：挂着的那条审批。 */
   readonly approvalId?: string;
+  /**
+   * `blocked` 且不是审批：提供方拒了这一轮（额度、限流、未登录，契约 §133）。
+   * 此时没有 `approvalId`，`reason` 是 `limit`。
+   */
+  readonly blockReason?: AgentBlockReason;
   /**
    * `failed` / `blocked` / `needsInput` 的原因码。成员启动失败（自动重试一次
    * 之后）是 `launch_failed`（契约 §52）。
@@ -404,6 +410,12 @@ function waiting(
   answer: (status: WaitStatus, extra?: Partial<WaitAnswer>) => WaitAnswer,
   status: AgentStatus | undefined,
 ): WaitAnswer {
+  if (status?.state === "blocked" && status.blockReason !== undefined) {
+    return answer("blocked", {
+      reason: "limit",
+      blockReason: status.blockReason,
+    });
+  }
   if (status?.state === "blocked") {
     return answer("blocked", {
       reason: "approval",
@@ -567,6 +579,12 @@ export async function wait(
   );
 }
 
+const LIMIT_PHRASES: Readonly<Record<AgentBlockReason, string>> = {
+  quota: "额度用尽",
+  rate_limited: "被限流",
+  auth: "没有登录",
+};
+
 function sentence(answer: WaitAnswer): string {
   switch (answer.status) {
     case "done":
@@ -580,7 +598,9 @@ function sentence(answer: WaitAnswer): string {
       }
       return `任务没有做完（${answer.reason ?? "failed"}）。`;
     case "blocked":
-      return "成员停在一个权限请求上，等人在画布或它的终端里回答；不要替人回答。";
+      return answer.blockReason === undefined
+        ? "成员停在一个权限请求上，等人在画布或它的终端里回答；不要替人回答。"
+        : `成员${LIMIT_PHRASES[answer.blockReason]}而停下，不是权限请求；不要重发任务，换人处理或上报给人。`;
     case "needsInput":
       return "成员在等人回一个问题。";
     default:

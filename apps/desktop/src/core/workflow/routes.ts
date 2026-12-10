@@ -230,7 +230,14 @@ export function workflowOperations(service: WorkflowService) {
       return {
         tasks: service
           .tasks(optional(boardId))
-          .map((run) => taskRowJson(run, service.stageOf(run), replyOf(run))),
+          .map((run) =>
+            taskRowJson(
+              run,
+              service.stageOf(run),
+              replyOf(run),
+              service.blockReasonOf(run),
+            ),
+          ),
       };
     },
     readReplies: (boardId: unknown) => ({
@@ -265,7 +272,12 @@ export function workflowOperations(service: WorkflowService) {
     retryTask: (taskId: string) => ({
       task: (() => {
         const run = service.retryTask(taskId);
-        return taskRowJson(run, service.stageOf(run));
+        return taskRowJson(
+          run,
+          service.stageOf(run),
+          null,
+          service.blockReasonOf(run),
+        );
       })(),
     }),
   };

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  type AgentBlockReason,
   WORK_ITEM_STAGES,
   type WorkItemReportState,
   type WorkItemStage,
@@ -41,6 +42,11 @@ export interface ItemStageFacts {
   readonly nodeIdle: boolean;
   /** 成员的收件箱里有没处理的未读。 */
   readonly unread: boolean;
+  /**
+   * 成员停在额度、限流或未登录上（`agent_status.block_reason`，契约 §133）。
+   * 没有这个字段按没有算。
+   */
+  readonly limit?: AgentBlockReason | null;
 }
 
 /**
@@ -51,7 +57,8 @@ export interface ItemStageFacts {
  *   2. `person/answer`：有待决问题；
  *   3. `person/review`：最近报告是 `ready`；
  *   4. `person/blocked` / `person/failed`：最近报告是 `blocked` / `failed`
- *      （任务行本身 `failed` 也算）；
+ *      （任务行本身 `failed` 也算）；成员停在额度 / 限流 / 未登录上（`limit`）也是
+ *      `person/blocked`（§133）；
  *   5. `working/queued`：还没起，或在排队；
  *   6. `idle`：最近报告是 `waiting`，或节点空闲且没有未读；
  *   7. `working`。
@@ -61,7 +68,9 @@ export function itemStage(facts: ItemStageFacts): WorkItemStage {
   if (facts.deliveryFailed) return "person/delivery";
   if (facts.attention) return "person/answer";
   if (facts.report === "ready") return "person/review";
-  if (facts.report === "blocked") return "person/blocked";
+  if (facts.report === "blocked" || (facts.limit ?? null) !== null) {
+    return "person/blocked";
+  }
   if (facts.report === "failed" || facts.runStatus === "failed") {
     return "person/failed";
   }
@@ -123,6 +132,7 @@ export function itemFacts(
       status.errored !== true &&
       status.interrupted !== true,
     unread: Number(unread.total) > 0,
+    limit: status?.state === "blocked" ? (status.blockReason ?? null) : null,
   };
 }
 
