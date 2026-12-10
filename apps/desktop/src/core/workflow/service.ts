@@ -584,6 +584,48 @@ export class WorkflowService {
     return taskRunsForBoard(this.database, boardId);
   }
 
+  /**
+   * 一个工作项的报告历史，编号大的在前（契约 §143）。`before` 给定时只取编号小于它
+   * 的；一次最多 {@link REPORTS_PAGE_MAX} 条。多取一条判断还有没有更早的。
+   */
+  reports(
+    taskId: unknown,
+    page: { before?: unknown; limit?: unknown } = {},
+  ): { reports: NumberedReport[]; hasMore: boolean } {
+    if (typeof taskId !== "string" || taskId === "") {
+      throw new DomainError(400, "bad_request", "taskId 不能缺。");
+    }
+    if (taskRun(this.database, taskId) === undefined) {
+      throw notFound("没有这个任务。");
+    }
+    const before = pageNumber(page.before, "before", 1);
+    const limit = Math.min(
+      pageNumber(page.limit, "limit", 1) ?? REPORTS_PAGE_DEFAULT,
+      REPORTS_PAGE_MAX,
+    );
+    const rows = this.database
+      .prepare(
+        "SELECT n, state, summary, at FROM work_item_reports " +
+          "WHERE task_id = ? AND (? IS NULL OR n < ?) ORDER BY n DESC LIMIT ?",
+      )
+      .all(taskId, before ?? null, before ?? null, limit + 1) as {
+      n: number;
+      state: string;
+      summary: string;
+      at: string;
+    }[];
+    return {
+      reports: rows.slice(0, limit).map((row) => ({
+        ref: `${taskId}:r${Number(row.n)}`,
+        n: Number(row.n),
+        state: row.state,
+        summary: row.summary,
+        at: row.at,
+      })),
+      hasMore: rows.length > limit,
+    };
+  }
+
   /** 一块画板上各次运行的汇合记录（契约 §138.5）。 */
   integrations(boardId: unknown): IntegrationWire[] {
     if (typeof boardId !== "string" || boardId === "") {
@@ -915,6 +957,32 @@ function templateName(raw: unknown, template: WorkflowDraft): string {
     throw new DomainError(400, "bad_request", "name 是 1–160 个字符。");
   }
   return raw.trim();
+}
+
+/** 报告历史一页的条数：缺省与上限（契约 §143）。 */
+const REPORTS_PAGE_DEFAULT = 10;
+const REPORTS_PAGE_MAX = 20;
+
+export interface NumberedReport {
+  readonly ref: string;
+  readonly n: number;
+  readonly state: string;
+  readonly summary: string;
+  readonly at: string;
+}
+
+/** 分页参数：缺省或空串当没给；给了就必须是不小于 `min` 的整数（旧路径的查询串是字符串）。 */
+function pageNumber(
+  value: unknown,
+  name: string,
+  min: number,
+): number | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  const parsed = typeof value === "string" ? Number(value) : value;
+  if (typeof parsed !== "number" || !Number.isInteger(parsed) || parsed < min) {
+    throw new DomainError(400, "bad_request", `${name} 必须是正整数。`);
+  }
+  return parsed;
 }
 
 function notFound(message: string): DomainError {

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   WORKFLOW_TASK_RUN_STATUSES,
+  WORK_ITEM_REPORT_STATES,
   WORK_ITEM_STAGES,
   workItemAttentionSchema,
   integrationRunSchema,
@@ -178,6 +179,47 @@ export const coordinator = {
         ...base,
         scope: "canvas:read",
         legacy: { method: "GET", path: "/api/workflows/tasks" },
+      }),
+    ),
+  /** 一个工作项的报告历史，编号大的在前（契约 §143）。 */
+  reports: oc
+    .input(
+      lazySchema(() =>
+        z.object({
+          taskId: z.string().min(1),
+          /** 只取编号小于它的。 */
+          before: z.coerce.number().int().positive().optional(),
+          /** 缺省 10，上限 20（更大的按 20）；旧路径的查询串是字符串，所以用 coerce。 */
+          limit: z.coerce.number().int().positive().optional(),
+        }),
+      ),
+    )
+    .output(
+      lazySchema(() =>
+        z.object({
+          reports: z.array(
+            z.object({
+              ref: z.string(),
+              n: z.number().int().positive(),
+              state: z.enum(WORK_ITEM_REPORT_STATES),
+              summary: z.string(),
+              at: z.string(),
+            }),
+          ),
+          hasMore: z.boolean(),
+        }),
+      ),
+    )
+    .errors(errors.pick("bad_request", "forbidden", "not_found"))
+    .meta(
+      meta({
+        since: "1.59",
+        contract: "§43.3",
+        scope: "canvas:read",
+        legacy: {
+          method: "GET",
+          path: "/api/workflows/tasks/{taskId}/reports",
+        },
       }),
     ),
   /** 一块画板上各次运行的汇合记录（契约 §138.5）。 */
