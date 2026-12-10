@@ -1,3 +1,4 @@
+import { interruptStoppedHelpers } from "../collab/helpers";
 import type { DatabaseSync } from "node:sqlite";
 import type { EventBus, WorkspaceEvent } from "../bus";
 import {
@@ -222,6 +223,8 @@ export class TaskWatch {
         this.cursors.delete(run.taskId);
         publishTask(database, this.options.publish(), run.taskId);
         settled += 1;
+        const context = this.options.collab?.();
+        if (context !== undefined) void interruptStoppedHelpers(context);
         try {
           this.options.onSettled?.(run, answer.status as "done" | "failed");
         } catch (error) {

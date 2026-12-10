@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type {
   AgentBlockReason,
+  HelperMode,
   WorkItemDelivery,
   WorkItemExpect,
   WorkItemReportState,
@@ -94,6 +95,10 @@ export interface IssueThread {
 export type Thread = PullThread | IssueThread;
 export type ThreadKind = Thread["kind"];
 
+/** 帮手的两种角色（契约 §140）：验证者只读快照，写者有自己的 worktree。 */
+export const HELPER_ROLES = ["verifier", "writer"] as const;
+export type HelperRole = (typeof HELPER_ROLES)[number];
+
 /** 报告历史最多留多少条（含最近一次）。 */
 export const MAX_REPORT_HISTORY = 20;
 /** 标题上限（字）。 */
@@ -140,6 +145,16 @@ export interface TaskRun {
   readonly delivery: WorkItemDelivery | null;
   /** 就地换模型的记录（迁移 0077），旧的在前；没换过是空数组。 */
   readonly modelChanges: readonly ModelChange[];
+  /** 这次任务允许成员加的帮手上限（迁移 0080）；空行是 `off`。 */
+  readonly helpers: HelperMode;
+  /** 这一行是帮手时的角色（迁移 0080）；成员行是 null。 */
+  readonly helperRole: HelperRole | null;
+  /** 帮手行指向加它的成员的那一行。 */
+  readonly parentTaskId: string | null;
+  /** 这次运行的根协调者节点；成员行为 null（取它的协调者）。 */
+  readonly rootNodeId: string | null;
+  /** 层级：成员 1，帮手 2。 */
+  readonly depth: number;
 }
 
 interface TaskRunRecord {
@@ -164,12 +179,17 @@ interface TaskRunRecord {
   expect_json: string | null;
   delivery_json: string | null;
   model_changes_json: string | null;
+  helpers: string | null;
+  helper_role: string | null;
+  parent_task_id: string | null;
+  root_node_id: string | null;
+  depth: number;
 }
 
 const COLUMNS =
   "task_id, coordinator_node_id, runner_id, node_id, status, started_at, ended_at, result_json, " +
   "title, origin_json, mandate_json, report_json, reports_json, attention_json, handback_json, stage, threads, " +
-  "run_id, expect_json, delivery_json, model_changes_json";
+  "run_id, expect_json, delivery_json, model_changes_json, helpers, helper_role, parent_task_id, root_node_id, depth";
 
 function parsed<T>(text: string | null): T | null {
   if (text === null) return null;
@@ -220,6 +240,15 @@ function taskRunOf(row: TaskRunRecord): TaskRun {
     expect: parsed<WorkItemExpect>(row.expect_json),
     delivery: parsed<WorkItemDelivery>(row.delivery_json),
     modelChanges: modelChangesOf(row.model_changes_json),
+    helpers:
+      row.helpers === "verifier" || row.helpers === "any" ? row.helpers : "off",
+    helperRole:
+      row.helper_role === "verifier" || row.helper_role === "writer"
+        ? row.helper_role
+        : null,
+    parentTaskId: row.parent_task_id,
+    rootNodeId: row.root_node_id,
+    depth: Number(row.depth) || 1,
   };
 }
 
@@ -352,6 +381,18 @@ export function recordTaskStart(
     readonly runId?: string | undefined;
     /** 交付要求、归属、基线与 worktree（迁移 0075）；派发时一次写入。 */
     readonly expect?: WorkItemExpect | undefined;
+    /** 这次任务允许成员加的帮手上限（迁移 0080，之后不改）。 */
+    readonly helpers?: HelperMode | undefined;
+    /** 这次运行的根协调者节点（迁移 0080）；成员行记派发它的节点。 */
+    readonly rootNodeId?: string | undefined;
+    /** 帮手行：角色、加它的成员的行与层级（迁移 0080）。 */
+    readonly helper?:
+      | {
+          readonly role: HelperRole;
+          readonly parentTaskId: string;
+          readonly depth: number;
+        }
+      | undefined;
   },
 ): { readonly inserted: boolean; readonly run: TaskRun } {
   const title = oneLine(task.title);
@@ -370,8 +411,9 @@ export function recordTaskStart(
   const changes = database
     .prepare(
       "INSERT OR IGNORE INTO workflow_task_runs (task_id, coordinator_node_id, runner_id, node_id, " +
-        "status, started_at, ended_at, result_json, title, origin_json, mandate_json, run_id, expect_json) " +
-        "VALUES (?, ?, ?, ?, 'running', ?, NULL, ?, ?, ?, ?, ?, ?)",
+        "status, started_at, ended_at, result_json, title, origin_json, mandate_json, run_id, expect_json, " +
+        "helpers, helper_role, parent_task_id, root_node_id, depth) " +
+        "VALUES (?, ?, ?, ?, 'running', ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .run(
       task.taskId,
@@ -385,6 +427,13 @@ export function recordTaskStart(
       JSON.stringify(mandate),
       task.runId ?? null,
       task.expect === undefined ? null : JSON.stringify(task.expect),
+      task.helpers === undefined || task.helpers === "off"
+        ? null
+        : task.helpers,
+      task.helper?.role ?? null,
+      task.helper?.parentTaskId ?? null,
+      task.rootNodeId ?? null,
+      task.helper?.depth ?? 1,
     );
   return {
     inserted: Number(changes.changes) > 0,
@@ -484,6 +533,88 @@ export function reopenTask(
   return Number(changes.changes) > 0;
 }
 
+/**
+ * 一个节点名下还在跑的帮手行（它是这些行的协调者，行上有 `helper_role`）。
+ */
+export function runningHelpersOf(
+  database: DatabaseSync,
+  memberNodeId: string,
+): TaskRun[] {
+  const rows = database
+    .prepare(
+      `SELECT ${COLUMNS} FROM workflow_task_runs WHERE coordinator_node_id = ? ` +
+        "AND helper_role IS NOT NULL AND status = 'running' ORDER BY started_at, rowid",
+    )
+    .all(memberNodeId) as unknown as TaskRunRecord[];
+  return rows.map(taskRunOf);
+}
+
+/**
+ * 一次运行里同时在跑的成员数（含帮手）：根协调者派出的成员行与它们的帮手行。
+ * 旧行没有 `root_node_id`，按协调者算。
+ */
+export function runningUnderRoot(
+  database: DatabaseSync,
+  rootNodeId: string,
+): number {
+  const row = database
+    .prepare(
+      "SELECT COUNT(*) AS n FROM workflow_task_runs WHERE status = 'running' AND " +
+        "(root_node_id = ? OR (root_node_id IS NULL AND helper_role IS NULL AND coordinator_node_id = ?))",
+    )
+    .get(rootNodeId, rootNodeId) as { n: number };
+  return Number(row.n);
+}
+
+/** 根协调者看得到的帮手行（帮手行的 `root_node_id` 是它）。 */
+export function helperRowsOfRoot(
+  database: DatabaseSync,
+  rootNodeId: string,
+): TaskRun[] {
+  const rows = database
+    .prepare(
+      `SELECT ${COLUMNS} FROM workflow_task_runs WHERE root_node_id = ? AND helper_role IS NOT NULL ` +
+        "ORDER BY started_at DESC, rowid DESC",
+    )
+    .all(rootNodeId) as unknown as TaskRunRecord[];
+  return rows.map(taskRunOf);
+}
+
+/** 刚被连带停掉、等着打断节点的帮手行；{@link takeStoppedHelpers} 取走。 */
+const stoppedHelpers: TaskRun[] = [];
+
+/** 取走（并清空）刚被连带停掉的帮手行：调用方打断它们的节点。 */
+export function takeStoppedHelpers(): TaskRun[] {
+  return stoppedHelpers.splice(0, stoppedHelpers.length);
+}
+
+/**
+ * 成员的行结束时，它名下还在跑的帮手行一并落 `stopped`（`result.result =
+ * "parent_ended"`，契约 §140）。答被停的行，调用方据此打断它们的节点。
+ */
+export function stopHelpersOf(
+  database: DatabaseSync,
+  parentTaskId: string,
+  now: number,
+): TaskRun[] {
+  const rows = database
+    .prepare(
+      `SELECT ${COLUMNS} FROM workflow_task_runs WHERE parent_task_id = ? AND status = 'running'`,
+    )
+    .all(parentTaskId) as unknown as TaskRunRecord[];
+  const stopped: TaskRun[] = [];
+  for (const row of rows) {
+    const changes = database
+      .prepare(
+        "UPDATE workflow_task_runs SET status = 'stopped', ended_at = ?, result_json = ? " +
+          "WHERE task_id = ? AND status = 'running'",
+      )
+      .run(now, JSON.stringify({ result: "parent_ended" }), row.task_id);
+    if (Number(changes.changes) > 0) stopped.push(taskRunOf(row));
+  }
+  return stopped;
+}
+
 /** 结束一次任务。只有还在 `running` 的才改，答有没有改到。 */
 export function finishTask(
   database: DatabaseSync,
@@ -512,7 +643,10 @@ export function finishTask(
       merged === undefined || merged === null ? null : JSON.stringify(merged),
       taskId,
     );
-  return Number(changes.changes) > 0;
+  const done = Number(changes.changes) > 0;
+  // 成员结束：它名下的帮手一并停（契约 §140）。
+  if (done) stoppedHelpers.push(...stopHelpersOf(database, taskId, now));
+  return done;
 }
 
 export function taskRunsFor(
@@ -618,6 +752,17 @@ export function taskRowJson(
     ...(run.modelChanges.length === 0
       ? {}
       : { modelChanges: run.modelChanges }),
+    ...(run.helperRole === null
+      ? run.helpers === "off"
+        ? {}
+        : { helpers: run.helpers }
+      : {
+          helper: {
+            role: run.helperRole,
+            parentTaskId: run.parentTaskId,
+            depth: run.depth,
+          },
+        }),
   };
 }
 
