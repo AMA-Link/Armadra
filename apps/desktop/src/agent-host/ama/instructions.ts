@@ -61,8 +61,8 @@ export function canvasToolNote(options: NoteOptions = {}): string {
 画布规则里的 \`armadra-hook canvas <动词>\`、\`armadra-hook context <动词>\`、\`armadra-hook browser <动词>\` 在这里是工具：\`canvas_<动词>\`、\`context_<动词>\`、\`browser_<动词>\`（动词里的 \`-\` 写成 \`_\`，如 \`canvas_open_agent\`）。直接调工具，不要在 shell 里跑 \`armadra-hook\`；参数名与命令行旗标相同。
 The \`armadra-hook canvas|context|browser <verb>\` commands in the canvas rules are tools here: \`canvas_<verb>\`, \`context_<verb>\`, \`browser_<verb>\` (\`-\` becomes \`_\`, e.g. \`canvas_open_agent\`). Call the tools instead of running \`armadra-hook\` in a shell; argument names are the flag names.${resourceNote}
 
-拆任务给别的 Agent：\`canvas_team\` 或 \`canvas_open_agent\`；成员的结论用 \`canvas_inbox\` 读、\`canvas_ack\` 确认；汇总写进 \`canvas_sticky\`。
-To split work, use \`canvas_team\` / \`canvas_open_agent\`; read members' results with \`canvas_inbox\`, acknowledge with \`canvas_ack\`, and write the summary with \`canvas_sticky\`.
+拆任务给别的 Agent：\`canvas_team\` 或 \`canvas_open_agent\`；成员的结论用 \`canvas_inbox\` 读、\`canvas_ack\` 确认；汇总写进 \`canvas_sticky\`。按文件或目标拆，不让两个成员改同一个文件：并行的写者用同一次 \`canvas_team\`（或 \`canvas_open_agent\` 带同一个 \`run\`），缺省各在自己的 worktree 里；只读成员写 \`access: "read"\`；用 \`owns\` 写明各自负责的路径、\`expect\` 写明做完是什么样。
+To split work, use \`canvas_team\` / \`canvas_open_agent\`; read members' results with \`canvas_inbox\`, acknowledge with \`canvas_ack\`, and write the summary with \`canvas_sticky\`. Split by file or target so no two members edit the same file: dispatch parallel writers in one \`canvas_team\` (or \`canvas_open_agent\` calls sharing a \`run\`) and each gets its own worktree by default; give read-only members \`access: "read"\`; state each member's paths with \`owns\` and what done looks like with \`expect\`.
 
 要把一件事交给某个 CLI 并等它的结果，用 \`task\`（\`agent\` 填 \`task\` 工具列出的 Agent；用户在设置里关掉的不在其中）：它在画布上起一个成员节点、把结果带回来。成员停在权限请求上时等人处理，不要替人回答。
 To hand one job to a CLI and wait for its result, use \`task\` with \`agent\` set to one the tool lists (agents the user switched off are not listed): it opens a member node on the board and brings the result back. When the member waits on a permission request, a person answers it — never you.

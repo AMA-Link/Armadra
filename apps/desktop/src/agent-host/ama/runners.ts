@@ -89,6 +89,37 @@ function tierArg(request: SubagentRunRequest): Record<string, JsonValue> {
   return typeof tier === "string" && tier !== "" ? { tier } : {};
 }
 
+/**
+ * 派发声明（设计稿 §2.1、§3.1）：`SubagentRunRequest` 的 `expect`（字符串数组）、
+ * `owns`、`run`、`isolation === "worktree"` 原样转成同名参数。探测式：这些字段在
+ * 当前的 ama 类型里还没有，缺了就不传，核心照旧同目录、不校验；等 @armadra/agent
+ * 加上之后这里不用再改。
+ */
+function deliveryArgs(request: SubagentRunRequest): Record<string, JsonValue> {
+  const present = request as {
+    readonly expect?: unknown;
+    readonly owns?: unknown;
+    readonly run?: unknown;
+    readonly isolation?: unknown;
+  };
+  const texts = (value: unknown): string[] =>
+    Array.isArray(value)
+      ? value.filter(
+          (entry): entry is string => typeof entry === "string" && entry !== "",
+        )
+      : [];
+  const expect = texts(present.expect);
+  const owns = texts(present.owns);
+  return {
+    ...(expect.length === 0 ? {} : { expect }),
+    ...(owns.length === 0 ? {} : { owns }),
+    ...(typeof present.run === "string" && present.run !== ""
+      ? { run: present.run }
+      : {}),
+    ...(present.isolation === "worktree" ? { worktree: "auto" } : {}),
+  };
+}
+
 /** ama's permission mode → the canvas CLI's (§5.3's table). */
 export function canvasMode(mode: PermissionMode): string {
   switch (mode) {
@@ -418,13 +449,18 @@ export function canvasRunner(agentId: string, deps: RunnerDeps): HostRunner {
         name: `${agentId.replace(/^custom:/, "")} · ${shortId}`.slice(0, 80),
         ...(request.model === undefined ? {} : { model: request.model }),
         ...tierArg(request),
+        ...deliveryArgs(request),
       };
       const mode = canvasMode(request.mode);
       // What the core may turn down, each with its own code; dropping one is
       // never wider than keeping it (§5.3).
       const optional: Record<string, JsonValue> = {
         ...(mode === "default" ? {} : { "permission-mode": mode }),
-        ...(request.cwd === undefined || request.cwd === ""
+        // 要自己的 worktree 时不传目录：成员的终端开在检出里（`--cwd` 与
+        // `--worktree` 互斥）。
+        ...(request.cwd === undefined ||
+        request.cwd === "" ||
+        args.worktree === "auto"
           ? {}
           : { cwd: request.cwd }),
         ...(request.resume === undefined || request.resume === ""
