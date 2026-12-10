@@ -29,6 +29,7 @@ import {
   setDockIcon,
 } from "./branding";
 import { deviceName, issueCoreTicket } from "./core-ticket";
+import { bindDriveChannel } from "./drive-channel";
 import { CoreSession } from "../shell-core/core-session";
 import {
   DesktopLifecycle,
@@ -493,12 +494,11 @@ async function start(): Promise<void> {
     // The downloads directory is Electron's answer, and only this file is in
     // a position to ask: a download a PERSON started goes there rather than
     // into the agent's staging queue (`shell-core/browser/downloads.ts`).
-    installBrowser(dataDir(), app.getPath("downloads")).catch((error) => {
-      process.stderr.write(
-        `Browser drive channel unavailable: ${error instanceof Error ? error.message : error}\n`,
-      );
-      return undefined;
-    }),
+    bindDriveChannel(
+      (downloads) => installBrowser(dataDir(), downloads),
+      () => app.getPath("downloads"),
+      (message) => process.stderr.write(message),
+    ),
   ]);
   // core 拿不到 `safeStorage`，封与解经 fork 的 IPC 问这里（W-SECRETS）。
   setSecretChannel(secrets);
