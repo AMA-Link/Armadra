@@ -72,7 +72,9 @@ async function openIntegration(page) {
     "设置按钮",
   );
   await page.clickOn(
-    `return [...document.querySelectorAll('[role="dialog"] button, [role="dialog"] a')].find((b) => b.textContent.trim() === "Agent CLI");`,
+    // 导航行尾会在 Agent 查询回来后追加待处理计数徽标（textContent 变成「Agent CLI3」），
+    // 按文本全等找会在徽标出现后永远找不到；按 aria-label 找，不受徽标影响。
+    `return [...document.querySelectorAll('[role="dialog"] button, [role="dialog"] a')].find((b) => (b.getAttribute("aria-label") ?? b.textContent.trim()) === "Agent CLI");`,
     "Agent CLI 页",
   );
   await openClaude(page);
