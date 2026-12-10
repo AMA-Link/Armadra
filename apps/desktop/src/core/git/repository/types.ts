@@ -300,6 +300,19 @@ export type RepositoryAction =
       readonly slugs: readonly string[];
       readonly carry: boolean;
       readonly reuse: readonly string[];
+    }
+  /**
+   * Core-internal (never in the HTTP schema): merge one member branch's tip into
+   * the integration checkout in a single action — `merge --no-ff`, and on
+   * conflict collect the files and `merge --abort` — so the integration branch is
+   * never left half-merged. The result is on `Operation.outcome`
+   * (`merge-branch.ts`).
+   */
+  | {
+      readonly kind: "mergeBranch";
+      readonly targetOid: string;
+      /** The member branch the tip belongs to; only used in the merge message. */
+      readonly branch: string;
     };
 
 /* --------------------------------- records -------------------------------- */
