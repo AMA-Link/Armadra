@@ -106,7 +106,7 @@ function fake(
 }
 
 const isNode = (c: InstallCommand) =>
-  c.program.endsWith("node") && c.args[0] === "--version";
+  /node(\.exe)?$/.test(c.program) && c.args[0] === "--version";
 const isVersion = (c: InstallCommand) =>
   c.program.includes("demo-cli") && c.args[0] === "--version";
 
