@@ -42,6 +42,7 @@ export const SCOPES = [
   "updates:read",
   "identity:read",
   "identity:manage",
+  "host:execute",
 ] as const;
 
 export type Scope = (typeof SCOPES)[number];
