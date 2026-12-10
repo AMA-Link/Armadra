@@ -279,7 +279,12 @@ async function pickModel(name: string) {
 
 /** 当前选中的模型名：读操作行上「模型 · 思考强度」的触发器。 */
 async function checkedModel(): Promise<string | null> {
-  return (await screen.findByLabelText("模型")).textContent;
+  const trigger = (await screen.findByLabelText("模型")).cloneNode(
+    true,
+  ) as HTMLElement;
+  // 触发器前面有本会话 Agent 的头像（字母不算模型名）。
+  trigger.querySelector("[data-slot=avatar]")?.remove();
+  return trigger.textContent;
 }
 
 afterEach(() => {
@@ -310,7 +315,21 @@ async function sendPrompt(value: string) {
   return api.prompt.mock.calls.at(-1)?.[2] as string;
 }
 
-const emptyHint = "向它说第一句话";
+/** 空状态：Agent 的显示名（头像之下没有说明文字）。 */
+const emptyHint = "Codex";
+
+describe("SessionView 空状态与输入占位", () => {
+  it("没有任何回合：头像与名字居中，没有说明文字；输入框占位指出下一步", async () => {
+    render(<SessionView nodeId="n1" data={data} />);
+    await screen.findByText(emptyHint);
+    const empty = document.querySelector("[data-slot=acp-empty]");
+    expect(empty?.querySelector("[data-agent=codex]")).not.toBeNull();
+    expect(empty?.textContent).toBe("CCodex");
+    expect(
+      (screen.getByLabelText("消息") as HTMLTextAreaElement).placeholder,
+    ).toBe("给 Codex 发消息");
+  });
+});
 
 describe("SessionView turn reconciliation (§39.9)", () => {
   it("confirms a turn whose request was lost on the way and draws its real outcome", async () => {
@@ -802,7 +821,7 @@ describe("SessionView", () => {
       );
     });
     view = render(<SessionView nodeId="n1" data={fresh} />);
-    expect(await screen.findByText("向它说第一句话")).toBeTruthy();
+    expect(await screen.findByText(emptyHint)).toBeTruthy();
     expect(document.querySelector('[data-slot="acp-loading"]')).toBeNull();
   });
 
