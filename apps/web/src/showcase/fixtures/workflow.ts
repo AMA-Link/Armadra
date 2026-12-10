@@ -45,6 +45,10 @@ const REVIEW: WorkflowDraft = {
       prompt:
         "审查 {{branch}} 上 apps/desktop 的改动，结论 canvas post 给 lead",
       after: [],
+      expect: {
+        commit: true,
+        files: ["apps/desktop/src/**", "docs/review.md"],
+      },
     },
     {
       id: "summary",
@@ -53,6 +57,7 @@ const REVIEW: WorkflowDraft = {
       from: ["frontend", "backend"],
       prompt: "把两份结论合成一张便签，列出必须改的",
       after: ["frontend", "backend"],
+      integrate: { check: true },
     },
     { id: "merge", kind: "gate", label: "合并前人工确认", after: ["summary"] },
   ],
