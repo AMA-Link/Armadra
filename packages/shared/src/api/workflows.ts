@@ -45,6 +45,9 @@ export const WORKFLOW_LIMITS = {
   verifyChecklist: 16,
   verifyItem: 300,
   maxRetries: 3,
+  expectFiles: 16,
+  expectFile: 300,
+  integrateInto: 200,
   verdictIssues: 16,
   verdictIssue: 500,
 } as const;
@@ -147,6 +150,65 @@ export const workflowContractSchema = lazySchema(() =>
   }),
 );
 
+/** 步骤的交付要求（契约 §142）：三项都是空的拒绝，要关掉就写 null。 */
+export const workflowStepExpectSchema = lazySchema(() =>
+  z
+    .object({
+      commit: z.boolean().nullish(),
+      files: z
+        .array(
+          z
+            .string()
+            .min(1)
+            .max(WORKFLOW_LIMITS.expectFile)
+            .refine(
+              (file) =>
+                !file.startsWith("/") &&
+                !/^[A-Za-z]:/.test(file) &&
+                !file.replace(/\\/g, "/").split("/").includes(".."),
+              { message: "files are relative paths without .." },
+            ),
+        )
+        .max(WORKFLOW_LIMITS.expectFiles)
+        .nullish(),
+      note: z.boolean().nullish(),
+    })
+    .refine(
+      (expect) =>
+        expect.commit === true ||
+        expect.note === true ||
+        (expect.files?.length ?? 0) > 0,
+      {
+        message: "expect needs commit, files or note; use null to turn it off",
+      },
+    ),
+);
+
+/** `collect` 触发汇合（契约 §142）。 */
+export const workflowIntegrateSchema = lazySchema(() =>
+  z.object({
+    into: z
+      .string()
+      .min(1)
+      .max(WORKFLOW_LIMITS.integrateInto)
+      .refine(
+        (name) =>
+          !/[\s~^:?*[\\\u0000-\u001f\u007f]/.test(name) &&
+          !name.includes("..") &&
+          !name.startsWith("/") &&
+          !name.startsWith("-") &&
+          !name.endsWith("/") &&
+          !name.endsWith(".lock"),
+        { message: "into is not a valid branch name" },
+      )
+      .nullish(),
+    check: z.boolean().nullish(),
+  }),
+);
+
+/** `role.worktree` 的保留值：每次运行为这个角色建一条独占的检出。 */
+export const WORKFLOW_WORKTREE_AUTO = "auto";
+
 export const workflowPromptStepSchema = lazySchema(() =>
   z.object({
     id: workflowId,
@@ -154,6 +216,7 @@ export const workflowPromptStepSchema = lazySchema(() =>
     role: workflowId,
     prompt: promptText,
     after,
+    expect: workflowStepExpectSchema.nullish(),
   }),
 );
 
@@ -172,6 +235,7 @@ export const workflowCollectStepSchema = lazySchema(() =>
       .min(0)
       .max(WORKFLOW_LIMITS.maxRetries)
       .nullish(),
+    integrate: workflowIntegrateSchema.nullish(),
   }),
 );
 
@@ -279,8 +343,87 @@ export const workflowDraftSchema = lazySchema(() =>
         }
       });
       if (hasCycle(draft.steps)) issue("after has a cycle", ["steps"]);
+      checkIntegrate(draft, issue);
     }),
 );
+
+type DraftLike = {
+  roles: {
+    id: string;
+    worktree?: string | null | undefined;
+    permissionMode?: string | null | undefined;
+  }[];
+  steps: (
+    | {
+        id: string;
+        kind: "prompt";
+        role: string;
+        expect?: { commit?: boolean | null | undefined } | null | undefined;
+      }
+    | {
+        id: string;
+        kind: "collect";
+        from: string[];
+        integrate?: { into?: string | null | undefined } | null | undefined;
+      }
+    | { id: string; kind: "gate" }
+  )[];
+};
+
+/** `collect.integrate` 的模板级规则；与 core `draft.ts::checkIntegrate` 同一份。 */
+function checkIntegrate(
+  draft: DraftLike,
+  issue: (message: string, path: (string | number)[]) => void,
+): void {
+  const roleOf = new Map(draft.roles.map((role) => [role.id, role]));
+  const collects = draft.steps.flatMap((step, index) =>
+    step.kind === "collect" && step.integrate != null ? [{ step, index }] : [],
+  );
+  if (
+    new Set(collects.map(({ step }) => step.integrate?.into ?? "")).size > 1
+  ) {
+    issue("all integrate.into in a template must be equal", ["steps"]);
+  }
+  for (const { step, index } of collects) {
+    const seen = new Set<string>();
+    let merged = 0;
+    for (const id of step.from) {
+      const source = draft.steps.find((entry) => entry.id === id);
+      if (source?.kind !== "prompt" || source.expect === null) continue;
+      const role = roleOf.get(source.role);
+      if (role === undefined) continue;
+      const explicit = source.expect?.commit === true;
+      const byDefault =
+        source.expect === undefined &&
+        role.worktree != null &&
+        role.permissionMode !== "plan";
+      if (!explicit && !byDefault) continue;
+      merged += 1;
+      const path = ["steps", index, "from"];
+      if (role.worktree == null)
+        issue(`role ${role.id} needs "worktree": "auto"`, path);
+      if (role.permissionMode === "plan")
+        issue(`role ${role.id} is read-only`, path);
+      if (seen.has(role.id)) issue(`role ${role.id} appears twice`, path);
+      seen.add(role.id);
+      if (
+        role.worktree != null &&
+        role.worktree !== WORKFLOW_WORKTREE_AUTO &&
+        draft.roles.some(
+          (other) => other.id !== role.id && other.worktree === role.worktree,
+        )
+      ) {
+        issue(`worktree of role ${role.id} is shared`, path);
+      }
+    }
+    if (merged === 0)
+      issue("integrate needs a committing prompt step in from", [
+        "steps",
+        index,
+        "integrate",
+      ]);
+  }
+}
 
 function hasCycle(
   steps: readonly { readonly id: string; readonly after: readonly string[] }[],
@@ -385,6 +528,29 @@ export const workflowStepVerdictSchema = lazySchema(() =>
   }),
 );
 
+export const workflowStepDeliverySchema = lazySchema(() =>
+  z.object({
+    item: z.string(),
+    headOid: z.string().nullable(),
+    warnings: z.number().int().min(0),
+  }),
+);
+
+export const workflowStepIntegrationSchema = lazySchema(() =>
+  z.object({
+    run: z.string(),
+    branch: z.string(),
+    head: z.string(),
+    status: z.enum(["merged", "partial", "conflicted"]),
+    merged: z.number().int().min(0),
+    total: z.number().int().min(0),
+    check: z
+      .object({ exitCode: z.number().int().nullable(), timedOut: z.boolean() })
+      .nullable(),
+    waived: z.boolean(),
+  }),
+);
+
 export const workflowRunStepSchema = lazySchema(() =>
   z.object({
     stepId: z.string(),
@@ -402,6 +568,9 @@ export const workflowRunStepSchema = lazySchema(() =>
     round: z.number().int().min(0).optional(),
     /** 最近一次验证结论；旧服务器不带。 */
     verdict: workflowStepVerdictSchema.nullable().optional(),
+    /** 交付结果与汇合结果（契约 §142）；没有就不带。 */
+    delivery: workflowStepDeliverySchema.optional(),
+    integration: workflowStepIntegrationSchema.optional(),
   }),
 );
 

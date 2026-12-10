@@ -1,7 +1,12 @@
 import { globsOverlap, validateOwnsGlob } from "@armadra/agent/workflow";
 import { DomainError } from "../workspaces/support";
 import { STEP_NOTE_RESERVE } from "./contract";
+import { effectiveExpect, integratedSteps } from "./step-spec";
 import {
+  type CollectIntegrate,
+  type PromptStep,
+  type StepExpect,
+  WORKFLOW_WORKTREE_AUTO,
   WORKFLOW_TIERS,
   type WorkflowContract,
   type WorkflowTier,
@@ -185,6 +190,18 @@ export function parseDraft(raw: unknown, rules: DraftRules): WorkflowDraft {
     draft.source === undefined || draft.source === null
       ? undefined
       : parseSource(draft.source);
+  const parsed: WorkflowDraft = {
+    version: 2,
+    title,
+    ...(description === null ? {} : { description }),
+    params,
+    roles,
+    links,
+    steps,
+    ...(contract === undefined ? {} : { contract }),
+    ...(source === undefined ? {} : { source }),
+  };
+  checkIntegrate(parsed);
   return {
     // 格式号：读 ≥ 1 的都认，写恒为 2（模板修订号只在 `workflow_templates.version` 列）。
     version: 2,
@@ -408,7 +425,8 @@ function parseStep(raw: unknown, where: string): WorkflowStep {
   const id = identifier(entry.id, `${where}.id`);
   const after = ids(entry.after, `${where}.after`);
   switch (entry.kind) {
-    case "prompt":
+    case "prompt": {
+      const expect = parseExpect(entry.expect, `${where}.expect`);
       return {
         id,
         kind: "prompt",
@@ -419,7 +437,9 @@ function parseStep(raw: unknown, where: string): WorkflowStep {
           WORKFLOW_LIMITS.prompt,
         ) as string,
         after,
+        ...(expect === undefined ? {} : { expect }),
       };
+    }
     case "collect": {
       const from = ids(entry.from, `${where}.from`);
       if (from.length === 0) throw invalidDraft(`${where}.from 至少要一项。`);
@@ -445,6 +465,7 @@ function parseStep(raw: unknown, where: string): WorkflowStep {
         }
         maxRetries = value;
       }
+      const integrate = parseIntegrate(entry.integrate, `${where}.integrate`);
       return {
         id,
         kind: "collect",
@@ -458,6 +479,7 @@ function parseStep(raw: unknown, where: string): WorkflowStep {
         after,
         ...(verify === undefined ? {} : { verify }),
         ...(maxRetries === undefined ? {} : { maxRetries }),
+        ...(integrate === undefined ? {} : { integrate }),
       };
     }
     case "gate":
@@ -469,6 +491,173 @@ function parseStep(raw: unknown, where: string): WorkflowStep {
       };
     default:
       throw invalidDraft(`${where}.kind 只能是 prompt / collect / gate。`);
+  }
+}
+
+// eslint-disable-next-line no-control-regex -- 有意匹配控制字符以拒绝它们
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+/** `expect.files` 的一条：工作区内的相对路径，不含 `..` 与控制字符。 */
+function expectFile(raw: unknown, where: string): string {
+  if (typeof raw !== "string") throw invalidDraft(`${where} 必须是字符串。`);
+  const value = raw.trim().replace(/\\/g, "/");
+  if (
+    value === "" ||
+    [...value].length > WORKFLOW_LIMITS.expectFile ||
+    CONTROL.test(value) ||
+    value.startsWith("/") ||
+    /^[A-Za-z]:/.test(value) ||
+    value.split("/").includes("..")
+  ) {
+    throw invalidDraft(
+      `${where} 是工作区内的相对路径（不含 ..，不是绝对路径，最多 ${WORKFLOW_LIMITS.expectFile} 字）。`,
+    );
+  }
+  return value;
+}
+
+/** `expect`：没写 → `undefined`；`null` 原样保留（关掉缺省）；三项全空拒绝。 */
+function parseExpect(
+  raw: unknown,
+  where: string,
+): StepExpect | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  const entry = object(raw, where);
+  for (const key of ["commit", "note"] as const) {
+    const value = entry[key];
+    if (value !== undefined && value !== null && typeof value !== "boolean") {
+      throw invalidDraft(`${where}.${key} 必须是布尔值。`);
+    }
+  }
+  const files =
+    entry.files === undefined || entry.files === null
+      ? []
+      : array(entry.files, `${where}.files`, WORKFLOW_LIMITS.expectFiles).map(
+          (file, index) => expectFile(file, `${where}.files[${index}]`),
+        );
+  const unique = [...new Set(files)];
+  const commit = entry.commit === true;
+  const note = entry.note === true;
+  if (!commit && !note && unique.length === 0) {
+    throw invalidDraft(
+      `${where} 三项（commit / files / note）都是空的；要关掉就写 null。`,
+    );
+  }
+  return {
+    ...(commit ? { commit: true } : {}),
+    ...(unique.length === 0 ? {} : { files: unique }),
+    ...(note ? { note: true } : {}),
+  };
+}
+
+/** 集成分支名：不含空白、控制字符、`..`、`~^:?*[\`，不以 `/` `-` 开头。 */
+function integrateInto(raw: unknown, where: string): string {
+  if (typeof raw !== "string" || raw === "") {
+    throw invalidDraft(`${where} 必须是非空字符串。`);
+  }
+  if (
+    [...raw].length > WORKFLOW_LIMITS.integrateInto ||
+    /\s/.test(raw) ||
+    CONTROL.test(raw) ||
+    raw.includes("..") ||
+    /[~^:?*[\\]/.test(raw) ||
+    raw.startsWith("/") ||
+    raw.startsWith("-") ||
+    raw.endsWith("/") ||
+    raw.endsWith(".lock")
+  ) {
+    throw invalidDraft(`${where} 不是合法的分支名。`);
+  }
+  return raw;
+}
+
+function parseIntegrate(
+  raw: unknown,
+  where: string,
+): CollectIntegrate | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  const entry = object(raw, where);
+  const check = entry.check;
+  if (check !== undefined && check !== null && typeof check !== "boolean") {
+    throw invalidDraft(`${where}.check 必须是布尔值。`);
+  }
+  const into =
+    entry.into === undefined || entry.into === null
+      ? undefined
+      : integrateInto(entry.into, `${where}.into`);
+  return {
+    ...(into === undefined ? {} : { into }),
+    ...(check === true ? { check: true } : {}),
+  };
+}
+
+/** 带 `integrate` 的模板级校验：被汇合的角色各有独占的 worktree，分支名一致。 */
+function checkIntegrate(draft: WorkflowDraft): void {
+  const collects = draft.steps.flatMap((step, index) =>
+    step.kind === "collect" && step.integrate != null ? [{ step, index }] : [],
+  );
+  if (collects.length === 0) return;
+  const intos = new Set(collects.map(({ step }) => step.integrate?.into ?? ""));
+  if (intos.size > 1) {
+    throw invalidDraft(
+      "同一份模板里所有 integrate.into 必须相同（一次运行只有一条集成分支）。",
+    );
+  }
+  const roleOf = new Map(draft.roles.map((role) => [role.id, role]));
+  const shared = new Map<string, string[]>();
+  for (const role of draft.roles) {
+    if (role.worktree == null || role.worktree === WORKFLOW_WORKTREE_AUTO) {
+      continue;
+    }
+    shared.set(role.worktree, [...(shared.get(role.worktree) ?? []), role.id]);
+  }
+  for (const { step, index } of collects) {
+    const where = `steps[${index}]`;
+    // 显式要求提交、角色却没有独占检出的：先于「至少一个」报，带上改法。
+    for (const id of step.from) {
+      const source = draft.steps.find((entry) => entry.id === id);
+      if (source?.kind !== "prompt" || source.expect?.commit !== true) continue;
+      const role = roleOf.get(source.role);
+      if (role?.worktree == null) {
+        throw invalidDraft(
+          `${where} 汇合的步骤 \`${id}\` 要求提交，但角色 \`${source.role}\` 没有写 worktree；写 "worktree": "auto" 让它有自己的检出。`,
+        );
+      }
+    }
+    const merged = integratedSteps(draft, step);
+    if (merged.length === 0) {
+      throw invalidDraft(
+        `${where}.integrate 的 from 里至少要有一个要求提交（expect.commit）的 prompt 步骤，且它的角色要有自己的检出（"worktree": "auto"）。`,
+      );
+    }
+    const seen = new Set<string>();
+    for (const source of merged) {
+      const role = roleOf.get(source.role) as WorkflowDraft["roles"][number];
+      if (seen.has(role.id)) {
+        throw invalidDraft(
+          `${where} 汇合的步骤里角色 \`${role.id}\` 出现了不止一次；一个角色在一次汇合里只能有一个步骤。`,
+        );
+      }
+      seen.add(role.id);
+      if (role.permissionMode === "plan") {
+        throw invalidDraft(
+          `${where} 汇合的角色 \`${role.id}\` 是只读（plan），没有东西可合。`,
+        );
+      }
+      if (role.worktree == null) {
+        throw invalidDraft(
+          `${where} 汇合的角色 \`${role.id}\` 没有写 worktree；写 "worktree": "auto" 让它有自己的检出。`,
+        );
+      }
+      const holders = shared.get(role.worktree) ?? [];
+      if (role.worktree !== WORKFLOW_WORKTREE_AUTO && holders.length > 1) {
+        throw invalidDraft(
+          `${where} 汇合的角色 \`${role.id}\` 的 worktree \`${role.worktree}\` 还被 ${holders.filter((id) => id !== role.id).join("、")} 用着；每个被汇合的角色要独占一条。`,
+        );
+      }
+    }
   }
 }
 

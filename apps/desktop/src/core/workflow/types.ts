@@ -39,6 +39,11 @@ export const WORKFLOW_LIMITS = {
   verifyChecklist: 16,
   verifyItem: 300,
   maxRetries: 3,
+  /** `expect.files` 的条数与单条长度（与 `--expect files=` 同一份限额）。 */
+  expectFiles: 16,
+  expectFile: 300,
+  /** `collect.integrate.into` 的长度。 */
+  integrateInto: 200,
   /** 草案 JSON 序列化之后的字节上限。 */
   draftBytes: 64 * 1024,
 } as const;
@@ -52,6 +57,9 @@ export interface WorkflowParam {
   readonly label?: string | null;
   readonly default?: string | null;
 }
+
+/** `role.worktree` 的保留值：每次运行为这个角色建一条独占的检出。 */
+export const WORKFLOW_WORKTREE_AUTO = "auto";
 
 export interface WorkflowRole {
   readonly id: string;
@@ -83,12 +91,28 @@ export interface WorkflowLink {
   readonly role: "peer" | "supervises";
 }
 
+/** `prompt` 步骤的交付要求（契约 §142）；形状同 `canvas team` 的 `expect=`。 */
+export interface StepExpect {
+  readonly commit?: boolean;
+  /** ≤ 16 条、每条 ≤ 300 字、工作区内相对路径。 */
+  readonly files?: readonly string[];
+  readonly note?: boolean;
+}
+
+/** `collect` 触发汇合：`into` 缺省 `armadra/<wf-运行 id>`，`check` 缺省 `false`。 */
+export interface CollectIntegrate {
+  readonly into?: string | null;
+  readonly check?: boolean;
+}
+
 export interface PromptStep {
   readonly id: string;
   readonly kind: "prompt";
   readonly role: string;
   readonly prompt: string;
   readonly after: readonly string[];
+  /** 没写：这一步没有工作项；`null`：显式关掉缺省的 `commit`。 */
+  readonly expect?: StepExpect | null;
 }
 
 export interface CollectStep {
@@ -101,6 +125,8 @@ export interface CollectStep {
   readonly verify?: WorkflowVerify | null;
   /** 0–3，缺省 2，只能随 `verify`。 */
   readonly maxRetries?: number | null;
+  /** 没写：只收产出，不汇合。 */
+  readonly integrate?: CollectIntegrate | null;
 }
 
 export interface GateStep {
@@ -182,8 +208,33 @@ export interface StepOutput {
   readonly target: string;
 }
 
+/** 一步的交付结果（契约 §142）。 */
+export interface StepDelivery {
+  readonly item: string;
+  readonly headOid: string | null;
+  readonly warnings: number;
+}
+
+/** 一步的汇合结果：从 `integration_runs` / `integration_items` 现读现填。 */
+export interface StepIntegration {
+  readonly run: string;
+  readonly branch: string;
+  readonly head: string;
+  readonly status: "merged" | "partial" | "conflicted";
+  readonly merged: number;
+  readonly total: number;
+  readonly check: {
+    readonly exitCode: number | null;
+    readonly timedOut: boolean;
+  } | null;
+  /** 人批准了带着缺口继续。 */
+  readonly waived: boolean;
+}
+
 export interface StepOutcome {
   readonly outputs?: readonly StepOutput[];
+  readonly delivery?: StepDelivery;
+  readonly integration?: StepIntegration;
   readonly decision?: GateDecision;
   readonly note?: string;
   /** `collect` 通过验证时的结论。 */

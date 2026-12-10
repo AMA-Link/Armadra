@@ -401,3 +401,222 @@ describe("params", () => {
     ).toThrow(expect.objectContaining({ code: "prompt_too_long" }));
   });
 });
+
+/* ------------------------- 步骤交付与汇合（契约 §142） ------------------------- */
+
+function integrating(): Record<string, unknown> {
+  return {
+    version: 2,
+    title: "并行实现",
+    roles: [
+      { id: "api", agentId: "claude", worktree: "auto" },
+      { id: "ui", agentId: "claude", worktree: "auto" },
+      { id: "lead", agentId: "claude" },
+    ],
+    steps: [
+      { id: "a", kind: "prompt", role: "api", prompt: "做 API" },
+      { id: "u", kind: "prompt", role: "ui", prompt: "做 UI" },
+      {
+        id: "c",
+        kind: "collect",
+        role: "lead",
+        from: ["a", "u"],
+        after: ["a", "u"],
+        prompt: "汇总",
+        integrate: { check: true },
+      },
+    ],
+  };
+}
+
+function withStep(
+  patch: (draft: Record<string, unknown>) => void,
+): Record<string, unknown> {
+  const draft = integrating();
+  patch(draft);
+  return draft;
+}
+
+type Loose = Record<string, unknown> & {
+  steps: Record<string, unknown>[];
+  roles: Record<string, unknown>[];
+};
+
+describe("step expect and collect.integrate", () => {
+  it("accepts the integrating sample and defaults commit for sourced steps", async () => {
+    const draft = parseDraft(integrating(), RULES);
+    expect(draft.steps[2]).toMatchObject({ integrate: { check: true } });
+    const { effectiveExpect, integratedSteps } = await import("./step-spec");
+    const [a, u] = draft.steps;
+    expect(effectiveExpect(draft, a as never)).toEqual({ commit: true });
+    expect(effectiveExpect(draft, u as never)).toEqual({ commit: true });
+    expect(integratedSteps(draft, draft.steps[2] as never)).toHaveLength(2);
+  });
+
+  it("keeps old drafts byte-identical: no expect or integrate written back", () => {
+    const draft = parseDraft(sample(), RULES);
+    for (const step of draft.steps) {
+      expect(step).not.toHaveProperty("expect");
+      expect(step).not.toHaveProperty("integrate");
+    }
+  });
+
+  it("explicit expect null turns the default off", async () => {
+    const draft = parseDraft(
+      withStep((value) => {
+        (value as Loose).steps[1] = {
+          id: "u",
+          kind: "prompt",
+          role: "ui",
+          prompt: "做 UI",
+          expect: null,
+        };
+        (value as Loose).steps[2] = {
+          ...(value as Loose).steps[2],
+          from: ["a"],
+          after: ["a", "u"],
+        };
+      }),
+      RULES,
+    );
+    const { effectiveExpect } = await import("./step-spec");
+    expect(draft.steps[1]).toMatchObject({ expect: null });
+    expect(effectiveExpect(draft, draft.steps[1] as never)).toBeUndefined();
+  });
+
+  it("checks expect shape and limits", () => {
+    const bad = (expectValue: unknown, fragment: string) => {
+      const draft = integrating() as Loose;
+      draft.steps[0] = { ...draft.steps[0], expect: expectValue };
+      expect(() => parseDraft(draft, RULES), fragment).toThrow(fragment);
+    };
+    bad({}, "都是空的");
+    bad({ commit: false, files: [], note: false }, "都是空的");
+    bad({ commit: "yes" }, "布尔");
+    bad({ files: ["/etc/passwd"] }, "相对路径");
+    bad({ files: ["../x"] }, "相对路径");
+    bad({ files: ["a\u0000b"] }, "相对路径");
+    bad({ files: Array.from({ length: 17 }, (_, i) => `f${i}`) }, "最多 16");
+    bad({ files: ["x".repeat(301)] }, "相对路径");
+    const ok = integrating() as Loose;
+    ok.steps[0] = {
+      ...ok.steps[0],
+      expect: { commit: true, files: ["a.md", "a.md"], note: true },
+    };
+    expect(parseDraft(ok, RULES).steps[0]).toMatchObject({
+      expect: { commit: true, files: ["a.md"], note: true },
+    });
+  });
+
+  it("checks integrate.into and requires one value per template", () => {
+    const into = (value: unknown) => {
+      const draft = integrating() as Loose;
+      draft.steps[2] = {
+        ...draft.steps[2],
+        integrate: { into: value },
+      };
+      return draft;
+    };
+    for (const name of [
+      "has space",
+      "a..b",
+      "/abs",
+      "-dash",
+      "a~b",
+      "a:b",
+      "a?b",
+      "a[b",
+      "a\\b",
+      "x.lock",
+      "x".repeat(201),
+    ]) {
+      expect(() => parseDraft(into(name), RULES), name).toThrow("分支名");
+    }
+    expect(
+      parseDraft(into("armadra/wf-feature"), RULES).steps[2],
+    ).toMatchObject({ integrate: { into: "armadra/wf-feature" } });
+    const two = into("armadra/one") as Loose;
+    two.steps.push({
+      id: "c2",
+      kind: "collect",
+      role: "lead",
+      from: ["c"],
+      after: ["c"],
+      prompt: "再汇总",
+      integrate: { into: "armadra/two" },
+    });
+    expect(() => parseDraft(two, RULES)).toThrow("integrate.into 必须相同");
+  });
+
+  it("refuses an integrating collect without a committing source", () => {
+    const draft = integrating() as Loose;
+    draft.roles = draft.roles.map((role) => ({ ...role, worktree: null }));
+    expect(() => parseDraft(draft, RULES)).toThrow("至少要有一个");
+  });
+
+  it("P1: names the fix when a merged role has no worktree", () => {
+    const draft = integrating() as Loose;
+    draft.steps[0] = {
+      ...draft.steps[0],
+      expect: { commit: true },
+    };
+    draft.roles[0] = { id: "api", agentId: "claude" };
+    expect(() => parseDraft(draft, RULES)).toThrow('"worktree": "auto"');
+  });
+
+  it("refuses duplicate roles, shared worktrees and plan roles", () => {
+    const dup = integrating() as Loose;
+    dup.steps.splice(1, 0, {
+      id: "a2",
+      kind: "prompt",
+      role: "api",
+      prompt: "再做",
+      after: ["a"],
+      expect: { commit: true },
+    });
+    dup.steps[3] = {
+      ...dup.steps[3],
+      from: ["a", "a2", "u"],
+      after: ["a", "a2", "u"],
+    };
+    expect(() => parseDraft(dup, RULES)).toThrow("不止一次");
+
+    const shared = integrating() as Loose;
+    shared.roles[0] = { id: "api", agentId: "claude", worktree: "w" };
+    shared.roles[1] = { id: "ui", agentId: "claude", worktree: "w" };
+    expect(() => parseDraft(shared, RULES)).toThrow("独占");
+
+    const plan = integrating() as Loose;
+    plan.steps[0] = { ...plan.steps[0], expect: { commit: true } };
+    plan.roles[0] = {
+      id: "api",
+      agentId: "claude",
+      worktree: "auto",
+      permissionMode: "plan",
+    };
+    expect(() => parseDraft(plan, RULES)).toThrow("plan");
+  });
+
+  it("does not treat a read-only research step as merged", () => {
+    const draft = integrating() as Loose;
+    draft.roles.push({
+      id: "scout",
+      agentId: "claude",
+      permissionMode: "plan",
+    });
+    draft.steps.unshift({
+      id: "r",
+      kind: "prompt",
+      role: "scout",
+      prompt: "调研",
+    });
+    draft.steps[3] = {
+      ...draft.steps[3],
+      from: ["r", "a", "u"],
+      after: ["r", "a", "u"],
+    };
+    expect(parseDraft(draft, RULES).steps[3]).toMatchObject({
+      from: ["r", "a", "u"],
+    });
+  });
+});
