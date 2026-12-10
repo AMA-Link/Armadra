@@ -132,12 +132,11 @@ function helperArgs(request: SubagentRunRequest): Record<string, JsonValue> {
 }
 
 /**
- * 分叉（契约 §141）：`SubagentRunRequest.fork` 是字符串（`self` 或节点）原样转成
- * `--fork`，`true` 当 `self`。探测式：旧版 ama 没有这个字段就不传。
+ * 分叉（契约 §141）：`SubagentRunRequest.fork` 是字符串（分叉来源的会话引用）原样转成
+ * `--fork`。探测式：旧版 ama 没有这个字段就不传。
  */
 function forkArgs(request: SubagentRunRequest): Record<string, JsonValue> {
   const fork = (request as { readonly fork?: unknown }).fork;
-  if (fork === true) return { fork: "self" };
   return typeof fork === "string" && fork !== "" ? { fork } : {};
 }
 
