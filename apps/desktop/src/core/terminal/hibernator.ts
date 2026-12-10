@@ -290,17 +290,30 @@ export class Hibernator {
     });
   }
 
-  /** 结束一个会话并记成休眠。成功答 `true`。 */
-  async hibernate(record: SessionRecord): Promise<boolean> {
+  /**
+   * 结束一个会话并记成休眠。成功答 `true`。
+   *
+   * `force`（就地换模型）：有人附着也照结束——页面开着是常态，接回之后按休眠的
+   * 路径重新附着；`quit: false` 时不往输入框里敲退出命令（前台已经不是这个
+   * Agent，敲进去的是 shell）。
+   */
+  async hibernate(
+    record: SessionRecord,
+    options: { readonly force?: boolean; readonly quit?: boolean } = {},
+  ): Promise<boolean> {
     const nodeId = record.ownerNodeId;
     if (nodeId === null) return false;
     // 判完到动手之间隔着一次 `ps`：这期间有人附着了就不动它。
-    if (this.manager.attachedSockets(record.id) > 0) return false;
+    if (options.force !== true && this.manager.attachedSockets(record.id) > 0) {
+      return false;
+    }
     this.states.set(nodeId, "hibernate-requested");
     // ACP 会话没有可敲退出命令的输入框：结束就是 cancel 之后收掉适配器（后端
     // 的 `terminate`），挂起的审批随之回 `cancelled`。
     const quit =
-      record.kind === "acp" ? "none" : await this.askToQuit(record, nodeId);
+      record.kind === "acp" || options.quit === false
+        ? "none"
+        : await this.askToQuit(record, nodeId);
     try {
       await this.manager.hibernate(record.id);
     } catch (error) {
@@ -410,6 +423,90 @@ export class Hibernator {
     });
     this.waking.set(nodeId, job);
     return job;
+  }
+
+  /**
+   * 就地换模型的重启（契约 §135）：结束这个节点当前的会话并记成休眠（页面附着着
+   * 也照结束），再在同一个会话行上接回——恢复行读节点**现在**的模型，所以调用方
+   * 先把 `agent.model` 写好。同一个节点同一时间只有一次：占位期间 `sleeping`
+   * 为真，投递按「还早」排队；第二次来的当场拒绝，不并进第一次。
+   *
+   * 节点本来就睡着的直接接回。接不回来答 `wake_failed`，节点停在 `failed`。
+   */
+  restartWith(nodeId: string, reason: "modelSwitch"): Promise<WakeResult> {
+    if (this.waking.has(nodeId)) {
+      return Promise.reject(
+        new TerminalError(
+          409,
+          "switch_in_progress",
+          "This node is already being restarted",
+        ),
+      );
+    }
+    const job = this.restart(nodeId, reason).finally(() => {
+      this.waking.delete(nodeId);
+    });
+    this.waking.set(nodeId, job);
+    return job;
+  }
+
+  private async restart(
+    nodeId: string,
+    reason: WakeReason,
+  ): Promise<WakeResult> {
+    if (hibernatedSession(this.database, nodeId) === undefined) {
+      const live = loadSession(this.database, nodeId);
+      const record =
+        live === undefined
+          ? undefined
+          : this.manager
+              .liveRecords()
+              .find((candidate) => candidate.id === live.sessionId);
+      if (record === undefined) {
+        throw new TerminalError(
+          409,
+          "not_running",
+          "This node has no live session to restart",
+        );
+      }
+      // 前台不是这个 Agent（上一次接回没起来，停在 shell）：不敲退出命令。
+      if (
+        !(await this.hibernate(record, {
+          force: true,
+          quit: await this.agentIsForeground(record),
+        }))
+      ) {
+        throw new TerminalError(
+          409,
+          "hibernate_failed",
+          "The session could not be ended",
+        );
+      }
+    }
+    return this.resume(nodeId, reason);
+  }
+
+  /** 这个会话的前台此刻是不是它的 Agent；问不到答 `false`。 */
+  private async agentIsForeground(record: SessionRecord): Promise<boolean> {
+    if (record.kind === "acp" || record.ownerNodeId === null) return false;
+    const agentId =
+      loadNode(this.database, record.ownerNodeId)?.agentId ??
+      rowAgent(this.database, record.id);
+    if (agentId === null) return false;
+    try {
+      const foreground = await this.manager.foreground(record.id);
+      return paneRunsAgent(
+        {
+          ...(foreground.command === undefined
+            ? {}
+            : { command: foreground.command }),
+          children: [...foreground.children],
+        },
+        expectedProcesses(baseAgent(this.options.settings(), agentId)),
+      );
+    } catch {
+      return false;
+    }
   }
 
   /** 这个节点是不是正休眠着（或者正在接回），给投递前的那一问。 */

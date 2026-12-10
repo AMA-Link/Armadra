@@ -394,7 +394,8 @@ export type HibernationWaker = (
 ) => Promise<WakeResult>;
 
 /** 谁把它叫醒的：写进日志与事件，页面据此决定要不要提示。 */
-export type WakeReason = "focus" | "delivery" | "schedule";
+/** `modelSwitch`：就地换模型（契约 §135），结束当前这一代并接回同一个会话。 */
+export type WakeReason = "focus" | "delivery" | "schedule" | "modelSwitch";
 
 /**
  * 终端域交出来的唤醒入口。

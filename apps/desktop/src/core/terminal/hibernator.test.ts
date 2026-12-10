@@ -437,6 +437,112 @@ describe("不该休眠的会话", () => {
   });
 });
 
+describe("restartWith：就地换模型（契约 §135）", () => {
+  function setModel(nodeId: string, model: string): void {
+    fixture.database
+      .prepare("UPDATE nodes SET data_json = ? WHERE id = ?")
+      .run(
+        JSON.stringify({ kind: "terminal", agent: { id: "claude", model } }),
+        nodeId,
+      );
+  }
+
+  it("页面附着着也结束，在同一个会话行上接回，恢复行带节点现在的模型", async () => {
+    const { nodeId, sessionId } = await idleAgent("claude", { model: "opus" });
+    await manager.attach(sessionId, { cols: 80, rows: 24 });
+    setModel(nodeId, "sonnet");
+    cli.typed.length = 0;
+    events.length = 0;
+
+    const job = hibernator.restartWith(nodeId, "modelSwitch");
+    // 占位是同步的：投递在这段时间按「还早」排队。
+    expect(hibernator.sleeping(nodeId)).toBe(true);
+    expect(await job).toEqual({ sessionId, generation: 2 });
+    expect(hibernator.sleeping(nodeId)).toBe(false);
+    expect(manager.session(sessionId)).toMatchObject({
+      status: "running",
+      generation: 2,
+      hibernation: null,
+    });
+    // 先礼后兵：退出命令与回车，然后才是恢复行。
+    expect(cli.typed.slice(0, 2)).toEqual(["/exit", "\r"]);
+    expect(cli.typed.at(-1)).toContain("--resume prov-1");
+    expect(cli.typed.at(-1)).toContain("--model sonnet");
+    expect(cli.typed.at(-1)).not.toContain("--model opus");
+    expect(events.map((event) => (event as { state?: string }).state)).toEqual([
+      "hibernated",
+      "resuming",
+      "running",
+    ]);
+    expect(events.at(-1)).toMatchObject({ reason: "modelSwitch" });
+    // 接回之后门链要等 CLI 自己再报一条。
+    const restored = fixture.database
+      .prepare("SELECT restored FROM agent_status WHERE node_id = ?")
+      .get(nodeId) as { restored: number };
+    expect(restored.restored).toBe(1);
+    expect(nudged).toEqual([nodeId]);
+  });
+
+  it("同一个节点同时只有一次：第二次当场拒绝", async () => {
+    const { nodeId } = await idleAgent();
+    const first = hibernator.restartWith(nodeId, "modelSwitch");
+    await expect(
+      hibernator.restartWith(nodeId, "modelSwitch"),
+    ).rejects.toMatchObject({ code: "switch_in_progress" });
+    await first;
+    expect(cli.created).toHaveLength(2);
+  });
+
+  it("本来就睡着的节点直接接回", async () => {
+    const { nodeId, sessionId } = await idleAgent("claude", { model: "opus" });
+    await idleFor(31);
+    cli.typed.length = 0;
+    setModel(nodeId, "haiku");
+    expect(await hibernator.restartWith(nodeId, "modelSwitch")).toEqual({
+      sessionId,
+      generation: 2,
+    });
+    // 睡着的会话已经退过了：这里只有恢复行。
+    expect(cli.typed).toHaveLength(1);
+    expect(cli.typed[0]).toContain("--model haiku");
+  });
+
+  it("前台已经不是 Agent（上次没接起来）：不往 shell 里敲退出命令", async () => {
+    const { nodeId } = await idleAgent();
+    cli.foreground = { pid: 4242, command: "zsh", children: [] };
+    cli.typed.length = 0;
+    const job = hibernator.restartWith(nodeId, "modelSwitch");
+    // 接回时前台要回到 Agent，否则会判 agentDidNotStart。
+    cli.onInput = (text) => {
+      if (text.includes("--resume")) {
+        cli.foreground = { pid: 4242, command: "claude", children: [] };
+      }
+    };
+    await job;
+    expect(cli.typed).not.toContain("/exit");
+  });
+
+  it("没有活着的会话也没睡着：not_running", async () => {
+    const nodeId = fixture.agentNode("Lone", "claude");
+    await expect(
+      hibernator.restartWith(nodeId, "modelSwitch"),
+    ).rejects.toMatchObject({ code: "not_running" });
+  });
+
+  it("接不回来答 wake_failed，节点停在 failed", async () => {
+    const { nodeId } = await idleAgent();
+    // 退出命令一敲 CLI 就回 shell，接回时前台一直是 shell。
+    cli.onInput = () => {
+      cli.foreground = { pid: 4242, command: "zsh", children: [] };
+    };
+    await expect(
+      hibernator.restartWith(nodeId, "modelSwitch"),
+    ).rejects.toMatchObject({ code: "wake_failed" });
+    expect(hibernator.state(nodeId)).toBe("failed");
+    expect(hibernator.sleeping(nodeId)).toBe(false);
+  });
+});
+
 describe("hibernated → resuming → running", () => {
   it("在同一个会话 id 上起下一代，敲 CLI 自己的恢复行", async () => {
     const { nodeId, sessionId } = await idleAgent("claude", {
