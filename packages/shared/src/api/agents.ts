@@ -60,7 +60,7 @@ export const agentInfoSchema = lazySchema(() =>
      */
     baseAgent: z.enum(AGENT_IDS).optional(),
     /**
-     * 这一行从哪来：内置、目录（`acp:` id，契约 §143）、用户的 `custom:`。老 core 不
+     * 这一行从哪来：内置、目录（`acp:` id，契约 §145）、用户的 `custom:`。老 core 不
      * 报。
      */
     kind: z.enum(["builtin", "catalog", "custom"]).optional(),

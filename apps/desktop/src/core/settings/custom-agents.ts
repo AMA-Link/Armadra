@@ -277,7 +277,7 @@ export function parseDisabledAgents(document: JsonValue): string[] {
 
 /**
  * `settings.agents.catalog.enabled[]` —— 人在设置里打开的 `preview` 目录条目
- * （契约 §143）。只收 `acp:<名>` 写法的 id，去重，最多 {@link MAX_CATALOG_ENABLED}
+ * （契约 §145）。只收 `acp:<名>` 写法的 id，去重，最多 {@link MAX_CATALOG_ENABLED}
  * 个；不是数组、不是字符串的条目一律当没写。表里有没有这一家不在这里查：条目换名
  * 之后记着的 id 只是不再起作用，不该让设置读不进来。
  */

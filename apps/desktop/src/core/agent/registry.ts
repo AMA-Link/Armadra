@@ -386,7 +386,7 @@ export interface AgentSettings {
   disabledAgents?(): readonly string[];
   /**
    * 人在设置里打开的 `preview` 目录条目（`settings.agents.catalog.enabled`，契约
-   * §143）。缺席 = 一个都没开：`preview` 默认关，`verified` 不看它。
+   * §145）。缺席 = 一个都没开：`preview` 默认关，`verified` 不看它。
    */
   catalogEnabled?(): readonly string[];
   /**
@@ -526,7 +526,7 @@ export interface AgentInfo {
   readonly resolvedPath: string | null;
   readonly installed: boolean;
   /**
-   * 这一行从哪来：内置、目录（`acp:`）还是用户的 `custom:`（契约 §143）。
+   * 这一行从哪来：内置、目录（`acp:`）还是用户的 `custom:`（契约 §145）。
    */
   readonly kind: "builtin" | "catalog" | "custom";
   /** 只有目录行：`verified` 默认可用，`preview` 默认关。 */

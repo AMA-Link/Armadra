@@ -415,7 +415,7 @@ export const agents = {
       lazySchema(() =>
         z
           .object({
-            /** 页面的协议 minor；报到 54 以上才收到目录行（§143）。 */
+            /** 页面的协议 minor；报到 54 以上才收到目录行（§145）。 */
             protocolMinor: z.number().int().nonnegative().optional(),
           })
           .optional(),

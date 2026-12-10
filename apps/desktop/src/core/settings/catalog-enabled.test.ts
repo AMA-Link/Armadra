@@ -7,7 +7,7 @@ import {
 } from "./custom-agents";
 import { normalize } from "./schema";
 
-/** `agents.catalog.enabled`（契约 §143.3）：人打开的 `preview` 目录条目。 */
+/** `agents.catalog.enabled`（契约 §145.3）：人打开的 `preview` 目录条目。 */
 
 describe("agents.catalog.enabled", () => {
   it("is read live from the document and defaults to nothing enabled", () => {

@@ -214,7 +214,7 @@ export interface CanvasAgentsInput {
    */
   readonly injected?: boolean;
   /**
-   * 这家没有终端驱动（目录 Agent，契约 §143）：终端一侧恒为 `unavailable`，原因
+   * 这家没有终端驱动（目录 Agent，契约 §145）：终端一侧恒为 `unavailable`，原因
    * 只有 `no_terminal_driver`（装没装另记 `cli_missing`）。缺席 = 有。
    */
   readonly terminalDriver?: boolean;
@@ -356,7 +356,7 @@ function isPresent(path: string | undefined): boolean {
 
 /**
  * The state of a CLI that has no canvas injection: a built-in one (contract
- * §120) or a catalog agent (`acp:`, contract §143), which is ACP-only. The
+ * §120) or a catalog agent (`acp:`, contract §145), which is ACP-only. The
  * answer is `mode: "none"`, both halves absent, nothing stale, no launcher, no legacy
  * scan (it never had a global install). What the settings page can still say
  * about it is whether the ACP entry can create agents.
@@ -372,7 +372,7 @@ export function noInjectionState(
   const adapter = acpAdapter(agentId);
   const canvasAgents = canvasAgentsOf({
     injected: false,
-    // 目录家没有终端驱动，也没有注入可言（契约 §143）。
+    // 目录家没有终端驱动，也没有注入可言（契约 §145）。
     ...(entry === undefined ? {} : { terminalDriver: false }),
     cliInstalled:
       entry !== undefined
