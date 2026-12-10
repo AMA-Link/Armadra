@@ -197,9 +197,10 @@ export function CustomAgentsPage() {
 /* -------------------------------- 自定义 Agent ---------------------------- */
 
 interface AgentForm {
-  kind: "cli" | "acp";
-  mcp: boolean;
-  load: boolean;
+  /** 缺省 `cli`（老形状）。 */
+  kind?: "cli" | "acp";
+  mcp?: boolean;
+  load?: boolean;
   label: string;
   launchCmd: string;
   args: string;
@@ -266,7 +267,10 @@ export function parseAgentForm(
   // ACP 条目不借内置家：不带基础 Agent 与能力继承，只带人声明的两位。
   const own =
     form.kind === "acp"
-      ? { kind: "acp" as const, acp: { mcp: form.mcp, load: form.load } }
+      ? {
+          kind: "acp" as const,
+          acp: { mcp: form.mcp === true, load: form.load === true },
+        }
       : {
           baseAgent: form.baseAgent,
           ...(form.disabledCapabilities
@@ -323,7 +327,7 @@ function CustomAgentForm({
       <SettingsGroup>
         <SettingsRow label={t("settings.customAgent.kind")}>
           <Select
-            value={form.kind}
+            value={form.kind ?? "cli"}
             onValueChange={(value) =>
               setForm((current) => ({
                 ...current,
@@ -374,7 +378,7 @@ function CustomAgentForm({
             <SettingsRow label={t("settings.customAgent.acpMcp")}>
               <Switch
                 size="sm"
-                checked={form.mcp}
+                checked={form.mcp === true}
                 aria-label={t("settings.customAgent.acpMcp")}
                 onCheckedChange={(mcp) =>
                   setForm((current) => ({ ...current, mcp }))
@@ -384,7 +388,7 @@ function CustomAgentForm({
             <SettingsRow label={t("settings.customAgent.acpLoad")}>
               <Switch
                 size="sm"
-                checked={form.load}
+                checked={form.load === true}
                 aria-label={t("settings.customAgent.acpLoad")}
                 onCheckedChange={(load) =>
                   setForm((current) => ({ ...current, load }))
