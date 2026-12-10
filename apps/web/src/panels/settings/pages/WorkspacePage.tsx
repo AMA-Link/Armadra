@@ -7,6 +7,7 @@ import { useSubpage } from "../subpage";
 import { SwitchExecutionHost } from "./execution-hosts/SwitchExecutionHost";
 import { executionHostLabel } from "./MachinesPage";
 import { WorkspaceExecution } from "./WorkspaceExecution";
+import { IntegrateCheck } from "./IntegrateCheck";
 import { LanguageServicePanel } from "./LanguageServicePanel";
 import { useAgentsQuery } from "../../../app/use-agents";
 import {
@@ -165,6 +166,10 @@ export function WorkspacePage() {
           </SettingsRow>
         </SettingsLoadable>
       </SettingsGroup>
+      {/* 汇合不支持远端工作区（契约 §142.3）。 */}
+      {(workspace.executionHostId ?? "") === "" && (
+        <IntegrateCheck workspaceId={workspaceId} />
+      )}
       {/* 每种语言一行：有什么、缺什么、能不能启动（语言服务设计 §4.2）。 */}
       <LanguageServicePanel workspaceId={workspaceId} />
       <RealtimeSetting />
