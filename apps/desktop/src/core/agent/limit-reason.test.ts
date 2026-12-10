@@ -8,20 +8,28 @@ import { classifyLimit } from "./limit-reason";
  */
 describe("classifyLimit structured signals decide the state", () => {
   it("claude: the StopFailure error class", () => {
-    expect(classifyLimit({ agentId: "claude", kind: "rate_limit" })).toMatchObject({
+    expect(
+      classifyLimit({ agentId: "claude", kind: "rate_limit" }),
+    ).toMatchObject({
       reason: "rate_limited",
       level: "state",
     });
     expect(
       classifyLimit({ agentId: "claude", kind: "authentication_failed" }),
     ).toMatchObject({ reason: "auth", level: "state" });
-    expect(classifyLimit({ agentId: "claude", kind: "billing_error" })).toMatchObject({
+    expect(
+      classifyLimit({ agentId: "claude", kind: "billing_error" }),
+    ).toMatchObject({
       reason: "quota",
       level: "state",
     });
     // An error class that is not a limit is not one.
-    expect(classifyLimit({ agentId: "claude", kind: "server_error" })).toBeUndefined();
-    expect(classifyLimit({ agentId: "claude", kind: "invalid_request" })).toBeUndefined();
+    expect(
+      classifyLimit({ agentId: "claude", kind: "server_error" }),
+    ).toBeUndefined();
+    expect(
+      classifyLimit({ agentId: "claude", kind: "invalid_request" }),
+    ).toBeUndefined();
   });
 
   it("opencode: error name and status code", () => {
@@ -74,7 +82,11 @@ describe("classifyLimit structured signals decide the state", () => {
 
 describe("classifyLimit text signatures stay at display level until verified", () => {
   const cases: [string, string, string][] = [
-    ["claude", "Claude usage limit reached. Your limit will reset at 3pm", "quota"],
+    [
+      "claude",
+      "Claude usage limit reached. Your limit will reset at 3pm",
+      "quota",
+    ],
     ["codex", "You've hit your usage limit. Try again later", "quota"],
     ["pi", "429 Too Many Requests", "rate_limited"],
     ["omp", "rate limit exceeded, retry later", "rate_limited"],
@@ -107,7 +119,9 @@ describe("classifyLimit text signatures stay at display level until verified", (
       expect(
         classifyLimit({ agentId, text: "Cannot read properties of undefined" }),
       ).toBeUndefined();
-      expect(classifyLimit({ agentId, text: "tool call failed: ENOENT" })).toBeUndefined();
+      expect(
+        classifyLimit({ agentId, text: "tool call failed: ENOENT" }),
+      ).toBeUndefined();
     }
   });
 

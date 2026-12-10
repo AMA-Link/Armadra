@@ -91,7 +91,11 @@ const GENERIC_SIGNATURES: readonly LimitSignature[] = [
 ];
 
 /** 先限流再额度再认证之外的次序：额度词优先于 429（很多提供方的额度用尽也回 429）。 */
-const TEXT_ORDER: readonly AgentBlockReason[] = ["quota", "auth", "rate_limited"];
+const TEXT_ORDER: readonly AgentBlockReason[] = [
+  "quota",
+  "auth",
+  "rate_limited",
+];
 
 function firstLine(text: string | undefined): string {
   if (text === undefined) return "";
@@ -100,7 +104,10 @@ function firstLine(text: string | undefined): string {
 }
 
 function normalizeKind(kind: string): string {
-  return kind.trim().toLowerCase().replace(/[-\s]+/g, "_");
+  return kind
+    .trim()
+    .toLowerCase()
+    .replace(/[-\s]+/g, "_");
 }
 
 function textVerdict(
@@ -137,7 +144,11 @@ export function classifyLimit(input: LimitInput): LimitVerdict | undefined {
   if (input.kind !== undefined) {
     const reason = KIND_REASONS[normalizeKind(input.kind)];
     if (reason !== undefined) {
-      return { reason, level: "state", evidence: `kind:${normalizeKind(input.kind)}` };
+      return {
+        reason,
+        level: "state",
+        evidence: `kind:${normalizeKind(input.kind)}`,
+      };
     }
   }
   if (input.rpcCode === ACP_AUTH_REQUIRED_CODE) {
@@ -152,13 +163,17 @@ export function classifyLimit(input: LimitInput): LimitVerdict | undefined {
     }
     if (input.status === 429) {
       // 额度用尽也常回 429：文本里有额度词就是额度，否则是限流。
-      const reason = textVerdict(input.agentId, text)?.reason === "quota"
-        ? "quota"
-        : "rate_limited";
+      const reason =
+        textVerdict(input.agentId, text)?.reason === "quota"
+          ? "quota"
+          : "rate_limited";
       return { reason, level: "state", evidence: "status:429" };
     }
   }
-  if (input.name !== undefined && /AuthError|AuthenticationError|AuthFailed|Unauthorized/i.test(input.name)) {
+  if (
+    input.name !== undefined &&
+    /AuthError|AuthenticationError|AuthFailed|Unauthorized/i.test(input.name)
+  ) {
     return { reason: "auth", level: "state", evidence: `name:${input.name}` };
   }
   return textVerdict(input.agentId, text);

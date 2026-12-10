@@ -16,21 +16,24 @@ export const CLAUDE_DIALECT: AgentDialect = {
       pattern: /usage limit reached|5-hour limit reached|weekly limit reached/i,
       reason: "quota",
       verified: false,
-      source: "Claude Code 官方文档与社区报告的措辞，未对本机实物（待真机核实）",
+      source:
+        "Claude Code 官方文档与社区报告的措辞，未对本机实物（待真机核实）",
     },
     {
       id: "claude.credit-balance",
       pattern: /credit balance is too low/i,
       reason: "quota",
       verified: false,
-      source: "Claude Code 官方文档与社区报告的措辞，未对本机实物（待真机核实）",
+      source:
+        "Claude Code 官方文档与社区报告的措辞，未对本机实物（待真机核实）",
     },
     {
       id: "claude.login-required",
       pattern: /please run \/login|invalid api key/i,
       reason: "auth",
       verified: false,
-      source: "Claude Code 官方文档与社区报告的措辞，未对本机实物（待真机核实）",
+      source:
+        "Claude Code 官方文档与社区报告的措辞，未对本机实物（待真机核实）",
     },
   ],
   screen: {

@@ -162,7 +162,12 @@ describe("all members waiting", () => {
     const frames = fixture.events
       .filter(({ event }) => event.type === "agent.status")
       .map(
-        ({ event }) => event.status as { nodeId?: string; stalled?: string },
+        ({ event }) =>
+          (
+            event as unknown as {
+              status: { nodeId?: string; stalled?: string };
+            }
+          ).status,
       );
     expect(
       frames.some(
@@ -208,7 +213,7 @@ describe("all members waiting", () => {
       .prepare(
         "UPDATE agent_send_queue SET state = 'queued' WHERE target_node_id = ?",
       )
-      .run(members[0]);
+      .run(members[0] as string);
     dog.scan();
     expect(stalledEvents()).toHaveLength(0);
   });
@@ -219,7 +224,7 @@ describe("all members waiting", () => {
       .prepare(
         "UPDATE agent_dependency_launches SET state = 'waiting' WHERE node_id = ?",
       )
-      .run(members[0]);
+      .run(members[0] as string);
     dog.scan();
     expect(stalledEvents()).toHaveLength(0);
   });
