@@ -330,10 +330,9 @@ export function deliverModelSwitchHint(
     sourceNodeId: coordinator.id,
     targetNodeId: member.id,
     origin: "mailbox-wake",
-    messageKey:
-      `model-switch:${input.run.taskId}:${versionOf(input.version)}`
-        .replace(/[^A-Za-z0-9._:-]/g, "_")
-        .slice(0, 128),
+    messageKey: `model-switch:${input.run.taskId}:${versionOf(input.version)}`
+      .replace(/[^A-Za-z0-9._:-]/g, "_")
+      .slice(0, 128),
     body: modelSwitchHint(input.run.taskId, input.model, input.reason),
     hops: 0,
     trail: [],

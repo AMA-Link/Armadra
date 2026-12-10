@@ -244,8 +244,7 @@ export interface CollabContext {
    * 之后装配，缺席就是没有建议。
    */
   readonly suggest?:
-    | ((nodeId: string) => Promise<ModelSuggestion | undefined>)
-    | undefined;
+    ((nodeId: string) => Promise<ModelSuggestion | undefined>) | undefined;
 }
 
 export interface CollabOptions {
