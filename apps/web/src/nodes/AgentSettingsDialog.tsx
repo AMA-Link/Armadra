@@ -20,9 +20,11 @@
 import * as React from "react";
 import {
   CHILD_DONE_MODES,
+  HELPER_MODES,
   INBOX_WAKE_MODES,
   type CanvasNode,
   type ChildDone,
+  type HelperMode,
   type InboxWake,
 } from "@armadra/shared";
 
@@ -70,6 +72,7 @@ export function AgentSettingsDialog() {
 
   const wake = agent?.inboxWake ?? DEFAULT_INBOX_WAKE;
   const childDone = agent?.childDone ?? DEFAULT_CHILD_DONE;
+  const helpers = agent?.helpers ?? "off";
   const coordinator = agent !== undefined && agentSupportsCoordinator(agent.id);
   // 进程活着就有状态行（`terminal.exit` 时删掉）：这时改角色不会生效。
   const status = useAgentStatus(nodeId ?? "");
@@ -144,6 +147,31 @@ export function AgentSettingsDialog() {
               {CHILD_DONE_MODES.map((mode) => (
                 <ToggleGroupItem key={mode} value={mode}>
                   {t(`agentSettings.childDone.${mode}`)}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </div>
+
+          <div className="flex flex-col gap-(--space-group)">
+            <span className="text-meta text-muted-foreground">
+              {t("agentSettings.helpers")}
+            </span>
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              size="sm"
+              value={helpers}
+              aria-label={t("agentSettings.helpers")}
+              onValueChange={(next) => {
+                if (!(HELPER_MODES as readonly string[]).includes(next)) {
+                  return;
+                }
+                patch({ helpers: next as HelperMode });
+              }}
+            >
+              {HELPER_MODES.map((mode) => (
+                <ToggleGroupItem key={mode} value={mode}>
+                  {t(`agentSettings.helpers.${mode}`)}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>

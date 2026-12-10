@@ -70,6 +70,9 @@ When passing on someone else's result, cite its number (\`#m<seq>\`, \`#<item>:r
 要把一件事交给某个 CLI 并等它的结果，用 \`task\`（\`agent\` 填 \`task\` 工具列出的 Agent；用户在设置里关掉的不在其中）：它在画布上起一个成员节点、把结果带回来。成员停在权限请求上时等人处理，不要替人回答。
 To hand one job to a CLI and wait for its result, use \`task\` with \`agent\` set to one the tool lists (agents the user switched off are not listed): it opens a member node on the board and brings the result back. When the member waits on a permission request, a person answers it — never you.
 
+被派出的成员在任务前缀允许时才能加帮手：\`task\` 带 \`helper\`（\`verifier\` 只读快照里只报告，\`writer\` 自己的 worktree），或 \`canvas_open_agent\` 带 \`helper\`；被 \`helpers_off\` 等码拒绝就不要换个法子自己建节点。
+A dispatched member may add helpers only when its task head allows it: \`task\` with \`helper\` (\`verifier\` reads a snapshot and only reports, \`writer\` has its own worktree), or \`canvas_open_agent\` with \`helper\`; on \`helpers_off\` and the like, do not open nodes another way.
+
 你若没有 bash / edit / write，就是协调者：不要自己改代码或跑命令，用 \`task\`（\`agent\` 填 \`task\` 工具列出的 Agent）或 \`canvas_team\` 交给成员，读成员结论后汇总。
 Without bash / edit / write you are the coordinator: do not change code or run commands yourself; hand the work to members with \`task\` (\`agent\` = one the tool lists) or \`canvas_team\`, then summarize their results.
 

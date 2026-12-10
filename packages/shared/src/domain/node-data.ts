@@ -128,6 +128,14 @@ export const CHILD_DONE_MODES = ["off", "notify", "deliver"] as const;
 
 export type ChildDone = (typeof CHILD_DONE_MODES)[number];
 
+/**
+ * How many helpers the members this node dispatches may add (contract §140):
+ * none, read-only verifiers, or verifiers and writers. Absent means `off`.
+ */
+export const HELPER_MODES = ["off", "verifier", "any"] as const;
+
+export type HelperMode = (typeof HELPER_MODES)[number];
+
 export const terminalAgentSchema = lazySchema(() =>
   z.object({
     id: agentIdSchema,
@@ -166,6 +174,11 @@ export const terminalAgentSchema = lazySchema(() =>
      * (`notify`).
      */
     childDone: z.enum(CHILD_DONE_MODES).optional(),
+    /**
+     * The ceiling for the helpers the members this node dispatches may add
+     * (contract §140). Only a person sets it; absent means `off`.
+     */
+    helpers: z.enum(HELPER_MODES).optional(),
     /**
      * Whether a sub may type into this node's terminal (migration 0024).
      * Off by default: a link that says "I supervise you" is not a request for

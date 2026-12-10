@@ -78671,6 +78671,36 @@
                             },
                             "required": ["runId", "branch", "state"]
                           },
+                          "helpers": {
+                            "enum": ["verifier", "any"],
+                            "type": "string"
+                          },
+                          "helper": {
+                            "type": "object",
+                            "properties": {
+                              "role": {
+                                "enum": ["verifier", "writer"],
+                                "type": "string"
+                              },
+                              "parentTaskId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "depth": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "exclusiveMinimum": 0
+                              }
+                            },
+                            "required": ["role", "parentTaskId", "depth"]
+                          },
                           "modelChanges": {
                             "type": "array",
                             "items": {
@@ -79506,6 +79536,36 @@
                             }
                           },
                           "required": ["runId", "branch", "state"]
+                        },
+                        "helpers": {
+                          "enum": ["verifier", "any"],
+                          "type": "string"
+                        },
+                        "helper": {
+                          "type": "object",
+                          "properties": {
+                            "role": {
+                              "enum": ["verifier", "writer"],
+                              "type": "string"
+                            },
+                            "parentTaskId": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "depth": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "exclusiveMinimum": 0
+                            }
+                          },
+                          "required": ["role", "parentTaskId", "depth"]
                         },
                         "modelChanges": {
                           "type": "array",

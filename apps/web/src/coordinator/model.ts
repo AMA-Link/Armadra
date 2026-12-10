@@ -67,6 +67,8 @@ export interface DispatchMember {
   readonly report: DispatchTask["report"];
   readonly question: string | null;
   readonly nodeId: string;
+  /** 帮手行：加它的成员的节点 id（缩进挂在那一行下面）；成员行没有（契约 §140）。 */
+  readonly helperOf?: string;
   readonly title: string;
   readonly agentId: string;
   readonly status: DispatchStatus;
@@ -374,6 +376,37 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
       ...markOf(node.id, status),
     });
   }
+  // 帮手行（契约 §140）：挂在加它的成员那一行下面，不参与按类排序。
+  const helperRows: DispatchMember[] = [];
+  const memberByTask = new Map(latest.map((task) => [task.taskId, task]));
+  for (const task of tasks) {
+    const parent =
+      task.helper?.parentTaskId == null
+        ? undefined
+        : memberByTask.get(task.helper.parentTaskId);
+    const node = byId.get(task.nodeId);
+    if (parent === undefined || node === undefined) continue;
+    seen.add(node.id);
+    const status = memberStatus(task, states[node.id]);
+    helperRows.push({
+      attention: "other",
+      sourceRef: task.triage?.sourceRef ?? null,
+      report: task.report,
+      question: task.attention?.question ?? null,
+      nodeId: node.id,
+      helperOf: parent.nodeId,
+      title: node.title,
+      agentId: agentOf(node) || task.runnerId,
+      status,
+      elapsedMs: elapsed(task, now),
+      taskId: task.taskId,
+      retryable: false,
+      stage: task.stage,
+      reply: task.reply,
+      pulls: task.pulls,
+      delivery: deliveryOf(task),
+    });
+  }
   for (const edge of edges) {
     if (edge.source !== coordinatorId || edge.role !== "supervises") continue;
     if (seen.has(edge.target)) continue;
@@ -412,6 +445,16 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
   members.sort(
     (a, b) => attentionRank(a.attention) - attentionRank(b.attention),
   );
+
+  for (const helperRow of helperRows) {
+    const at = members.findIndex(
+      (member) => member.nodeId === helperRow.helperOf,
+    );
+    if (at < 0) continue;
+    let end = at + 1;
+    while (members[end]?.helperOf === helperRow.helperOf) end += 1;
+    members.splice(end, 0, helperRow);
+  }
 
   const linked = new Set<string>();
   for (const edge of edges) {

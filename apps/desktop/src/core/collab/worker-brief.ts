@@ -1,5 +1,6 @@
 import { getContextLinks } from "../canvas/context-links";
-import { runItems, taskRun } from "../workflow/task-runs";
+import type { HelperMode } from "@armadra/shared";
+import { type HelperRole, runItems, taskRun } from "../workflow/task-runs";
 import { deliveryBriefLines } from "./delivery/brief";
 import { type NodeRef } from "./nodes";
 import { withPointers } from "./refs";
@@ -37,14 +38,36 @@ export interface WorkerBriefInput {
   readonly task: string;
   /** 归属、worktree 与交付要求的几行（`delivery/brief.ts`）；没有就空。 */
   readonly delivery?: readonly string[] | undefined;
+  /** 这次任务允许目标加的帮手上限（契约 §140）；缺省 `off`，前缀一字不改。 */
+  readonly helpers?: HelperMode | undefined;
+  /** 目标自己是帮手时的角色。 */
+  readonly helperRole?: HelperRole | undefined;
 }
 
 /** 前缀正文（不含分隔行与任务）。 */
 export function workerBriefHead(input: WorkerBriefInput): string {
   const task = input.taskId === undefined ? "" : `, task ${input.taskId}`;
+  const helperLines: string[] =
+    input.helperRole === undefined
+      ? []
+      : [
+          `You are a helper of ${input.supervisorName}; report to it, not to anyone else.`,
+          ...(input.helperRole === "verifier"
+            ? ["Report findings only; do not fix."]
+            : []),
+        ];
+  const second =
+    input.helperRole !== undefined ||
+    input.helpers === undefined ||
+    input.helpers === "off"
+      ? "Do this task yourself; do not dispatch further agents."
+      : input.helpers === "verifier"
+        ? "Do this task yourself. You may add up to 3 read-only helpers to verify or investigate: `armadra-hook canvas open-agent --agent <cli> --helper verifier --task '<task>'`. Helpers report to you; you fix and you integrate their results before you report."
+        : "Do this task yourself. You may add up to 3 helpers (`--helper verifier` reads only, `--helper writer` works in its own worktree): `armadra-hook canvas open-agent --agent <cli> --helper verifier --task '<task>'`. Helpers report to you; you fix and you integrate their results before you report.";
   const lines = [
     `You are a worker dispatched by ${input.supervisorName} (node ${input.supervisorId}${task}). It cannot see your terminal, only what you report back.`,
-    "Do this task yourself; do not dispatch further agents.",
+    ...helperLines,
+    second,
     "If the task is unclear and you cannot proceed, ask with `armadra-hook canvas ask --question '<one question>'` and wait for the answer.",
     ...(input.delivery ?? []),
   ];
@@ -131,12 +154,16 @@ function briefed(
   const supervisor = briefSupervisor(context, item, source, target);
   if (supervisor === undefined) return item.body;
   const taskId = taskIdFor(context, target.id, supervisor.id);
+  const row =
+    taskId === undefined ? undefined : taskRun(context.database, taskId);
   return buildWorkerBrief({
     supervisorName: nameOf(supervisor, supervisor.id),
     supervisorId: supervisor.id,
     taskId,
     task: item.body,
     delivery: deliveryLinesFor(context, taskId),
+    ...(row === undefined ? {} : { helpers: row.helpers }),
+    ...(row?.helperRole == null ? {} : { helperRole: row.helperRole }),
   });
 }
 

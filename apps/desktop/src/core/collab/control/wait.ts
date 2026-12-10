@@ -1,3 +1,4 @@
+import { interruptStoppedHelpers } from "../helpers";
 import type { DatabaseSync } from "node:sqlite";
 import type { AgentBlockReason } from "@armadra/shared";
 import { type AgentStatus, getAgentStatus } from "../../agent/status";
@@ -633,6 +634,7 @@ export async function wait(
   }
   if (settle(context.database, answer, nowDate(context).getTime())) {
     publishTask(context.database, context.publish, taskId);
+    await interruptStoppedHelpers(context);
   }
   const note =
     answer.endReason === undefined ? undefined : endNote(answer.endReason);

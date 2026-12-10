@@ -33,6 +33,7 @@ import {
 import { MAX_HOPS, sendLimits } from "../send-limits";
 import { nameFor, withHandle } from "./preset-names";
 import { checkRefs, grantRefs, withExtraRefs } from "../refs";
+import { type HelperPlan, helperGate, readHelpers } from "../helpers";
 import { enqueue } from "../send-queue";
 import { type CollabContext, nowDate, nowSeconds } from "../service";
 import { tierLaunch } from "./open-agent-tier";
@@ -287,6 +288,20 @@ async function openAgentHeld(
     args.text("agent"),
     "open-agent 需要 --agent",
   );
+  // 成员加帮手（契约 §140）：判定在建任何东西之前；帮手永远在自己的快照 / worktree 里。
+  const helper = helperGate(context, caller, args, agentId);
+  if (
+    helper !== undefined &&
+    (args.text("worktree") !== undefined ||
+      args.text("cwd") !== undefined ||
+      args.text("resume") !== undefined)
+  ) {
+    throw Refusal.badRequest(
+      "帮手的目录由 core 定（验证者在快照里、写者在自己的 worktree 里），不能给 --worktree / --cwd / --resume。",
+    );
+  }
+  const helperMode =
+    helper === undefined ? readHelpers(caller, args.text("helpers")) : "off";
   const declared = readWorktreeDeclaration(args, checkWorktreeSpec);
   const parsedExpect = parseExpect(args);
   const owns = parseOwns(args);
@@ -314,9 +329,15 @@ async function openAgentHeld(
       : checkBody(withExtraRefs(collapsed, taskRefs.extra), "--task");
   // `--name`（runner 起节点用，补全架构 §5.3）与 `--title` 同义；都没给用预设名（#969）。
   const explicitTitle = args.text("title") ?? args.text("name");
-  const permissionMode = readPermissionMode(context, agentId, args);
-  const access =
-    parseAccess(args.text("access")) ?? accessFromMode(permissionMode);
+  let permissionMode =
+    readPermissionMode(context, agentId, args) ?? helper?.permissionMode;
+  // 验证者只报告不修：读写按角色定，不看权限模式。
+  let access: "write" | "read" =
+    helper !== undefined
+      ? helper.role === "verifier"
+        ? "read"
+        : "write"
+      : (parseAccess(args.text("access")) ?? accessFromMode(permissionMode));
   const tier = tierLaunch(context, agentId, args);
   const model = readModel(args) ?? tier.model;
   const inboxWake = readInboxWake(args);
@@ -361,25 +382,61 @@ async function openAgentHeld(
   // 成员各有一条；显式的写法永远优先。缺省建不了不拒绝，退回同目录并在答复里说明。
   const warnings: DispatchWarning[] = [];
   const myCwd = dispatcherCwd(context, caller);
-  let decision = decideWorktree({
-    declared,
-    differentCwd: cwd !== undefined && ssh === undefined && cwd !== myCwd,
-    resume: rawResume !== undefined,
-    access,
-    implicitAuto: run !== undefined,
-  });
+  let decision: ReturnType<typeof decideWorktree> =
+    helper !== undefined
+      ? { kind: "auto" }
+      : decideWorktree({
+          declared,
+          differentCwd: cwd !== undefined && ssh === undefined && cwd !== myCwd,
+          resume: rawResume !== undefined,
+          access,
+          implicitAuto: run !== undefined,
+        });
   if (decision.kind === "auto") {
-    const skip = await worktreeUnavailable(context, caller);
+    const skip =
+      ssh !== undefined
+        ? ("REMOTE_HOST" as const)
+        : await worktreeUnavailable(context, caller);
     if (skip !== undefined) {
+      if (helper?.role === "writer") {
+        throw new Refused(
+          409,
+          "helper_worktree_unavailable",
+          `这里建不了 worktree（${skip}），写者帮手没有地方干活。`,
+        );
+      }
+      if (helper?.role === "verifier") {
+        // 退到计划权限模式；该 CLI 没有计划模式就当场拒绝。
+        if (
+          !supportedPermissionModes(
+            baseAgent(context.settings, agentId),
+          ).includes("plan")
+        ) {
+          throw new Refused(
+            409,
+            "helper_readonly_unsupported",
+            `这里建不了快照（${skip}），${agentId} 也没有计划模式，验证者没法保证只读。`,
+          );
+        }
+        permissionMode = "plan";
+        access = "read";
+      }
       decision = { kind: "none" };
       warnings.push({ code: "worktree_skipped", reason: skip });
     }
   }
   const auto = decision.kind === "auto";
+  // 每个 `--task` 都有工作项（契约 §140）：没给 `--task-id` 就铸一个。
   const taskKey =
-    explicitKey ?? (auto ? `item-${uuidV7().slice(0, 13)}` : undefined);
+    explicitKey ??
+    (auto || task !== undefined || helper !== undefined
+      ? `item-${uuidV7().slice(0, 13)}`
+      : undefined);
   const slug = taskKey === undefined ? undefined : itemSlug(taskKey);
-  const effective = effectiveExpect(parsedExpect, auto);
+  const effective =
+    helper?.role === "verifier"
+      ? { commit: false, files: [] as string[], note: false }
+      : effectiveExpect(parsedExpect, auto);
   let document = load(context, caller);
   let name = nameFor(explicitTitle, document.nodes);
   let title = name.title;
@@ -618,6 +675,10 @@ async function openAgentHeld(
         ...(pickup === undefined
           ? originOf(caller, args)
           : { origin: pickup.origin, mandate: pickup.mandate }),
+        ...(helper === undefined ? {} : helperRecord(helper)),
+        ...(helper === undefined
+          ? { helpers: helperMode, rootNodeId: caller.node.id }
+          : {}),
         ...(run === undefined ? {} : { runId: run }),
         ...(expectRecord === undefined ? {} : { expect: expectRecord }),
       });
@@ -706,7 +767,34 @@ async function openAgentHeld(
       ? { warning: "--prompt 已更名为 --task" }
       : {}),
     ...(taskKey === undefined ? {} : { taskRunId: taskKey, reused: false }),
+    ...(helper === undefined
+      ? helperMode === "off"
+        ? {}
+        : { helpers: helperMode }
+      : { helper: { role: helper.role, parent: helper.parent.taskId } }),
   });
+}
+
+/** 帮手行的账本字段：角色、归属、根与层级，授权继承加它的成员（`scope` 前加 `helper:`）。 */
+export function helperRecord(helper: HelperPlan): {
+  helper: { role: HelperPlan["role"]; parentTaskId: string; depth: number };
+  rootNodeId: string;
+  mandate: { by: string; basis: "asked" | "rule"; scope: string };
+} {
+  const parent = helper.parent.mandate;
+  return {
+    helper: {
+      role: helper.role,
+      parentTaskId: helper.parent.taskId,
+      depth: helper.depth,
+    },
+    rootNodeId: helper.rootNodeId,
+    mandate: {
+      by: parent?.by ?? helper.parent.coordinatorNodeId,
+      basis: parent?.basis ?? "asked",
+      scope: `helper:${parent?.scope ?? "dispatch"}`,
+    },
+  };
 }
 
 /** `--origin` 最多记这么多字。 */

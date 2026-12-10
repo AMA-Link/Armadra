@@ -204,6 +204,32 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("buildDispatch", () => {
+  it("hangs helper rows under the member that added them (契约 §140)", () => {
+    const model = buildDispatch({
+      coordinatorId: ID.lead,
+      nodes: NODES,
+      edges: EDGES,
+      tasks: [
+        task(ID.claude, "claude", { taskId: "m1" }),
+        task(ID.codex, "codex", { taskId: "m2" }),
+        task(ID.pi, "pi", {
+          taskId: "h1",
+          coordinatorNodeId: ID.claude,
+          helper: { role: "verifier", parentTaskId: "m1", depth: 2 },
+        }),
+      ],
+      states: {},
+      now: Date.parse("2026-10-04T08:05:00.000Z"),
+    });
+    const order = model.members.map((member) => [
+      member.nodeId,
+      member.helperOf ?? null,
+    ]);
+    const at = order.findIndex(([id]) => id === ID.pi);
+    expect(order[at]).toEqual([ID.pi, ID.claude]);
+    expect(order[at - 1]?.[0]).toBe(ID.claude);
+  });
+
   it("joins task rows, supervised members and summary stickies", () => {
     const model = buildDispatch({
       coordinatorId: ID.lead,

@@ -7,7 +7,12 @@ import {
   type WorkItemReportState,
   type WorkItemStage,
 } from "@armadra/shared";
-import { type TaskRun, publishTask, taskRun } from "../../workflow/task-runs";
+import {
+  type TaskRun,
+  publishTask,
+  runningHelpersOf,
+  taskRun,
+} from "../../workflow/task-runs";
 import { bindThread, threadKey } from "../../workflow/threads";
 import { type Triage, triageOf } from "../../workflow/triage";
 import {
@@ -199,6 +204,18 @@ export async function report(
     wanted === undefined
       ? defaultItem(context.database, caller)
       : ownItem(context.database, caller, wanted);
+  // 还有在跑的帮手不能报 ready（契约 §140）：先等或停掉；blocked / failed 不拦。
+  if (state === "ready") {
+    const running = runningHelpersOf(context.database, caller.node.id);
+    if (running.length > 0) {
+      throw new Refused(
+        409,
+        "helpers_running",
+        `你还有 ${running.length} 个帮手在跑（${running.map((helper) => helper.taskId).join(" / ")}）；等它们报告、或用 canvas interrupt 停掉，整合好结果再报 ready。`,
+        { helpers: running.map((helper) => helper.taskId) },
+      );
+    }
+  }
   // 交付校验（契约 §136）：只有声明了要求的工作项报 `ready` 时才核对；不过就拒收，
   // 报告与绑定都不写，只把这次的结果记进 `delivery_json`。
   let delivery: WorkItemDelivery | undefined;
@@ -370,6 +387,9 @@ function listLine(row: Row): string {
       : `${run.report.state}: ${firstLine(run.report.summary)}`,
   ];
   if (run.attention !== null) parts.push(`? ${run.attention.question}`);
+  if (run.helperRole !== null) {
+    parts.push(`帮手 ${run.helperRole} ← ${run.parentTaskId ?? "?"}`);
+  }
   return parts.join(" · ");
 }
 
@@ -382,6 +402,9 @@ function rowJson(row: Row): Record<string, unknown> {
     nodeTitle: row.nodeTitle,
     stage: row.stage,
     status: run.status,
+    ...(run.helperRole === null
+      ? {}
+      : { helper: { role: run.helperRole, parent: run.parentTaskId } }),
     report: run.report,
     attention: run.attention,
     ...(row.triage === undefined ? {} : { triage: row.triage }),
@@ -401,9 +424,11 @@ function visible(database: DatabaseSync, caller: Caller): TaskRun[] {
   const rows = database
     .prepare(
       "SELECT task_id FROM workflow_task_runs WHERE coordinator_node_id = ? OR node_id = ? " +
-        "ORDER BY started_at DESC, rowid DESC",
+        "OR root_node_id = ? ORDER BY started_at DESC, rowid DESC",
     )
-    .all(caller.node.id, caller.node.id) as { task_id: string }[];
+    .all(caller.node.id, caller.node.id, caller.node.id) as {
+    task_id: string;
+  }[];
   return rows.map((row) => taskRun(database, row.task_id) as TaskRun);
 }
 
