@@ -246,6 +246,7 @@ describe("availableAgentIds", () => {
     writeFileSync(path, "#!/bin/sh\n", "utf8");
     chmodSync(path, 0o755);
     vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home);
     try {
       register(
         entry({
