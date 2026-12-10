@@ -21,6 +21,7 @@ import {
 } from "../workflow/registry";
 import { GATE_SCOPE, installWorkflowRoutes } from "../workflow/routes";
 import { WorkflowService } from "../workflow/service";
+import { recordNumberedReport } from "../collab/refs";
 import { finishTask, recordTaskStart } from "../workflow/task-runs";
 import { createWorkspace } from "../workspaces/table";
 import { rulesOf } from "../workflow/rules";
@@ -805,6 +806,61 @@ describe("协调者任务", () => {
     expectParity(missing);
   });
 
+  it("reports：报告历史倒序分页，缺的任务 404、坏的分页参数 400，旧路径与 procedure 同答", async () => {
+    const { taskId } = seedTask();
+    for (let n = 1; n <= 12; n += 1) {
+      recordNumberedReport(f.database, taskId, {
+        state: "progress",
+        summary: `第 ${n} 条`,
+        at: new Date(1_000 + n).toISOString(),
+      });
+    }
+    const path = `${W}/tasks/${encodeURIComponent(taskId)}/reports`;
+    const first = [
+      await table("GET", path),
+      await legacy("GET", path),
+      await procedure("coordinator.reports", { taskId }),
+    ] as const;
+    expect(first[0].status).toBe(200);
+    const body = first[0].body as {
+      reports: { n: number; ref: string }[];
+      hasMore: boolean;
+    };
+    expect(body.reports.map((row) => row.n)).toEqual([
+      12, 11, 10, 9, 8, 7, 6, 5, 4, 3,
+    ]);
+    expect(body.reports[0]?.ref).toBe(`${taskId}:r12`);
+    expect(body.hasMore).toBe(true);
+    expectParity(first);
+    const rest = [
+      await table("GET", `${path}?before=3&limit=5`),
+      await legacy("GET", `${path}?before=3&limit=5`),
+      await procedure("coordinator.reports", { taskId, before: 3, limit: 5 }),
+    ] as const;
+    expect(rest[0].body).toMatchObject({
+      reports: [{ n: 2 }, { n: 1 }],
+      hasMore: false,
+    });
+    expectParity(rest);
+    const gone = [
+      await table("GET", `${W}/tasks/nope/reports`),
+      await legacy("GET", `${W}/tasks/nope/reports`),
+      await procedure("coordinator.reports", { taskId: "nope" }),
+    ] as const;
+    expect(gone[0]).toMatchObject({ status: 404, body: { code: "not_found" } });
+    expectParity(gone);
+    // 坏的分页参数：旧路径查询串由 core 判，procedure 的入参由契约（zod）先判。
+    for (const answer of [
+      await table("GET", `${path}?before=0`),
+      await legacy("GET", `${path}?limit=x`),
+    ]) {
+      expect(answer).toMatchObject({
+        status: 400,
+        body: { code: "bad_request" },
+      });
+    }
+  });
+
   it("retry：失败的任务重投一次，没失败、没正文、不存在、成员没了各按原话拒绝", async () => {
     const seeds = [seedTask(), seedTask(), seedTask()];
     for (const one of seeds) {
@@ -1074,6 +1130,7 @@ describe("投递门：成员经旧路径与 procedure 被同一道路由门拦�
       [`${W}/runs?boardId=${boardId}`, "workflows.runs", { boardId }],
       [`${W}/runs/${runId}`, "workflows.run", { runId }],
       [`${W}/tasks?boardId=${boardId}`, "coordinator.tasks", { boardId }],
+      [`${W}/tasks/${taskId}/reports`, "coordinator.reports", { taskId }],
     ];
     for (const [path, name, input] of reads) {
       for (const [as, status] of [
@@ -1442,7 +1499,7 @@ describe("契约与 core 的两张表（workflows、coordinator）", () => {
       entry.name.startsWith("coordinator."),
   );
 
-  it("18 + 9 条都在契约里，每条都有旧路径", () => {
+  it("18 + 10 条都在契约里，每条都有旧路径", () => {
     expect(entries.map((entry) => entry.name).sort()).toEqual(
       [
         "workflows.answerGate",
@@ -1467,6 +1524,7 @@ describe("契约与 core 的两张表（workflows、coordinator）", () => {
         "coordinator.intake",
         "coordinator.integrations",
         "coordinator.readReplies",
+        "coordinator.reports",
         "coordinator.retry",
         "coordinator.reviewIntake",
         "coordinator.saveSource",

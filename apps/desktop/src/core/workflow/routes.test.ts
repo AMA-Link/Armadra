@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { finishTask, recordTaskStart } from "./task-runs";
 import { recordReport } from "./work-items";
+import { recordNumberedReport } from "../collab/refs";
 
 /**
  * `/api/workflows/*` 与 `workflow-propose`（契约 §15.1–§15.3）：草案从动词进来、
@@ -475,6 +476,76 @@ describe("协调者任务（契约 §15.7）", () => {
     });
   });
 
+  it("reads a task's numbered report history newest first, paged by before and limit (§143)", async () => {
+    const { taskId } = seed("审查 src/x");
+    for (let n = 1; n <= 25; n += 1) {
+      recordNumberedReport(fixture.database, taskId, {
+        state: n === 25 ? "ready" : "progress",
+        summary: `第 ${n} 条`,
+        at: new Date(10_000 + n).toISOString(),
+      });
+    }
+    const url = (tail = "") =>
+      `/api/workflows/tasks/${encodeURIComponent(taskId)}/reports${tail}`;
+    const first = await call("GET", url());
+    const firstBody = first.body as {
+      reports: { ref: string; n: number; state: string; summary: string }[];
+      hasMore: boolean;
+    };
+    expect(first.status).toBe(200);
+    expect(firstBody.reports).toHaveLength(10);
+    expect(firstBody.reports[0]).toMatchObject({
+      ref: `${taskId}:r25`,
+      n: 25,
+      state: "ready",
+      summary: "第 25 条",
+    });
+    expect(firstBody.reports.at(-1)?.n).toBe(16);
+    expect(firstBody.hasMore).toBe(true);
+
+    const second = await call("GET", url("?before=16&limit=20"));
+    const secondBody = second.body as {
+      reports: { n: number }[];
+      hasMore: boolean;
+    };
+    expect(secondBody.reports.map((row) => row.n)).toEqual([
+      15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1,
+    ]);
+    expect(secondBody.hasMore).toBe(false);
+
+    // limit 上限 20；超出按 20。
+    const capped = await call("GET", url("?limit=99"));
+    expect((capped.body.reports as unknown[]).length).toBe(20);
+    expect(capped.body.hasMore).toBe(true);
+    // 恰好取完不报 hasMore。
+    const exact = await call("GET", url("?before=6&limit=5"));
+    expect(exact.body).toMatchObject({ hasMore: false });
+    expect((exact.body.reports as unknown[]).length).toBe(5);
+  });
+
+  it("answers an empty history, 404 for an unknown task and 400 for bad paging (§143)", async () => {
+    const { taskId } = seed("审查 src/x");
+    const empty = await call(
+      "GET",
+      `/api/workflows/tasks/${encodeURIComponent(taskId)}/reports`,
+    );
+    expect(empty).toMatchObject({
+      status: 200,
+      body: { reports: [], hasMore: false },
+    });
+    expect(
+      await call("GET", "/api/workflows/tasks/nope/reports"),
+    ).toMatchObject({ status: 404, body: { code: "not_found" } });
+    for (const tail of ["?before=0", "?limit=-1", "?before=x", "?limit=1.5"]) {
+      expect(
+        await call(
+          "GET",
+          `/api/workflows/tasks/${encodeURIComponent(taskId)}/reports${tail}`,
+        ),
+      ).toMatchObject({ status: 400, body: { code: "bad_request" } });
+    }
+  });
+
   it("carries the ledger fields: title, stage, last report and open question", async () => {
     const { taskId } = seed("审查 src/x");
     recordReport(fixture.database, taskId, {
@@ -589,6 +660,9 @@ describe("协调者任务（契约 §15.7）", () => {
     });
     expect(routeScope("POST", "/api/workflows/tasks/t/retry")).toMatchObject({
       permission: "agent:launch",
+    });
+    expect(routeScope("GET", "/api/workflows/tasks/t/reports")).toMatchObject({
+      permission: "canvas:read",
     });
   });
 });
