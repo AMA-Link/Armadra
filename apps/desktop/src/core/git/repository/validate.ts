@@ -3,6 +3,7 @@ import { validateCloneUrl } from "../clone";
 import { badRequest, requireOid } from "../support";
 import { isUuid } from "../../workspaces/support";
 import { validBaselineSlug } from "./baseline";
+import { validateDrop, validateReclaim } from "./reclaim";
 import { RepositoryService, type RepositoryContext } from "./service";
 import { validateMessage, validateStateToken } from "./stash";
 import { newWorktreePath } from "./worktrees";
@@ -194,6 +195,20 @@ export async function validateAction(
       }
       for (const oid of action.reuse) requireOid(oid);
       return;
+    case "reclaimWorktree": {
+      resolveInRoot(context.workspaceRoot, action.path);
+      const problem = validateReclaim(action);
+      if (problem !== undefined) throw badRequest(problem);
+      if (action.branch !== null) {
+        await service.validateBranch(context.repository, action.branch);
+      }
+      return;
+    }
+    case "dropBaseline": {
+      const problem = validateDrop(action);
+      if (problem !== undefined) throw badRequest(problem);
+      return;
+    }
     case "mergeBranch":
       requireOid(action.targetOid);
       await service.validateBranch(repository, action.branch);

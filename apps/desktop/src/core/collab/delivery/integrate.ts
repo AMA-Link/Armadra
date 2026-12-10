@@ -116,6 +116,11 @@ function refuse(
 
 const running = new Set<string>();
 
+/** 这次运行此刻正在汇合（回收检出时要避开）。 */
+export function integrateRunning(runId: string): boolean {
+  return running.has(runId);
+}
+
 /** 测试用：清掉进程内的锁。 */
 export function resetIntegrateLocks(): void {
   running.clear();

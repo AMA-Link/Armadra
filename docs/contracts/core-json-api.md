@@ -6704,6 +6704,10 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 
 `SKILLS_REVISION` 28 → 29。主技能「改画布」一节的例子与一条要点：按文件或目标拆分，并行写者用同一次 `team`（或同一个 `--run`）；细则写在 `coordinator` 参考（§132）新增的「拆分与交付」一节。ama 的协调者说明（`agent-host/ama/instructions.ts`）同样加一句。
 
+### 133.10 回收（`#1141`）
+
+派发留下的东西由 core 回收，只回收 Armadra 自己记过账的：`refs/armadra/baseline/<工作项>`，以及缺省 worktree（`.worktrees/<工作项>`，分支 `armadra/<工作项>`，由工作项 `expect_json` 里的 `worktree` 与 `branch` 认出；显式 `--worktree <名字>`、用户自己建的 worktree、分支与 ref 一概不碰）。条件同时满足才回收：工作项已终态且结束超过 14 天（`DELIVERY_RETENTION_MS`）、成员的终端不在跑、检出干净（忽略的文件不算）、没有合并 / 变基进行中、没上锁、检出的提交在别处还有一份（别的本地或远端分支、主检出的 HEAD）或就是派发时的快照。有未提交改动或分支没合入时检出、分支与基线 ref 都留着，只在日志里记一条原因。基线 ref 还要求该工作项所在运行没有未合完的汇合。时机：任务行落终态时，以及启动后一分钟与之后每 30 分钟的清扫；判断在 Git 队列的仓库锁里再核一遍，重复或并发调用不会误删。账上没有对应工作项的基线 ref 不动。
+
 ## 134. 额度、限流与未登录：原因识别与全员空等（`#1123`，总 Issue `#1126`）
 
 迁移 `0076_agent_status_block_reason.sql`；协议版本不升，只加字段、加一种事件种类、加一种看门狗标记。本节只管**识别与展示**；换模型与模型建议不在本节。
@@ -7014,6 +7018,10 @@ core 不读、不改冲突内容。
 
 `SKILLS_REVISION` 33：协调者一节加 `integrate` 的用法、冲突后怎么续、`notify --purpose result` 带集成分支（主技能正文不加，受「比拆分前短 40%」的限制）；ama 协调者段加 `canvas_integrate` 一句；`armadra-hook canvas` 用法与 MCP 清单加 `integrate` / `canvas_integrate`（`execute` 类）。
 
+### 138.9 集成检出的回收（`#1141`）
+
+`.worktrees/_integrate-<运行>` 在汇合记录 14 天没有更新、没有正在进行的汇合、检出干净且没有合并 / 变基进行中、集成分支的顶端已经并入别的分支或主检出的 HEAD 时回收；分支是人起的名字，检出移走后分支保留。分支没合入时检出留着，只在日志里记一条。之后再调 `integrate` 会从分支原样重建检出。时机与 §133.10 相同。
+
 ## 140. 成员加帮手：`helpers` 三档、`open-agent --helper`、帮手的账本行与回流（`#1124`，总 Issue `#1126`）
 
 迁移 `0080_task_run_helpers.sql`：`workflow_task_runs` 加 `helpers`（空 = `off`）、`helper_role`（`verifier` / `writer`，空 = 不是帮手）、`parent_task_id`、`root_node_id`、`depth`（缺省 1），与 `(root_node_id, status)`、`(parent_task_id)` 两个索引。
@@ -7052,6 +7060,10 @@ core 不读、不改冲突内容。
 ### 140.5 文本
 
 `SKILLS_REVISION` 加一（35）：`worker` 参考加「帮手」一节，`coordinator` 参考加 `--helpers` 一条；任务前缀按档位多一句（`off` 的前缀一字不改），帮手的前缀带「You are a helper of …」；ama 指令加一段，`task` 的 `helper` 字段转成 `--helper`；MCP 动词表给 `open-agent` 加 `helper`，给 `open-agent` / `team` 加 `helpers`。
+
+### 140.6 验证者快照的回收（`#1141`）
+
+验证者帮手的快照 worktree 在它的行落终态后回收，不等 14 天：终端已不在跑，或结束超过 1 小时（`VERIFIER_GRACE_MS`）。快照里有改动、提交没并入别处时照旧留着。写者帮手与成员一样按 §133.10 的保留期。
 
 ## 141. `open-agent --fork`：原生分叉与读取指针回退（`#1124`，总 Issue `#1126`）
 
