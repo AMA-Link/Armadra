@@ -621,7 +621,7 @@ describe("SessionView", () => {
     ["max_tokens", "已达上限", "继续"],
     ["max_turn_requests", "已达上限", "继续"],
     ["refusal", "已拒绝", null],
-    ["cancelled", "已取消", null],
+    ["cancelled", "已停止", null],
   ] as const)(
     "draws a row for the %s stop reason (§5.2)",
     async (stopReason, line, action) => {
@@ -658,7 +658,7 @@ describe("SessionView", () => {
       } as never,
     );
     await waitFor(() => expect(screen.queryByLabelText("停止")).toBeNull());
-    for (const line of ["已达上限", "已拒绝", "已取消"])
+    for (const line of ["已达上限", "已拒绝", "已停止"])
       expect(screen.queryByText(line)).toBeNull();
   });
 

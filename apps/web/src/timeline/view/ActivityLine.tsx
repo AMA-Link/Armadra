@@ -99,10 +99,10 @@ export function ActivityLine({ activity, now: fixedNow }: ActivityLineProps) {
       now={now}
       className={
         tone === "failed"
-          ? "px-2 py-1 text-danger-text"
+          ? "px-1.5 py-1 text-danger-text"
           : tone === "attention"
-            ? "px-2 py-1 text-warn-text"
-            : "px-2 py-1"
+            ? "px-1.5 py-1 text-warn-text"
+            : "px-1.5 py-1"
       }
     />
   );

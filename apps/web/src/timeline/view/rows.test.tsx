@@ -105,32 +105,48 @@ describe("UserRow actions", () => {
   });
 });
 
-describe("AssistantRow regenerate", () => {
-  it("resends the turn prompt; hidden without callback, prompt or while streaming", () => {
+describe("TurnFooter 回合尾", () => {
+  const ended = (patch: object = {}) =>
+    as(turnItem(1, { permissionWaitMs: 0, ...patch }), "turn");
+
+  it("正常结束写用时，扣掉等审批的时间；没有结束时刻的历史回合不画", () => {
+    const { unmount } = render(
+      <TurnFooter
+        item={ended({
+          startedAt: 1_000,
+          endedAt: 136_000,
+          permissionWaitMs: 12_000,
+        })}
+      />,
+    );
+    expect(
+      document.querySelector("[data-slot=timeline-turn-elapsed]")?.textContent,
+    ).toBe("已运行 2 m 3 s");
+    unmount();
+    const { container } = render(
+      <TurnFooter item={ended({ endedAt: undefined })} />,
+    );
+    expect(container.textContent).toBe("");
+  });
+
+  it("复制本回合文字；重新生成只在给了回调时出现；用量带 K / M", () => {
     const onRegenerate = vi.fn();
-    const item = as(assistantItem(1, "an answer"), "assistant");
-    const view = withServices(
-      <AssistantRow item={item} prompt="the ask" onRegenerate={onRegenerate} />,
-    );
-    fireEvent.click(screen.getByLabelText("重新生成"));
-    expect(onRegenerate).toHaveBeenCalledWith("the ask");
-    view.unmount();
-    const without = withServices(<AssistantRow item={item} prompt="the ask" />);
-    expect(screen.queryByLabelText("重新生成")).toBeNull();
-    without.unmount();
-    const noPrompt = withServices(
-      <AssistantRow item={item} onRegenerate={onRegenerate} />,
-    );
-    expect(screen.queryByLabelText("重新生成")).toBeNull();
-    noPrompt.unmount();
-    withServices(
-      <AssistantRow
-        item={{ ...item, streaming: true }}
-        prompt="the ask"
+    const { unmount } = render(
+      <TurnFooter
+        item={ended({ usage: { used: 61_000, size: 200_000 } })}
+        copyText="an answer"
         onRegenerate={onRegenerate}
       />,
     );
+    fireEvent.click(screen.getByLabelText("重新生成"));
+    expect(onRegenerate).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("复制")).toBeTruthy();
+    expect(screen.getByLabelText("用量")).toBeTruthy();
+    unmount();
+    render(<TurnFooter item={ended()} copyText="" />);
     expect(screen.queryByLabelText("重新生成")).toBeNull();
+    expect(screen.queryByLabelText("复制")).toBeNull();
+    expect(screen.queryByLabelText("用量")).toBeNull();
   });
 });
 
@@ -802,13 +818,13 @@ describe("PlanBar", () => {
     expect(
       document.querySelectorAll("[data-slot=timeline-plan-list] li"),
     ).toHaveLength(3);
-    // 步骤前是状态圆点：完成 / 进行中 / 排队。
+    // 步骤前是 16 的状态图标：完成 / 进行中 / 排队。
     expect(
       [
         ...document.querySelectorAll(
-          "[data-slot=timeline-plan-list] [data-slot=status-dot]",
+          "[data-slot=timeline-plan-list] [data-slot=timeline-plan-icon]",
         ),
-      ].map((dot) => dot.getAttribute("data-tone")),
+      ].map((icon) => icon.getAttribute("data-tone")),
     ).toEqual(["done", "working", "queued"]);
   });
 
@@ -951,7 +967,7 @@ describe("NoticeRow and TurnFooter", () => {
     expect(screen.getByText("kept: the plan")).toBeTruthy();
   });
 
-  it("covers error, refusal, cancelled and limit; end_turn draws nothing", () => {
+  it("covers error, refusal, cancelled and limit; end_turn draws the elapsed line only", () => {
     const onRetry = vi.fn();
     const onContinue = vi.fn();
     const footer = (patch: object) => as(turnItem(1, patch), "turn");
@@ -977,7 +993,7 @@ describe("NoticeRow and TurnFooter", () => {
         onContinue={onContinue}
       />,
     );
-    expect(screen.getByText("已取消")).toBeTruthy();
+    expect(screen.getByText("已停止")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
     cleanup();
 
@@ -991,7 +1007,9 @@ describe("NoticeRow and TurnFooter", () => {
     expect(onContinue).toHaveBeenCalled();
     cleanup();
 
-    const { container } = render(<TurnFooter item={footer({})} />);
+    const { container } = render(
+      <TurnFooter item={footer({ endedAt: undefined })} />,
+    );
     expect(container.textContent).toBe("");
   });
 });
@@ -1016,30 +1034,46 @@ describe("ToolRow 界面（设计系统 §5.1）", () => {
     );
   });
 
-  it("is a bordered card; the body sits inside it on the same left edge", () => {
+  it("is a frameless row; the body is indented beside a thin line", () => {
     render(
       <ToolRow item={row({ input: { command: "ls" }, toolKind: "execute" })} />,
     );
     fireEvent.click(screen.getByRole("button"));
-    const card = document.querySelector(
+    const root = document.querySelector(
       "[data-slot=timeline-tool] > [data-slot=collapsible]",
     );
-    expect(card?.className).toContain("border-border");
-    expect(screen.getByRole("button").className).toContain(
-      "px-[calc(--spacing(2.5)-1px)]",
-    );
+    expect(root?.className).not.toContain("border");
+    expect(root?.className).not.toContain("shadow-card");
+    expect(screen.getByRole("button").className).toContain("h-(--row-h)");
     const body = document.querySelector("[data-slot=timeline-tool-body] > div");
-    expect(body?.className).toContain("border-t");
-    expect(body?.className).toContain("px-2.5");
-    expect(body?.className).not.toContain("ml-");
+    expect(body?.className).toContain("border-s");
+    expect(body?.className).toContain("border-border-soft");
+    expect(body?.className).not.toContain("border-t");
   });
 
-  it("nested rows have no frame of their own", () => {
-    render(<ToolRow item={row()} plain />);
-    const card = document.querySelector(
-      "[data-slot=timeline-tool] > [data-slot=collapsible]",
+  it("a subagent is a raised card, open while it runs and folded once done", () => {
+    const sub = (status: "in_progress" | "completed") =>
+      row({
+        toolKind: "subagent",
+        title: "Check callers",
+        status,
+      });
+    const child = toolItem(1, "c1", {
+      title: "Read child",
+      parentToolCallId: "t1",
+    });
+    const { rerender } = render(
+      <ToolRow item={sub("in_progress")} nested={[child]} />,
     );
-    expect(card?.className).not.toContain("border");
+    const card = () =>
+      document.querySelector(
+        "[data-slot=timeline-tool] > [data-slot=collapsible]",
+      );
+    expect(card()?.className).toContain("shadow-card");
+    expect(card()?.className).not.toContain("border-border");
+    expect(screen.getByText("Read child")).toBeTruthy();
+    rerender(<ToolRow item={sub("completed")} nested={[child]} />);
+    expect(screen.queryByText("Read child")).toBeNull();
   });
 
   it("shimmers the name and spins only while running", () => {
@@ -1215,24 +1249,27 @@ describe("命令条目（#908）", () => {
   });
 });
 
-describe("条目共用一条左缘、宽度跟着节点走（#908）", () => {
-  it("助手正文没有最大宽度，与卡片同一档内边距", () => {
+describe("无框行与气泡（Armadra#1145）", () => {
+  it("助手正文无框、无气泡、没有悬浮的操作条", () => {
     withServices(
       <AssistantRow item={as(assistantItem(1, "hi"), "assistant")} />,
     );
     const row = document.querySelector("[data-slot=timeline-assistant]");
-    expect(row?.className).not.toMatch(/max-w-/);
-    expect(row?.className).toContain("px-2.5");
-    expect(row?.className).toContain("border-transparent");
+    expect(row?.className).not.toMatch(/border|bg-|absolute/);
+    expect(document.querySelector("[data-slot=acp-actions]")).toBeNull();
   });
 
-  it("提问左对齐、占满宽度", () => {
+  it("提问是右对齐气泡：着色底、无阴影，操作条在气泡下方", () => {
     withServices(<UserRow item={as(userItem(1, "ask"), "user")} />);
     const row = document.querySelector("[data-slot=timeline-user]");
-    expect(row?.className).not.toMatch(/max-w-|self-end|items-end/);
-    expect(document.querySelector("[data-role=user]")?.className).toContain(
-      "px-2.5",
-    );
+    expect(row?.className).toContain("items-end");
+    const bubble = document.querySelector("[data-role=user]");
+    expect(bubble?.className).toContain("bg-hover");
+    expect(bubble?.className).toContain("rounded-card");
+    expect(bubble?.className).not.toContain("shadow");
+    const bar = document.querySelector("[data-slot=acp-actions]");
+    expect(bar?.className).not.toContain("absolute");
+    expect(bubble?.nextElementSibling).toBe(bar);
   });
 
   it("活动组的成员没有各自的边框", () => {

@@ -19,7 +19,7 @@ import { DeferredSkeleton } from "@/loading/DeferredSkeleton";
 import { SkeletonTurns } from "@/ui/skeletons";
 import { ActivityGroup } from "./ActivityGroup";
 import { ActivityLine } from "./ActivityLine";
-import { ENTRY_TEXT } from "./entry";
+import { ENTRY_ROW, TIMELINE_COLUMN } from "./entry";
 import { planProgress } from "./PlanBar";
 import { AssistantRow } from "./rows/AssistantRow";
 import { NoticeRow } from "./rows/NoticeRow";
@@ -54,17 +54,32 @@ function PlanLine({ plan }: { plan: TimelinePlanItem }) {
     <div
       data-slot="timeline-plan-line"
       className={cn(
-        ENTRY_TEXT,
-        "flex items-center gap-1.5 text-meta text-muted-foreground",
+        ENTRY_ROW,
+        "flex h-(--row-h) items-center gap-2 px-1.5 text-meta text-muted-foreground @min-[640px]/timeline:text-body",
       )}
     >
-      <ListChecks className="size-3.5 shrink-0" />
+      <ListChecks aria-hidden className="size-3.5 shrink-0" />
       <span className="min-w-0 truncate">{current?.content}</span>
       <span className="shrink-0 tabular-nums">
         {done} / {total}
       </span>
     </div>
   );
+}
+
+/** 条目的间距类别：过程行（紧挨）、正文、其余块（卡片、气泡、提示）。 */
+type Tone = "process" | "prose" | "block";
+
+/**
+ * 回合之内：连续的过程行之间 0（行自带 28 高）；其余条目之间 8px；正文与紧随的过程行
+ * 之间窄档 8px、宽档 12px。回合之间的 24px 在回合自己的 `pb-6` 上（虚拟列表按回合量高）。
+ */
+function gapBefore(prev: Tone | undefined, tone: Tone): string | undefined {
+  if (prev === undefined) return undefined;
+  if (prev === "process" && tone === "process") return undefined;
+  if (prev === "prose" && tone === "process")
+    return "mt-2 @min-[640px]/timeline:mt-3";
+  return "mt-2";
 }
 
 /** 一个回合：用户提问、活动组、助手消息、回合尾。 */
@@ -112,19 +127,28 @@ export const TurnSection = React.memo(function TurnSection({
         break;
       }
     }
-    // 重新生成只挂在最后一回合最后一条助手消息上。
-    let regenerateId: string | undefined;
-    if (last === true && prompt !== undefined && prompt !== "") {
-      for (let i = flow.length - 1; i >= 0; i--) {
-        const item = flow[i] as TimelineItem;
-        if (item.kind === "assistant") {
-          regenerateId = item.id;
-          break;
-        }
-      }
-    }
-    return { entries, approvals, footer, prompt, regenerateId };
-  }, [block, last]);
+    // 复制：本回合全部助手文字。
+    const copyText = flow
+      .flatMap((item) =>
+        item.kind === "assistant"
+          ? item.parts.map((part) => (part.type === "text" ? part.text : ""))
+          : [],
+      )
+      .filter((text) => text.trim() !== "")
+      .join("\n\n");
+    return { entries, approvals, footer, prompt, copyText };
+  }, [block]);
+  // 重新生成只在最后一回合的回合尾上。
+  const regenerate = React.useMemo(
+    () =>
+      last === true &&
+      onRegenerate !== undefined &&
+      view.prompt !== undefined &&
+      view.prompt !== ""
+        ? () => onRegenerate(view.prompt as string)
+        : undefined,
+    [last, onRegenerate, view.prompt],
+  );
 
   const toolRow = (
     item: TimelineToolItem,
@@ -140,68 +164,117 @@ export const TurnSection = React.memo(function TurnSection({
     />
   );
 
+  const rendered: Array<{ node: React.ReactNode; tone: Tone }> = [];
+  for (const entry of view.entries) {
+    if (entry.type === "group") {
+      rendered.push({
+        tone: "process",
+        node: (
+          <ActivityGroup
+            key={entry.id}
+            entry={entry}
+            approvals={view.approvals}
+            renderApproval={renderApproval}
+          />
+        ),
+      });
+      continue;
+    }
+    const item = entry.item;
+    switch (item.kind) {
+      case "user":
+        rendered.push({
+          tone: "block",
+          node: <UserRow key={item.id} item={item} onEdit={onEdit} />,
+        });
+        break;
+      case "assistant":
+        rendered.push({
+          tone: "prose",
+          node: <AssistantRow key={item.id} item={item} />,
+        });
+        break;
+      case "thought":
+        rendered.push({
+          tone: "process",
+          node: <ThoughtRow key={item.id} item={item} />,
+        });
+        break;
+      case "tool":
+        rendered.push({
+          tone: item.toolKind === "subagent" ? "block" : "process",
+          node: toolRow(item, entry.children),
+        });
+        break;
+      case "plan":
+        rendered.push({
+          tone: "process",
+          node: <PlanLine key={item.id} plan={item} />,
+        });
+        break;
+      case "notice":
+        rendered.push({
+          tone: "block",
+          node: <NoticeRow key={item.id} item={item} />,
+        });
+        break;
+      case "approval":
+        if (renderApproval !== undefined) {
+          rendered.push({
+            // 已决议的折成一行，等答复的才是卡片。
+            tone: item.state === "pending" ? "block" : "process",
+            node: (
+              <React.Fragment key={item.id}>
+                {renderApproval(item)}
+              </React.Fragment>
+            ),
+          });
+        }
+        break;
+      case "elicitation":
+        if (renderElicitation !== undefined) {
+          rendered.push({
+            tone: item.state === "pending" ? "block" : "process",
+            node: (
+              <React.Fragment key={item.id}>
+                {renderElicitation(item)}
+              </React.Fragment>
+            ),
+          });
+        }
+        break;
+      case "turn":
+        break;
+    }
+  }
+
   return (
     <section
       data-slot="timeline-turn-section"
       data-turn={block.turn}
-      className="flex min-w-0 flex-col gap-1.5 px-3 pb-4"
+      className={cn(TIMELINE_COLUMN, "flex flex-col pb-6")}
     >
-      {view.entries.map((entry) => {
-        if (entry.type === "group") {
-          return (
-            <ActivityGroup
-              key={entry.id}
-              entry={entry}
-              approvals={view.approvals}
-              renderApproval={renderApproval}
-            />
-          );
-        }
-        const item = entry.item;
-        switch (item.kind) {
-          case "user":
-            return <UserRow key={item.id} item={item} onEdit={onEdit} />;
-          case "assistant":
-            return (
-              <AssistantRow
-                key={item.id}
-                item={item}
-                prompt={view.prompt}
-                onRegenerate={
-                  item.id === view.regenerateId ? onRegenerate : undefined
-                }
-              />
-            );
-          case "thought":
-            return <ThoughtRow key={item.id} item={item} />;
-          case "tool":
-            return toolRow(item, entry.children);
-          case "plan":
-            return <PlanLine key={item.id} plan={item} />;
-          case "notice":
-            return <NoticeRow key={item.id} item={item} />;
-          case "approval":
-            return renderApproval === undefined ? null : (
-              <React.Fragment key={item.id}>
-                {renderApproval(item)}
-              </React.Fragment>
-            );
-          case "elicitation":
-            return renderElicitation === undefined ? null : (
-              <React.Fragment key={item.id}>
-                {renderElicitation(item)}
-              </React.Fragment>
-            );
-          case "turn":
-            return null;
-        }
-      })}
+      {rendered.map(({ node, tone }, index) => (
+        <div
+          key={(node as React.ReactElement).key}
+          className={cn(
+            "empty:hidden",
+            gapBefore(rendered[index - 1]?.tone, tone),
+          )}
+        >
+          {node}
+        </div>
+      ))}
       {view.footer !== undefined && (
-        <TurnFooter
-          item={view.footer}
-          onRetry={onRetry}
-          onContinue={onContinue}
-        />
+        <div className="mt-2 empty:hidden">
+          <TurnFooter
+            item={view.footer}
+            onRetry={onRetry}
+            onContinue={onContinue}
+            copyText={view.copyText}
+            onRegenerate={regenerate}
+          />
+        </div>
       )}
     </section>
   );
@@ -282,7 +355,10 @@ export function TimelineView({
     <TimelineServicesProvider value={services ?? {}}>
       <div
         data-slot="timeline-view"
-        className={cn("flex min-h-0 min-w-0 flex-1 flex-col", className)}
+        className={cn(
+          "@container/timeline flex min-h-0 min-w-0 flex-1 flex-col",
+          className,
+        )}
       >
         {empty && loading ? (
           <div data-slot="timeline-skeleton" className="flex-1">
@@ -314,7 +390,9 @@ export function TimelineView({
             />
           </>
         )}
-        <ActivityLine activity={activity} />
+        <div className={cn(TIMELINE_COLUMN, "pt-2 empty:hidden")}>
+          <ActivityLine activity={activity} />
+        </div>
       </div>
     </TimelineServicesProvider>
   );

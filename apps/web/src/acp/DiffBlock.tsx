@@ -9,7 +9,6 @@ import { unifiedLineDiff } from "@/lib/line-diff";
 import { PatchBody } from "@/nodes/DiffNode";
 import { useCanvasStore } from "@/store/canvas-store";
 import { Button } from "@/ui/button";
-import { Card } from "@/ui/card";
 import { exportDiff } from "./export-to-board";
 import { Action, ActionBar, CopyAction } from "./MessageActions";
 
@@ -119,8 +118,11 @@ export function DiffBlock({
   const shown = folded ? lines.slice(0, DIFF_PREVIEW_LINES).join("\n") : patch;
 
   return (
-    <Card className="gap-0 overflow-hidden py-0" data-slot="acp-diff">
-      <div className="group/act flex items-center gap-2 border-b border-border px-2 py-1">
+    <div
+      className="overflow-hidden rounded-field bg-sunken"
+      data-slot="acp-diff"
+    >
+      <div className="group/act flex items-center gap-2 border-b border-border-soft px-2 py-1">
         <span
           className="min-w-0 flex-1 truncate font-mono text-caption"
           title={path}
@@ -164,6 +166,6 @@ export function DiffBlock({
           {t("acp.tool.showAll")}
         </Button>
       )}
-    </Card>
+    </div>
   );
 }

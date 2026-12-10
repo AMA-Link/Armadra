@@ -37,12 +37,7 @@ import {
 import { Shimmer } from "@/ui/shimmer";
 import { Spinner } from "@/ui/spinner";
 import { StatusPill } from "@/ui/status-pill";
-import {
-  ENTRY_BODY,
-  ENTRY_FRAME,
-  ENTRY_NESTED_BODY,
-  ENTRY_TRIGGER,
-} from "../entry";
+import { ENTRY_BODY, ENTRY_CARD, ENTRY_ROW, ENTRY_TRIGGER } from "../entry";
 import { formatDuration } from "../format";
 import { ToolContentView } from "../parts/ToolContentView";
 import { ToolInput } from "../parts/ToolInput";
@@ -175,8 +170,6 @@ export interface ToolRowProps {
   /** 审批卡的渲染（B7 接 `PermissionCard`）。要稳定的引用。 */
   renderApproval?:
     ((approval: TimelineApprovalItem) => React.ReactNode) | undefined;
-  /** 嵌在活动组或子代理里：没有自己的边框。 */
-  plain?: boolean | undefined;
   /** 测试用：固定当前时间。 */
   now?: number | undefined;
 }
@@ -248,7 +241,6 @@ function ToolRowImpl({
   approvals,
   approval,
   renderApproval,
-  plain,
   now,
 }: ToolRowProps) {
   const t = useT();
@@ -269,8 +261,13 @@ function ToolRowImpl({
     mcp === null && (item.toolKind === "execute" || terminal !== undefined);
   // 命令在跑时展开看实时输出，结束后收起。用户手动开合之后以用户为准。
   const [manual, setManual] = React.useState<boolean | null>(null);
+  // 子代理是抬起的卡片；运行中或内部有等答复的审批时展开。
+  const card = item.toolKind === "subagent" && mcp === null;
   const open =
-    manual ?? (nestedPending || (command && item.status === "in_progress"));
+    manual ??
+    (nestedPending ||
+      (command && item.status === "in_progress") ||
+      (card && running));
   const stat = React.useMemo(() => toolDiffStat(item.content), [item.content]);
   const shown = item.locations.slice(0, MAX_LOCATIONS);
   const hidden = item.locations.slice(MAX_LOCATIONS);
@@ -323,7 +320,7 @@ function ToolRowImpl({
       <Collapsible
         open={open}
         onOpenChange={setManual}
-        className={plain ? "min-w-0" : ENTRY_FRAME}
+        className={card ? ENTRY_CARD : ENTRY_ROW}
       >
         <CollapsibleTrigger asChild>
           <Button
@@ -333,6 +330,7 @@ function ToolRowImpl({
             className={cn(
               ENTRY_TRIGGER,
               "group/tool",
+              card && "h-(--row-h-table) rounded-none px-3",
               item.status === "completed" &&
                 "text-muted-foreground hover:text-foreground",
             )}
@@ -341,7 +339,7 @@ function ToolRowImpl({
             <Shimmer
               active={item.status === "in_progress"}
               className={cn(
-                "min-w-0 truncate text-meta",
+                "min-w-0 truncate text-meta @min-[640px]/timeline:text-body",
                 command && "font-mono",
               )}
             >
@@ -384,7 +382,7 @@ function ToolRowImpl({
                 <ChevronRight
                   aria-hidden
                   data-open={open || undefined}
-                  className="text-muted-foreground transition-[rotate] duration-(--dur-fast) data-open:rotate-90"
+                  className="text-faint transition-[rotate] duration-(--dur-fast) data-open:rotate-90"
                 />
               )}
             </span>
@@ -395,7 +393,11 @@ function ToolRowImpl({
             data-slot="timeline-tool-body"
             className="flex min-w-0 flex-col"
           >
-            <div className={plain ? ENTRY_NESTED_BODY : ENTRY_BODY}>
+            <div
+              className={
+                card ? "flex min-w-0 flex-col gap-1.5 px-3 py-2" : ENTRY_BODY
+              }
+            >
               {rest > 0 && (
                 <ul
                   data-slot="timeline-tool-locations"
@@ -436,7 +438,7 @@ function ToolRowImpl({
             {(nested?.length ?? 0) > 0 && (
               <div
                 data-slot="timeline-tool-nested"
-                className="flex min-w-0 flex-col border-t border-border py-0.5"
+                className="flex min-w-0 flex-col gap-0 px-1.5 pb-1.5"
               >
                 {nested?.map((child) => (
                   <ToolRow
@@ -444,7 +446,6 @@ function ToolRowImpl({
                     item={child}
                     approval={approvals?.get(child.toolCallId)}
                     renderApproval={renderApproval}
-                    plain
                   />
                 ))}
               </div>
@@ -456,7 +457,7 @@ function ToolRowImpl({
         <div
           data-slot="timeline-tool-approval"
           data-pending={pendingApproval || undefined}
-          className={plain ? "px-2.5 pb-1.5" : "pt-1.5"}
+          className="pt-1.5"
         >
           {renderApproval(approval)}
         </div>
