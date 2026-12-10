@@ -7295,6 +7295,19 @@ owner 的配对设备会话才答（否则 `403 host_forbidden`）：`{ enabled:
 
 `GET /api/agents/{id}/integration` 对目录家答 §120 的 `mode: "none"` 形状；`canvasAgents.terminal` 恒为 `unavailable`，`reasons` 只有 `no_terminal_driver`（没装另带 `cli_missing`）。`CANVAS_AGENT_REASONS` 多一个 `no_terminal_driver`（页面文案 `integration.reason.no_terminal_driver`）。安装、卸载、修复三条仍答 `400 bad_request`（没有注入）。
 
+### 145.6 目录家的 ACP 会话（批 A2）
+
+设计：`agent-catalog-acp.md` §3、§11.1 的 A2。无迁移、协议 minor 不变；表仍为空，没有可见行为。
+
+- **适配器行**：`acp/adapters.ts::catalogAdapter(entry, effective)` 由条目与 `effectiveVerified` 现造一行 `AcpAdapter`：`support: native`、`sessionId: opaque`、`resume` 在 `load` 位为真时是 `load` 否则 `none`、`modes` 在 `modes` 位为假时只有 `default`、`injection: { mcp, reuse: [] }`、`canvasTools` 随 `mcp` 位（`mcp` / `none`）、没有 `sessionMeta`。适配器多一个可省字段 `env`（条目固定的环境变量，并进子进程环境，值不进日志）。`adapterFor` 的次序：内置 → 目录（读探测缓存与失败记录）→ 借内置的自定义；`ACP_ADAPTERS` 仍只含内置。
+- **`capabilityOn`**：目录家 `mcp` 位核实且在区间内时 `contextLink` / `browser` 不再答 `no_canvas_tools`；位为假、版本不在区间或这一版记过 `mcp` 失败时仍答它。
+- **协议版本**：对端 `initialize` 答的 `protocolVersion` 不是 1 时，目录家起会话失败，码 `acp_protocol_unsupported`（409），`details: { agentId, offered }`；内置家仍是原来的 `acp_protocol_version`。
+- **失败记录**（`acp/host.ts`，只对目录家）：`session/load` 被拒或回放静默超时记 `load` 并改新开；带了 `mcpServers` 的 `session/new` 被 `-32602` 拒绝记 `mcp`，并立刻不带 `mcpServers` 重试一次（结果 `mcpInjected: false`）。记在探测到的版本上，读不出版本不记。
+- **登录记忆**：`session/new` 成功写 `auth = { required: false }`，`-32000` 写 `required: true`（`acp_auth_required` 仍照旧）。
+- **版本与 Node**：`cli.floor` 低于下限答 `acp_cli_outdated`（`details` 与内置一致，`updateCommand` 取条目的）；条目有 `node` 时核对 PATH 上的 `node`，不满足答 `acp_node_outdated`（409，`details: { agentId, installed, required }`），不起进程；问不出版本不拦。
+- **驱动**：目录家只有 ACP 驱动。`POST /api/acp/nodes/{nodeId}/driver` 切到 `terminal` 答 400 `driver_unsupported`；`newNodeView` 对目录家恒返回 `{ driver: "acp" }`，指定终端形态答 `driver_unsupported`，带首任务而 ACP 入口没装答 `target_surface_unsupported`。
+- `canvas/validation.ts::validAgentId` 认 `acp:<名>` 的写法（与 `agentIdSchema` 一致），目录节点才存得进画布。
+
 ## 146. 分派抽屉读更早的报告：`coordinator.reports`（`#1141`，总 Issue `#1145`）
 
 > 状态：实施契约（会话界面改版 E1）。没有迁移；只读，只加不改，协议版本不变。
