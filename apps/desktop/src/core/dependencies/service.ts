@@ -3,6 +3,8 @@ import { getAgentStatus } from "../agent/status";
 import type { EventBus, WorkspaceEvent } from "../bus";
 import { loadNode } from "../collab/nodes";
 import type { CollabContext } from "../collab/service";
+import { declaresDelivery } from "../collab/delivery/checks";
+import { itemsOfNode } from "../workflow/work-items";
 import { evaluate } from "./evaluate";
 import { type LaunchOutcome, launchNode } from "./launch";
 import {
@@ -233,7 +235,21 @@ export class DependencyService {
           now,
         );
         return false;
-      case "satisfied":
+      case "satisfied": {
+        // 上游声明了交付要求：干净结束之外还要交付通过才放行（契约 §135）。
+        const gate = deliveryGate(this.database, dependency.upstreamNodeId);
+        if (gate === "hold") return false;
+        if (gate === "undelivered") {
+          return dependency.condition === "current"
+            ? resolveDependency(
+                this.database,
+                dependency.id,
+                "failed",
+                "upstreamUndelivered",
+                now,
+              )
+            : false;
+        }
         return resolveDependency(
           this.database,
           dependency.id,
@@ -241,6 +257,7 @@ export class DependencyService {
           null,
           now,
         );
+      }
       case "failed":
         return resolveDependency(
           this.database,
@@ -435,4 +452,25 @@ export class DependencyService {
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 上游节点最近一个工作项声明了交付要求时的附加条件（设计稿 §2.6）：
+ * `pass`（没声明，或已通过）、`hold`（还没通过，继续等）、`undelivered`（已经
+ * 确定不会通过：升级转人，或成员自己报了没做成）。
+ */
+function deliveryGate(
+  database: DatabaseSync,
+  upstreamNodeId: string,
+): "pass" | "hold" | "undelivered" {
+  const run = itemsOfNode(database, upstreamNodeId)[0];
+  if (run === undefined || !declaresDelivery(run)) return "pass";
+  if (run.delivery?.accepted === true) return "pass";
+  if (
+    run.delivery?.declared !== undefined ||
+    run.delivery?.unreported?.escalatedAt !== undefined
+  ) {
+    return "undelivered";
+  }
+  return "hold";
 }
