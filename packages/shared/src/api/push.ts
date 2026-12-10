@@ -41,6 +41,7 @@ export const PUSH_KINDS = [
   "workflowGate",
   "result",
   "attention",
+  "cardUnconfirmed",
   "deviceEndorsed",
   "test",
 ] as const;

@@ -485,6 +485,60 @@ describe("进程已死不推（S8）", () => {
   });
 });
 
+describe("终端卡答复没有被看到生效（契约 §143）", () => {
+  const answered = (delivery?: string, pendingId = "p1") => ({
+    type: "agent.approval",
+    nodeId: "n1",
+    pendingId,
+    request: {
+      resolved: true,
+      ...(delivery === undefined ? {} : { delivery }),
+    },
+  });
+
+  it("四种非 confirmed 各推一条，confirmed 与没有 delivery 的答复不推", () => {
+    const rules = new TriggerRules();
+    for (const delivery of [
+      "unconfirmed",
+      "mismatch",
+      "ambiguous",
+      "not_sent",
+    ]) {
+      expect(rules.draft("w1", answered(delivery))).toMatchObject({
+        kind: "cardUnconfirmed",
+        nodeId: "n1",
+        tag: "cardUnconfirmed:p1",
+      });
+    }
+    expect(rules.draft("w1", answered("confirmed"))).toBeUndefined();
+    expect(rules.draft("w1", answered())).toBeUndefined();
+  });
+
+  it("正文写死，深链到节点，同一张卡 tag 相同", () => {
+    const rules = new TriggerRules();
+    const draft = rules.draft("w1", answered("mismatch"));
+    const names = { workspace: "支付服务", agent: () => "X" };
+    expect(render(draft!, "zh-CN", names)).toMatchObject({
+      kind: "cardUnconfirmed",
+      url: "armadra://w/w1/n/n1",
+      tag: "cardUnconfirmed:p1",
+    });
+    expect(render(draft!, "en", names).body).toBe(
+      "A terminal card answer was not confirmed; check the terminal",
+    );
+  });
+
+  it("设备关掉这一种就收不到", () => {
+    const { push, ownerDeviceId, viewer, inbox } = setup();
+    push.devices.setKinds(viewer.deviceId, ["approval"]);
+    expect(push.handleEvent("w1", answered("unconfirmed"))).toBe(1);
+    expect(inbox(ownerDeviceId).map((item) => item.kind)).toEqual([
+      "cardUnconfirmed",
+    ]);
+    expect(inbox(viewer.deviceId)).toEqual([]);
+  });
+});
+
 describe("不该叫人的那些", () => {
   it("审批的答复、重复的完成、送达的投递都不推", () => {
     const rules = new TriggerRules();

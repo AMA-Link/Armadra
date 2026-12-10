@@ -295,6 +295,7 @@ describe("种类偏好与 UnifiedPush（契约 §27）", () => {
         "workflowGate",
         "result",
         "attention",
+        "cardUnconfirmed",
       ],
     });
     // 端点和令牌一样不出接口。
@@ -321,7 +322,7 @@ describe("种类偏好与 UnifiedPush（契约 §27）", () => {
     const all = await call(identityOf(someone), "PATCH", path, {
       kinds: registered.body.device.kinds,
     });
-    expect(all.body.device.kinds).toHaveLength(12);
+    expect(all.body.device.kinds).toHaveLength(13);
   });
 });
 
