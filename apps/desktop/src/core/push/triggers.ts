@@ -65,6 +65,14 @@ const DELIVERY_FAILURES = new Set([
   "cancelled",
 ]);
 
+/** 终端卡答复没有被看到生效的几种核对结果（`confirmed` 不在其中）。 */
+const CARD_UNCONFIRMED: ReadonlySet<string> = new Set([
+  "unconfirmed",
+  "mismatch",
+  "ambiguous",
+  "not_sent",
+]);
+
 type StallKind = "stalled" | "idleWaiting" | "needsHuman" | "allWaiting";
 const STALL_VARIANTS: ReadonlySet<string> = new Set([
   "stalled",
@@ -102,7 +110,26 @@ export class TriggerRules {
       case "agent.approval": {
         const request = record(event.request);
         // 答复复用同一种事件（`request.resolved`）：那是答案，不是新的问题。
-        if (request.resolved === true) return undefined;
+        // 只有终端卡答复后没有被看到生效（契约 §143）才叫人去终端看一眼。
+        if (request.resolved === true) {
+          const delivery = str(request.delivery);
+          const answered = str(event.nodeId);
+          const answeredId = str(event.pendingId);
+          if (
+            delivery === undefined ||
+            !CARD_UNCONFIRMED.has(delivery) ||
+            answered === undefined ||
+            answeredId === undefined
+          ) {
+            return undefined;
+          }
+          return {
+            kind: "cardUnconfirmed",
+            workspaceId,
+            nodeId: answered,
+            tag: `cardUnconfirmed:${answeredId}`,
+          };
+        }
         const nodeId = str(event.nodeId);
         const pendingId = str(event.pendingId);
         if (nodeId === undefined || pendingId === undefined) return undefined;
@@ -345,6 +372,7 @@ const BODIES: Record<Locale, Record<BodyKey, string>> = {
     workflowGate: "工作流在等待确认",
     result: "有一项等你验收",
     attention: "有一项要你决定",
+    cardUnconfirmed: "终端卡的答复没有确认，请去终端看一眼",
     deviceEndorsed: "有设备经背书获得了信任",
     test: "推送已连通",
   },
@@ -371,6 +399,8 @@ const BODIES: Record<Locale, Record<BodyKey, string>> = {
     workflowGate: "A workflow is waiting at a gate",
     result: "An item is waiting for your review",
     attention: "An item needs your decision",
+    cardUnconfirmed:
+      "A terminal card answer was not confirmed; check the terminal",
     deviceEndorsed: "A device was approved by endorsement",
     test: "Push notifications are working",
   },
