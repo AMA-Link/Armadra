@@ -4,9 +4,6 @@ import type { TimelineUserItem } from "@armadra/shared";
 import { Action, ActionBar, CopyAction } from "@/acp/MessageActions";
 import { useT } from "@/app/preferences-store";
 import { Badge } from "@/ui/badge";
-import { cn } from "@/lib/cn";
-import { Card } from "@/ui/card";
-import { ENTRY_INSET } from "../entry";
 import { ImagePart } from "../parts/ImagePart";
 import { memoRow } from "../row-memo";
 
@@ -16,23 +13,22 @@ export interface UserRowProps {
   onEdit?: ((text: string) => void) | undefined;
 }
 
-/** 回合的开头：左对齐、占满宽度的提问块（`--surface-raised`），纯文本加附件缩略图。 */
+/**
+ * 回合的开头：右对齐的气泡（`--hover` 着色，不加阴影），文字随档 13 / 19 或 14 / 22，
+ * 附件在文字上方；编辑、复制在气泡下方右对齐，悬停或聚焦时显现。
+ */
 function UserRowImpl({ item, onEdit }: UserRowProps) {
   const t = useT();
   const attachments = item.attachments ?? [];
   return (
     <div
       data-slot="timeline-user"
-      className="group/act relative flex min-w-0 flex-col"
+      className="group/act flex min-w-0 flex-col items-end gap-1"
     >
-      <Card
+      <div
         data-role="user"
-        className={cn(
-          ENTRY_INSET,
-          "gap-1.5 rounded-control bg-raised py-1.5 text-body text-strong shadow-none [overflow-wrap:anywhere] whitespace-pre-wrap",
-        )}
+        className="flex max-w-[88%] min-w-0 flex-col gap-1.5 rounded-card bg-hover px-3.5 py-2 text-body whitespace-pre-wrap text-strong [overflow-wrap:anywhere] @min-[640px]/timeline:max-w-[80%] @min-[640px]/timeline:text-prose"
       >
-        {item.text !== "" && <span>{item.text}</span>}
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-1">
             {attachments.map((attachment, index) =>
@@ -58,9 +54,10 @@ function UserRowImpl({ item, onEdit }: UserRowProps) {
             )}
           </div>
         )}
-      </Card>
+        {item.text !== "" && <span>{item.text}</span>}
+      </div>
       {item.text !== "" && (
-        <ActionBar className="absolute -top-2 right-1 rounded-control bg-raised">
+        <ActionBar>
           {onEdit !== undefined && (
             <Action
               label={t("acp.message.editResend")}
