@@ -133,6 +133,7 @@ function task(
     attention: null,
     reply: null,
     pulls: [],
+    modelChanges: [],
     ...patch,
   };
 }
@@ -146,6 +147,33 @@ export const DISPATCH_TASKS: DispatchTask[] = [
   }),
   task(COORDINATOR_IDS.working, "codex", {
     startedAt: "2026-10-03T09:01:00.000Z",
+    // 换过两次模型（人一次、协调者一次）；成员这一轮结束没有报告，core 已提醒一次。
+    modelChanges: [
+      {
+        by: "person",
+        from: null,
+        to: "gpt-5.2",
+        reason: null,
+        at: "2026-10-03T09:04:00.000Z",
+      },
+      {
+        by: COORDINATOR_IDS.lead,
+        from: "gpt-5.2",
+        to: "gpt-5.2-codex",
+        reason: "改动集中在代码，换专用模型",
+        at: "2026-10-03T09:09:00.000Z",
+      },
+    ],
+    delivery: {
+      accepted: false,
+      at: "2026-10-03T09:11:00.000Z",
+      via: "report",
+      headOid: null,
+      attempts: 0,
+      checks: [],
+      warnings: [],
+      unreported: { remindedAt: "2026-10-03T09:11:00.000Z" },
+    },
   }),
   task(COORDINATOR_IDS.failed, "pi", {
     status: "failed",
@@ -153,6 +181,13 @@ export const DISPATCH_TASKS: DispatchTask[] = [
     endedAt: "2026-10-03T09:05:30.000Z",
     reason: "turnFailed",
     retryable: true,
+    stage: "person/failed",
+    triage: { class: "failure", sourceRef: "sess:pi:r3" },
+    report: {
+      state: "failed",
+      summary: "上下文超限，已停在第 3 次尝试",
+      at: "2026-10-03T09:05:00.000Z",
+    },
   }),
 ];
 

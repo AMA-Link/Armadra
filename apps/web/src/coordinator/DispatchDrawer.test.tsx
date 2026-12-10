@@ -154,6 +154,7 @@ function task(
     attention: null,
     reply: null,
     pulls: [],
+    modelChanges: [],
     ...patch,
   };
 }

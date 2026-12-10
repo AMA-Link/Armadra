@@ -158,6 +158,7 @@ const WORKFLOW_RUN =
 const WORKFLOW_TASKS = /^\/api\/workflows\/(tasks|integrations)$/;
 const WORKFLOW_TASK_READ_REPLIES = /^\/api\/workflows\/tasks\/read-replies$/;
 const WORKFLOW_TASK_RETRY = /^\/api\/workflows\/tasks\/([^/]+)\/retry$/;
+const WORKFLOW_TASK_REPORTS = /^\/api\/workflows\/tasks\/([^/]+)\/reports$/;
 /** 协调者的来源与候选（契约 §104.7）：列表按画板，写按来源 / 候选 / 协调者节点查。 */
 const WORKFLOW_SOURCES = /^\/api\/workflows\/sources$/;
 const WORKFLOW_SOURCE = /^\/api\/workflows\/sources\/([^/]+)$/;
@@ -340,6 +341,15 @@ export function createRouteGuard(options: RouteAccessOptions): RouteGuard {
         subject,
         "canvas:read",
         lookups.boardWorkspace(boardId),
+      );
+    }
+    // 报告历史（契约 §146）：看任务所在画布就行，与任务列表同档。
+    const reports = WORKFLOW_TASK_REPORTS.exec(path);
+    if (reports !== null && reading) {
+      return onWorkspace(
+        subject,
+        "canvas:read",
+        lookups.workflowTaskWorkspace(decodeURIComponent(reports[1] as string)),
       );
     }
     const retry = WORKFLOW_TASK_RETRY.exec(path);

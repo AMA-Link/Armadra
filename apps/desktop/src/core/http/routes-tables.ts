@@ -22,6 +22,7 @@ export const WORKFLOW_ROUTES: readonly RouteEntry[] = (
     ["/integrations", ["GET"]],
     ["/tasks/read-replies", ["POST"]],
     ["/tasks/{taskId}/retry", ["POST"]],
+    ["/tasks/{taskId}/reports", ["GET"]],
     ["/sources", ["GET", "POST"]],
     ["/sources/{id}", ["DELETE"]],
     ["/intake", ["GET"]],

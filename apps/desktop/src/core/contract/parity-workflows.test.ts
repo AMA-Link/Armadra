@@ -1067,7 +1067,7 @@ describe("投递门：成员经旧路径与 procedure 被同一道路由门拦�
   it("读：同画布的 viewer 读得到草案、运行与任务；别的画布上的人与没有授权的人读不到", async () => {
     const draftId = await propose();
     const runId = await startRun(await template());
-    const { taskId } = seedTask();
+    seedTask();
     const reads: readonly [string, string, Record<string, unknown>][] = [
       [`${W}/drafts?boardId=${boardId}`, "workflows.drafts", { boardId }],
       [`${W}/drafts/${draftId}`, "workflows.draft", { draftId }],
@@ -1088,7 +1088,6 @@ describe("投递门：成员经旧路径与 procedure 被同一道路由门拦�
         if (status === 403) expect(rest.body).toEqual(FORBIDDEN);
       }
     }
-    expect(taskId).toBeTruthy();
   });
 
   it("读：不带 boardId 的列表对成员一律不放（procedure 也一样）", async () => {
@@ -1442,7 +1441,7 @@ describe("契约与 core 的两张表（workflows、coordinator）", () => {
       entry.name.startsWith("coordinator."),
   );
 
-  it("18 + 9 条都在契约里，每条都有旧路径", () => {
+  it("18 + 10 条都在契约里，每条都有旧路径", () => {
     expect(entries.map((entry) => entry.name).sort()).toEqual(
       [
         "workflows.answerGate",
@@ -1467,6 +1466,7 @@ describe("契约与 core 的两张表（workflows、coordinator）", () => {
         "coordinator.intake",
         "coordinator.integrations",
         "coordinator.readReplies",
+        "coordinator.reports",
         "coordinator.retry",
         "coordinator.reviewIntake",
         "coordinator.saveSource",

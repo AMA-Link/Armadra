@@ -245,6 +245,8 @@ export function workflowOperations(service: WorkflowService) {
     integrations: (boardId: unknown) => ({
       integrations: service.integrations(optional(boardId)),
     }),
+    reports: (taskId: string, page: { before?: unknown; limit?: unknown }) =>
+      service.reports(taskId, page),
     readReplies: (boardId: unknown) => ({
       read: service.readReplies(optional(boardId)),
     }),
@@ -430,6 +432,14 @@ export function installWorkflowRoutes(
     tasks: ({ boardId }: { boardId?: string }) => ops.tasks(boardId),
     integrations: ({ boardId }: { boardId?: string }) =>
       ops.integrations(boardId),
+    reports: ({
+      taskId,
+      ...page
+    }: {
+      taskId: string;
+      before?: number;
+      limit?: number;
+    }) => ops.reports(taskId, page),
     readReplies: ({ boardId }: { boardId: string }) => ops.readReplies(boardId),
     retry: ({ taskId }: { taskId: string }) => ops.retryTask(taskId),
     sources: ({ boardId }: { boardId: string }) => ops.sources(boardId),
@@ -548,6 +558,14 @@ export function installWorkflowRoutes(
   );
   route("GET", `${BASE}/integrations`, (_match, request) =>
     ok(ops.integrations(query(request, "boardId"))),
+  );
+  route("GET", `${BASE}/tasks/{taskId}/reports`, (match, request) =>
+    ok(
+      ops.reports(param(match, "taskId"), {
+        before: query(request, "before"),
+        limit: query(request, "limit"),
+      }),
+    ),
   );
   route("POST", `${BASE}/tasks/read-replies`, (_match, request) =>
     ok(ops.readReplies(jsonBody(request).boardId)),

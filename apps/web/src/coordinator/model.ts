@@ -18,6 +18,7 @@ import {
   type SaveSourceInput,
   type DispatchTask,
   type IntegrationRun,
+  type ModelChange,
 } from "./api";
 
 /**
@@ -39,15 +40,20 @@ export interface DispatchStatus {
   readonly label: string;
 }
 
-/** 交付校验徽标的状态；`unreported` 优先于其余（成员两次结束都没有报告）。 */
+/**
+ * 交付校验徽标的状态；`unreported`（已升级）优先于其余（成员两次结束都没有报告），
+ * `reminded`（core 已提醒一次、还在等补报）次之。
+ */
 export type DeliveryState =
-  "passed" | "rejected" | "declared" | "unverified" | "unreported";
+  "passed" | "rejected" | "declared" | "unverified" | "reminded" | "unreported";
 
 /** 成员行下面一排徽标与展开内容的数据（契约 #1120 / #1121）。 */
 export interface MemberDelivery {
   /** 成员自己的 worktree 分支；没有为 `null`。 */
   readonly branch: string | null;
   readonly state: DeliveryState | null;
+  /** 提醒的时刻（`state` 为 `reminded` 时有）。 */
+  readonly remindedAt: string | null;
   /** 被拒的次数。 */
   readonly attempts: number;
   readonly checks: WorkItemDelivery["checks"];
@@ -57,6 +63,11 @@ export interface MemberDelivery {
     readonly state: "pending" | "merged" | "conflicted" | "skipped";
     readonly reason?: string;
   } | null;
+}
+
+/** 一次换模型：`by` 换成人话（`null` 是人自己，否则是节点名）。 */
+export interface MemberModelChange extends Omit<ModelChange, "by"> {
+  readonly by: string | null;
 }
 
 export interface DispatchMember {
@@ -88,6 +99,8 @@ export interface DispatchMember {
   readonly pulls: DispatchTask["pulls"];
   /** 分支与交付校验；老行（没有 `expect` 与 `delivery`）为 `null`。 */
   readonly delivery: MemberDelivery | null;
+  /** 就地换模型的记录（契约 §135），旧的在前；没换过为空数组。 */
+  readonly modelChanges: readonly MemberModelChange[];
 }
 
 export interface DispatchSummary {
@@ -231,6 +244,7 @@ export function deliveryOf(task: DispatchTask): MemberDelivery | null {
       : {
           branch,
           state: null,
+          remindedAt: null,
           attempts: 0,
           checks: [],
           warnings: [],
@@ -240,6 +254,7 @@ export function deliveryOf(task: DispatchTask): MemberDelivery | null {
   const { checks, warnings } = delivery;
   let state: DeliveryState | null = null;
   if (delivery.unreported?.escalatedAt !== undefined) state = "unreported";
+  else if (delivery.unreported !== undefined) state = "reminded";
   else if (delivery.accepted) {
     if (checks.length > 0) {
       state = checks.every((check) => check.status === "skipped")
@@ -250,11 +265,27 @@ export function deliveryOf(task: DispatchTask): MemberDelivery | null {
   return {
     branch,
     state,
+    remindedAt:
+      state === "reminded" ? (delivery.unreported?.remindedAt ?? null) : null,
     attempts: delivery.attempts,
     checks,
     warnings,
     integration,
   };
+}
+
+/** `person` 是人；其余是节点 id，认得出节点就用节点名，认不出原样给。 */
+function changesOf(
+  task: DispatchTask,
+  byId: ReadonlyMap<string, CanvasNode>,
+): MemberModelChange[] {
+  return task.modelChanges.map((change) => ({
+    ...change,
+    by:
+      change.by === "person"
+        ? null
+        : byId.get(change.by)?.title.trim() || change.by,
+  }));
 }
 
 function elapsed(task: DispatchTask, now: number): number | null {
@@ -373,6 +404,7 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
       reply: task.reply,
       pulls: task.pulls,
       delivery: deliveryOf(task),
+      modelChanges: changesOf(task, byId),
       ...markOf(node.id, status),
     });
   }
@@ -405,6 +437,7 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
       reply: task.reply,
       pulls: task.pulls,
       delivery: deliveryOf(task),
+      modelChanges: changesOf(task, byId),
     });
   }
   for (const edge of edges) {
@@ -436,6 +469,7 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
       reply: null,
       pulls: [],
       delivery: null,
+      modelChanges: [],
       ...markOf(node.id, status),
     });
   }
