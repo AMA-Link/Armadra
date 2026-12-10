@@ -37,10 +37,10 @@ export default function FlowSection() {
         <FlowChart graph={EDGE_GRAPH} compact={false} />
       </Sample>
       <Sample label={t("flow.section.actor")}>
-        <FlowView graph={FLOW_RUN_GRAPH} selectedId="summary" bare />
+        <FlowView graph={FLOW_RUN_GRAPH} selectedId="summary" bare inline />
       </Sample>
       <Sample label={t("flow.inspector")}>
-        <FlowView graph={INSPECT_GRAPH} selectedId="web" bare />
+        <FlowView graph={INSPECT_GRAPH} selectedId="web" bare inline />
       </Sample>
       <div className="grid gap-6 lg:grid-cols-2">
         <Sample label={t("flow.kind.step")}>

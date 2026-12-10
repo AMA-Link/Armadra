@@ -22,6 +22,8 @@ export interface FlowViewProps {
   maxHeight?: number;
   /** 不出右上角的放大按钮（放大后的那一份）。 */
   bare?: boolean;
+  /** 手机上也把检视面板放在图下方，不开底部 Sheet（展示页与嵌入式用）。 */
+  inline?: boolean;
   label?: string;
   className?: string;
   chart?: Pick<FlowChartProps, "compact">;
@@ -40,12 +42,13 @@ export function FlowView({
   onRetry,
   maxHeight,
   bare = false,
+  inline = false,
   label,
   className,
   chart,
 }: FlowViewProps) {
   const t = useT();
-  const phone = useCompactLayout();
+  const phone = useCompactLayout() && !inline;
   const [own, setOwn] = React.useState<string | null>(null);
   const selectedId = controlled !== undefined ? controlled : own;
   const select = (id: string | null) => {
