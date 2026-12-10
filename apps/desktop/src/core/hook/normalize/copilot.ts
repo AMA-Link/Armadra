@@ -195,7 +195,7 @@ function errorOccurred(
     retrying.lastMessage =
       failure === undefined ? undefined : text(failure, "message", "message");
     // Remembered, not applied: the CLI may still recover. When it gives up the
-    // sweep's synthetic close uses it (contract §133).
+    // sweep's synthetic close uses it (contract §134).
     applyLimit(retrying, { agentId: "copilot", text: retrying.lastMessage });
     return retrying;
   }

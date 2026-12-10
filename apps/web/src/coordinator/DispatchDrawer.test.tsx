@@ -332,7 +332,7 @@ describe("工作项阶段（契约 §90）", () => {
   });
 });
 
-describe("限流原因（契约 §133）", () => {
+describe("限流原因（契约 §134）", () => {
   it("任务行带原因就画在成员行上；结束的行不画", () => {
     const withReason = TASKS.map((task) => ({
       ...task,

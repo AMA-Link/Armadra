@@ -4,7 +4,7 @@ import { clearLimitSuspect } from "../agent/limit-suspect";
 import { type HookFixture, hookFixture } from "./fixture";
 
 /**
- * 额度与限流（契约 §133）从 hook 到库再到帧：状态记 `blocked`、没有审批，
+ * 额度与限流（契约 §134）从 hook 到库再到帧：状态记 `blocked`、没有审批，
  * 原因只存枚举，新一轮清掉。
  */
 

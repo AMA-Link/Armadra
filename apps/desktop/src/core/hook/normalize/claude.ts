@@ -90,7 +90,7 @@ export function normalize(
       event.errored = true;
       // The turn ended on an API error. `error` names its class (rate limit,
       // authentication, billing); the field name is not yet checked against a
-      // real CLI (contract §133), so a payload without it falls back to the text.
+      // real CLI (contract §134), so a payload without it falls back to the text.
       applyLimit(event, {
         agentId: "claude",
         kind: text(payload, "error", "error"),

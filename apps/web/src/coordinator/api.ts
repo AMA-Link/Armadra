@@ -32,7 +32,7 @@ export const dispatchTaskSchema = z.object({
   title: z.string().nullable().default(null),
   // 将来的 core 多一个阶段值时，旧页面当作没有阶段，而不是整张列表解析失败。
   stage: z.enum(WORK_ITEM_STAGES).nullable().default(null).catch(null),
-  // 成员此刻停在额度 / 限流 / 未登录上（契约 §133）：旧 core 没有这个字段。
+  // 成员此刻停在额度 / 限流 / 未登录上（契约 §134）：旧 core 没有这个字段。
   blockReason: agentBlockReasonSchema.optional().catch(undefined),
   report: workItemReportSchema.nullable().default(null),
   attention: workItemAttentionSchema.nullable().default(null),

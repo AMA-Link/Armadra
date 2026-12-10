@@ -487,7 +487,7 @@ export function taskRowJson(
   run: TaskRun,
   stage: WorkItemStage,
   reply: RouterReply | null = null,
-  /** 成员此刻停在额度 / 限流 / 未登录上（§133）；没有就不带这个字段。 */
+  /** 成员此刻停在额度 / 限流 / 未登录上（§134）；没有就不带这个字段。 */
   blockReason: AgentBlockReason | null = null,
 ): Record<string, unknown> {
   const result = run.result as { reason?: unknown } | null;

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { classifyLimit } from "./limit-reason";
 
 /**
- * 每家至少一条命中、一条不命中、一条没核实只到展示级（契约 §133）。样本是各家
+ * 每家至少一条命中、一条不命中、一条没核实只到展示级（契约 §134）。样本是各家
  * 报错的结构与措辞，不含任何真实账户信息。
  */
 describe("classifyLimit structured signals decide the state", () => {

@@ -174,7 +174,7 @@ export function install(context: CoreContext): WorkflowDomain | undefined {
         status.nodeId,
         typeof status.state === "string" ? status.state : undefined,
       );
-      // 成员被提供方拒了这一轮：马上告诉协调者，不等 60 秒扫描（契约 §133）。
+      // 成员被提供方拒了这一轮：马上告诉协调者，不等 60 秒扫描（契约 §134）。
       if ((status as { blockReason?: unknown }).blockReason !== undefined) {
         watchdog.noteStatus(status.nodeId);
       }

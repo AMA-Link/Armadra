@@ -64,7 +64,7 @@ export interface AgentEvent {
   lastMessage?: string;
   /**
    * The turn this `done` ends was refused by the provider — quota, rate limit or
-   * sign-in (contract §133). The reducer turns it into `blocked` with this reason.
+   * sign-in (contract §134). The reducer turns it into `blocked` with this reason.
    * On a `working` report (a retry in flight) it is only remembered, for the
    * synthetic close when the CLI gives up.
    */

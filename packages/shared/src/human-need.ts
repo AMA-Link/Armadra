@@ -21,7 +21,7 @@ export interface AgentNeedSubject {
   unread?: boolean | undefined;
   /**
    * 状态是 `blocked` 却没有审批可答，是因为提供方拒了这一轮（额度、限流、未登录，
-   * 契约 §133）。有它就不再按「等待审批」叫人，改按出错叫（没人能点「允许」）。
+   * 契约 §134）。有它就不再按「等待审批」叫人，改按出错叫（没人能点「允许」）。
    */
   blockReason?: string | undefined;
   /** 进程已经没了：不会再有人能回答它。缺省按活着算。 */

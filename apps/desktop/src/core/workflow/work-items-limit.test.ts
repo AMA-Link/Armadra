@@ -9,7 +9,7 @@ import { resetInboxWake } from "../collab/wake";
 import { taskRowJson, taskRun } from "./task-runs";
 import { type ItemStageFacts, itemStage } from "./work-items";
 
-/** 额度与限流（契约 §133）在工作项阶段、`wait`、事件卡片与任务行上的样子。 */
+/** 额度与限流（契约 §134）在工作项阶段、`wait`、事件卡片与任务行上的样子。 */
 
 const quiet: ItemStageFacts = {
   deliveryFailed: false,

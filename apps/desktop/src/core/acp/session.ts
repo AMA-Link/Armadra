@@ -664,7 +664,7 @@ export class AcpSession implements AcpSessionIdentity {
     end: {
       readonly stopReason?: string;
       readonly error?: { readonly code: string; readonly message: string };
-      /** 这个错误是额度 / 限流 / 未登录吗（契约 §133）；不进时间线与 `acp.turn`。 */
+      /** 这个错误是额度 / 限流 / 未登录吗（契约 §134）；不进时间线与 `acp.turn`。 */
       readonly limit?: LimitVerdict | undefined;
     },
   ): void {
@@ -1110,7 +1110,7 @@ function messageOf(error: unknown): string {
 }
 
 /**
- * `session/prompt` 的 JSON-RPC 错误是不是额度 / 限流 / 未登录（契约 §133）：保留
+ * `session/prompt` 的 JSON-RPC 错误是不是额度 / 限流 / 未登录（契约 §134）：保留
  * `code` 与 `data` 里的 HTTP 状态交给 `classifyLimit`，原文只留第一行供特征匹配，
  * 不进任何持久化。
  */

@@ -114,7 +114,7 @@ export interface WaitAnswer {
   /** `blocked`：挂着的那条审批。 */
   readonly approvalId?: string;
   /**
-   * `blocked` 且不是审批：提供方拒了这一轮（额度、限流、未登录，契约 §133）。
+   * `blocked` 且不是审批：提供方拒了这一轮（额度、限流、未登录，契约 §134）。
    * 此时没有 `approvalId`，`reason` 是 `limit`。
    */
   readonly blockReason?: AgentBlockReason;

@@ -99,7 +99,7 @@ export function normalize(
       event = stateEvent(nodeId, agentId, WORKING);
       break;
     // The CLI is retrying a failed request: still working. A limit-shaped error
-    // is only remembered, for when it gives up (contract §133).
+    // is only remembered, for when it gives up (contract §134).
     case "auto_retry_start":
       event = stateEvent(nodeId, agentId, WORKING);
       applyLimit(event, limitInput(agentId, payload));

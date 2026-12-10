@@ -50,7 +50,7 @@ export interface AgentStatus {
   readonly interrupted?: boolean;
   readonly endedBy?: "stale" | "terminated" | "modelError";
   readonly doneAt?: string;
-  /** Why a `blocked` row is not an approval (contract §133); absent otherwise. */
+  /** Why a `blocked` row is not an approval (contract §134); absent otherwise. */
   readonly blockReason?: AgentBlockReason;
   readonly blockSource?: AgentBlockSource;
   readonly blockResetsAt?: string;

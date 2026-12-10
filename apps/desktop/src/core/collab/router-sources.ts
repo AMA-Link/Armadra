@@ -31,7 +31,7 @@ export interface StallEvent {
   readonly minutes: number;
   /** 判定的状态指纹：同一个判定只写一次。 */
   readonly basis: string;
-  /** `needsHuman` 的成员停在额度 / 限流 / 未登录上（§133）：事件换成额度问题的说法。 */
+  /** `needsHuman` 的成员停在额度 / 限流 / 未登录上（§134）：事件换成额度问题的说法。 */
   readonly blockReason?: AgentBlockReason | undefined;
 }
 
@@ -69,7 +69,7 @@ const LIMIT_WORDS: Readonly<Record<AgentBlockReason, string>> = {
   auth: "未登录",
 };
 
-/** 成员的一次额度 / 限流 / 未登录（契约 §133）。 */
+/** 成员的一次额度 / 限流 / 未登录（契约 §134）。 */
 export interface LimitEvent {
   readonly coordinatorNodeId: string;
   readonly memberNodeId: string;
@@ -113,7 +113,7 @@ export function recordLimited(
   });
 }
 
-/** 全员空等的一次判定（契约 §133）。 */
+/** 全员空等的一次判定（契约 §134）。 */
 export interface AllWaitingEvent {
   readonly coordinatorNodeId: string;
   /** 成员阶段与最近报告时刻的指纹：同一状态只写一次。 */

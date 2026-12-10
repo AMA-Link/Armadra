@@ -25,7 +25,7 @@ export const agentEndedBySchema = lazySchema(() => z.enum(AGENT_ENDED_BY));
 export type AgentEndedBy = (typeof AGENT_ENDED_BY)[number];
 
 /**
- * Why a node is `blocked` with no approval to answer (contract §133): the
+ * Why a node is `blocked` with no approval to answer (contract §134): the
  * provider refused the turn for quota, for rate limiting, or because the CLI is
  * not signed in. Only the enum is stored, never the provider's own text.
  */
@@ -101,7 +101,7 @@ export const agentStatusSchema = lazySchema(() =>
      */
     endedBy: agentEndedBySchema.optional(),
     /**
-     * Why `state = blocked` is not an approval (contract §133): the provider
+     * Why `state = blocked` is not an approval (contract §134): the provider
      * ran out of quota, rate limited the turn, or wants a sign-in. Cleared by
      * the next turn, any `working` report and any session event.
      */
@@ -111,7 +111,7 @@ export const agentStatusSchema = lazySchema(() =>
     blockResetsAt: timestampSchema.optional(),
     /**
      * A screen feature that was not verified against a real CLI matched: shown
-     * on the node header as "suspected", never changes the state (contract §133).
+     * on the node header as "suspected", never changes the state (contract §134).
      * Not a column: it rides on the `agent.status` frame like `stalled`.
      */
     suspect: agentBlockReasonSchema.optional(),

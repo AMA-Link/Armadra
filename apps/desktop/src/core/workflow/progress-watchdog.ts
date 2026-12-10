@@ -40,7 +40,7 @@ import { stageOf } from "./work-items";
  *      协调者空闲时合并进卡片；协调者决定重试、追问还是上报给人。
  * 不打断、不重启、不替人回答任何东西。
  *
- * 另有两件事（契约 §133）：
+ * 另有两件事（契约 §134）：
  *   * 成员的状态行第一次带上 `block_reason`（额度、限流、未登录）时给协调者写一条
  *     `limited` 事件，既由 `agent.status` 帧即时触发（{@link noteStatus}），也由
  *     兜底扫描补上；同一次进入只写一次；
@@ -78,7 +78,7 @@ export interface WatchdogWake {
   readonly reason: MemberStallKind;
   readonly minutes: number;
   readonly basis: string;
-  /** `needsHuman` 的成员停在额度 / 限流 / 未登录上（§133）。 */
+  /** `needsHuman` 的成员停在额度 / 限流 / 未登录上（§134）。 */
   readonly blockReason?: AgentBlockReason | undefined;
 }
 
@@ -95,9 +95,9 @@ export interface ProgressWatchdogOptions {
   readonly running: (nodeId: string) => boolean;
   /** 给协调者写一条 `stalled` 事件；事件 id 确定，同一个判定只写一次。 */
   readonly wake: (wake: WatchdogWake) => void;
-  /** 成员停在额度 / 限流 / 未登录上：给协调者写一条 `limited` 事件（§133）。 */
+  /** 成员停在额度 / 限流 / 未登录上：给协调者写一条 `limited` 事件（§134）。 */
   readonly limited?: (limit: LimitEvent) => void;
-  /** 全员空等：给协调者写一条 `stalled` 事件（§133）。 */
+  /** 全员空等：给协调者写一条 `stalled` 事件（§134）。 */
   readonly allWaiting?: (event: AllWaitingEvent) => void;
   /** 这个任务此刻有没有人在 `wait`；缺省用协作域的登记。 */
   readonly waited?: (taskId: string, nowMs: number) => boolean;
@@ -195,7 +195,7 @@ export class ProgressWatchdog implements StallSource {
 
   /**
    * 节点的状态行换了：带着额度 / 限流 / 未登录原因的，马上给协调者写 `limited` 事件
-   * （契约 §133），不等下一次 60 秒扫描。没有原因就忘掉这个节点上次写过的指纹。
+   * （契约 §134），不等下一次 60 秒扫描。没有原因就忘掉这个节点上次写过的指纹。
    */
   noteStatus(nodeId: string): void {
     const status = getAgentStatus(this.options.database, nodeId);
@@ -367,7 +367,7 @@ export class ProgressWatchdog implements StallSource {
   /* ------------------------------ 全员空等 -------------------------------- */
 
   /**
-   * 对每个有进行中任务行的协调者判一次「全员空等」（契约 §133）。六个条件**都**成立
+   * 对每个有进行中任务行的协调者判一次「全员空等」（契约 §134）。六个条件**都**成立
    * 才算：有进行中的行；每一行都不在 `working`（也不在 `working/queued`）；没有未投
    * 的队列项、没有等着依赖启动的成员；协调者自己不在 `working`、也没有 `wait` 挂着；
    * 协调者没有还没进过卡片的事件；以上持续满 `watchdog.stalledMinutes`（`0` 关闭）。

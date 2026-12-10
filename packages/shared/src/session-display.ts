@@ -35,7 +35,7 @@ export interface DisplayStatus {
   state?: string | undefined;
   stateSource?: string | undefined;
   pendingId?: string | undefined;
-  /** `blocked` 却没有审批：提供方拒了这一轮（契约 §133）。 */
+  /** `blocked` 却没有审批：提供方拒了这一轮（契约 §134）。 */
   blockReason?: string | undefined;
   errored?: boolean | undefined;
   interrupted?: boolean | undefined;

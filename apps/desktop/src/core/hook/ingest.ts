@@ -495,7 +495,7 @@ export function apply(
     }
   }
 
-  // 「疑似」只活在内存里（契约 §133）：这一轮报了没核实的特征就记下，新一轮、
+  // 「疑似」只活在内存里（契约 §134）：这一轮报了没核实的特征就记下，新一轮、
   // 任何别的上报、会话事件、真正定了状态的原因都撤掉。
   if (event.suspect !== undefined && next.blockReason === undefined) {
     setLimitSuspect(event.nodeId, event.suspect);

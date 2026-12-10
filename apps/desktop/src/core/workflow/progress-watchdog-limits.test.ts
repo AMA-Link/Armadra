@@ -11,7 +11,7 @@ import { ProgressWatchdog, type WatchdogThresholds } from "./progress-watchdog";
 import { recordReport } from "./work-items";
 
 /**
- * 额度与限流、全员空等（契约 §133）：`limited` 事件只写一次，全员空等的六个条件
+ * 额度与限流、全员空等（契约 §134）：`limited` 事件只写一次，全员空等的六个条件
  * 各缺一个就不判、指纹去重、协调者醒来又睡下不重复。
  */
 

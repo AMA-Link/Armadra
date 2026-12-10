@@ -1,7 +1,7 @@
 import type { AgentBlockReason } from "@armadra/shared";
 
 /**
- * 「疑似额度 / 限流 / 未登录」（契约 §133）：错误文本命中了一条没核实的特征。
+ * 「疑似额度 / 限流 / 未登录」（契约 §134）：错误文本命中了一条没核实的特征。
  *
  * 只在内存里，状态行序列化时按节点 id 查（`hook/store.ts`、`agent/status.ts`，与
  * `pending-cards.ts` 的 `cardNotice` 同一个做法），不进数据库、不改状态：节点头显示

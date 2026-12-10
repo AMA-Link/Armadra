@@ -528,7 +528,7 @@ export class WorkflowService {
     return stageOf(this.database, run, Math.floor(this.clock() / 1000));
   }
 
-  /** 成员此刻停在额度 / 限流 / 未登录上就答原因（§133），否则 `null`。 */
+  /** 成员此刻停在额度 / 限流 / 未登录上就答原因（§134），否则 `null`。 */
   blockReasonOf(run: TaskRun): AgentBlockReason | null {
     const status = getAgentStatus(this.database, run.nodeId);
     return status?.state === "blocked" ? (status.blockReason ?? null) : null;

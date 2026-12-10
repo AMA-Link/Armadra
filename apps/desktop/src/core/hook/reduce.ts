@@ -236,7 +236,7 @@ export interface Next {
   interrupted: boolean | undefined;
   /** Set when the turn was closed by a synthetic event; see AgentEvent.endedBy. */
   endedBy: AgentEndedBy | undefined;
-  /** Why the node is `blocked` with nothing to approve (contract §133). */
+  /** Why the node is `blocked` with nothing to approve (contract §134). */
   blockReason: AgentBlockReason | undefined;
   blockSource: AgentBlockSource | undefined;
   blockResetsAt: string | undefined;

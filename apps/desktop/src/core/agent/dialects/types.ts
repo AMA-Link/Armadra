@@ -51,7 +51,7 @@ export interface PromptSignature extends SignatureOrigin {
 }
 
 /**
- * 一条「错误文本 → 额度 / 限流 / 未登录」的特征（Armadra#1123，契约 §133）。
+ * 一条「错误文本 → 额度 / 限流 / 未登录」的特征（Armadra#1123，契约 §134）。
  * `verified` 为真才允许据此改状态；为假只在节点头显示「疑似」，不改状态、不进阶段、
  * 不写事件。`source` 同 {@link SignatureOrigin}：写明版本与出处，装机后回来核实。
  */

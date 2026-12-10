@@ -51,7 +51,7 @@ describe("agentHumanNeed", () => {
   });
 });
 
-describe("限流停住的 blocked（契约 §133）", () => {
+describe("限流停住的 blocked（契约 §134）", () => {
   it("带原因又没有审批：按出错叫人，不按审批", () => {
     expect(agentHumanNeed({ state: "blocked", blockReason: "quota" })).toBe(
       "error",

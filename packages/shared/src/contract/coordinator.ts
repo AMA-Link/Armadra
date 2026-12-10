@@ -40,7 +40,7 @@ const taskRowWire = lazySchema(() =>
     /** 工作项账本（§90）：一行标题、由事实推出的阶段、最近报告、待决问题。 */
     title: z.string().nullable(),
     stage: z.enum(WORK_ITEM_STAGES),
-    /** 成员此刻停在额度 / 限流 / 未登录上（§133）；没有就没有这个字段。 */
+    /** 成员此刻停在额度 / 限流 / 未登录上（§134）；没有就没有这个字段。 */
     blockReason: agentBlockReasonSchema.optional(),
     report: workItemReportSchema.nullable(),
     attention: workItemAttentionSchema.nullable(),

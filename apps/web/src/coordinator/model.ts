@@ -47,7 +47,7 @@ export interface DispatchMember {
   readonly stage: WorkItemStage | null;
   /** 进展看门狗的标记（契约 §91）；没有标记省略。 */
   readonly stalled?: AgentStallKind;
-  /** 成员此刻停在额度 / 限流 / 未登录上（契约 §133）；没有就省略。 */
+  /** 成员此刻停在额度 / 限流 / 未登录上（契约 §134）；没有就省略。 */
   readonly blockReason?: AgentBlockReason;
   /** 协调者说的最新一句话（契约 §101）；没有为 `null`。 */
   readonly reply: DispatchTask["reply"];
@@ -79,7 +79,7 @@ export interface DispatchInput {
   readonly states: Readonly<Record<string, AgentState | undefined>>;
   /** 看门狗的标记，按节点 id；没有的节点省略。 */
   readonly stalled?: Readonly<Record<string, AgentStallKind | undefined>>;
-  /** 状态行上的限流原因（契约 §133），按节点 id；任务行没带时用它。 */
+  /** 状态行上的限流原因（契约 §134），按节点 id；任务行没带时用它。 */
   readonly limits?: Readonly<Record<string, AgentBlockReason | undefined>>;
   readonly now: number;
 }

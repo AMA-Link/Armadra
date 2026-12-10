@@ -176,7 +176,7 @@ export class TriggerRules {
           workspaceId,
           nodeId,
           agentId: str(status.agentId),
-          // 额度 / 限流 / 未登录的 `blocked` 按原因写死一句（契约 §133），不读原文。
+          // 额度 / 限流 / 未登录的 `blocked` 按原因写死一句（契约 §134），不读原文。
           ...(limit === undefined || need !== "error"
             ? {}
             : { variant: limit }),
