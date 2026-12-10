@@ -215,6 +215,8 @@ ACP 是同一个 Agent 节点的另一种驱动方式，不是第二条 Agent �
 
 被派出的成员（第一条任务来自它的上级）收到的任务前面带一段固定英文前缀：自己做完、不再派人、不清楚时用 `canvas ask` 问上级（上级用 `canvas reply` 回答，定夺不了就原样转给人）、按任务说的方式回报并以 `STATUS:` 行收尾（契约 §130.1–§130.2）。`wait` 的结果与下级回流的正文带 `endReason`（`reported` / `unreported` / `error` / `exited` / `lost` / `start_failed` / `stopped`）；`error` 与 `exited` 可以重试一次，`lost` 不自动重试（契约 §130.3）。
 
+成员被提供方拒了这一轮（额度用尽、被限流、没登录）时，节点状态记 `blocked` 并带原因（`blockReason`），没有审批可答：工作项进 `person/blocked`，`wait` 答 `blocked` + `blockReason`，协调者收到一条 `limited` 事件，卡片说明「换人处理，或上报给人；不要重发任务」，core 不重试、不替人回答（契约 §133）。没核实过的错误文本只在节点头显示「疑似」，不改状态。所有成员都停在等人的阶段、没有任何东西在动、协调者自己也歇着时，core 写一条 `stalled` 事件（`all-waiting:…`，每个状态只一条）并在协调者节点上标「全员空等」。
+
 要让协调者知道的事（成员的报告与交回、看门狗的停滞判定、任务结束、人对某个工作项的追问、别的节点的留言）都先写进 `router_events`（契约 §93）：协调者空闲时 core 把未确认的事件合并成一张卡片投进去（最多 20 行，投不进去按 5 秒到 300 秒退避重试，不会过期丢失），协调者用 `canvas events` 读、处理完用 `canvas ack --event <id>` 确认，没确认的下一张卡片还会出现。人对协调者说的话里点名了工作项（`#<工作项 id>`，或在画布上评论那个成员节点）时，原话由 core 直接投给成员，协调者的卡片里只多一行「已转给 X」，它只能决定停掉那一项，不能再派一份。
 
 协调者对人说话只有一个出口：`canvas notify --purpose answer|result|attention --item <id> --text <≤100 字>`（契约 §101）。`result` 要求那一项在 `person/review`，`attention` 的文字要原样包含待决问题，`answer` 要带人追问的事件 id（`--followup`）；进度一律 409，同一个目标只能发一次。

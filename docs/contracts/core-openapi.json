@@ -1619,11 +1619,36 @@
                                           ],
                                           "type": "string"
                                         },
+                                        "blockReason": {
+                                          "enum": [
+                                            "quota",
+                                            "rate_limited",
+                                            "auth"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "blockSource": {
+                                          "enum": ["screen", "hook", "acp"],
+                                          "type": "string"
+                                        },
+                                        "blockResetsAt": {
+                                          "type": "string",
+                                          "format": "date-time"
+                                        },
+                                        "suspect": {
+                                          "enum": [
+                                            "quota",
+                                            "rate_limited",
+                                            "auth"
+                                          ],
+                                          "type": "string"
+                                        },
                                         "stalled": {
                                           "enum": [
                                             "stalled",
                                             "idleWaiting",
-                                            "needsHuman"
+                                            "needsHuman",
+                                            "allWaiting"
                                           ],
                                           "type": "string"
                                         },
@@ -1696,6 +1721,18 @@
                                         },
                                         "errored": {
                                           "type": "boolean"
+                                        },
+                                        "blockReason": {
+                                          "enum": [
+                                            "quota",
+                                            "rate_limited",
+                                            "auth"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "blockResetsAt": {
+                                          "type": "string",
+                                          "format": "date-time"
                                         },
                                         "idle": {
                                           "type": "boolean"
@@ -17875,7 +17912,12 @@
                         "type": "boolean"
                       },
                       "stalled": {
-                        "enum": ["stalled", "idleWaiting", "needsHuman"],
+                        "enum": [
+                          "stalled",
+                          "idleWaiting",
+                          "needsHuman",
+                          "allWaiting"
+                        ],
                         "type": "string"
                       },
                       "updatedAt": {
@@ -78084,6 +78126,10 @@
                             ],
                             "type": "string"
                           },
+                          "blockReason": {
+                            "enum": ["quota", "rate_limited", "auth"],
+                            "type": "string"
+                          },
                           "report": {
                             "anyOf": [
                               {
@@ -78626,6 +78672,10 @@
                             "working",
                             "done"
                           ],
+                          "type": "string"
+                        },
+                        "blockReason": {
+                          "enum": ["quota", "rate_limited", "auth"],
                           "type": "string"
                         },
                         "report": {
