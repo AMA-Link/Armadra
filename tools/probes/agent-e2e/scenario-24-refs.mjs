@@ -32,7 +32,6 @@ import { DatabaseSync } from "node:sqlite";
 
 import {
   cleanups,
-  note,
   root,
   scenario,
   startIsolatedCore,
