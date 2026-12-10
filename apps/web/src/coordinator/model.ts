@@ -60,9 +60,16 @@ export interface MemberDelivery {
   readonly warnings: WorkItemDelivery["warnings"];
   /** 在汇合里的状态（契约 §138）；没进过汇合为 `null`。 */
   readonly integration: {
+    readonly runId: string;
     readonly state: "pending" | "merged" | "conflicted" | "skipped";
     readonly reason?: string;
   } | null;
+  /** 校验是否通过；没有校验结果为 `null`。 */
+  readonly accepted: boolean | null;
+  /** 成员自己声明的失败或阻塞（交付里的 `declared`）。 */
+  readonly declared: "failed" | "blocked" | null;
+  /** 通过时的提交。 */
+  readonly headOid: string | null;
 }
 
 /** 一次换模型：`by` 换成人话（`null` 是人自己，否则是节点名）。 */
@@ -80,6 +87,8 @@ export interface DispatchMember {
   readonly nodeId: string;
   /** 帮手行：加它的成员的节点 id（缩进挂在那一行下面）；成员行没有（契约 §140）。 */
   readonly helperOf?: string;
+  /** 帮手的角色（契约 §140）；成员行没有。 */
+  readonly helperRole?: "verifier" | "writer";
   readonly title: string;
   readonly agentId: string;
   readonly status: DispatchStatus;
@@ -101,6 +110,13 @@ export interface DispatchMember {
   readonly delivery: MemberDelivery | null;
   /** 就地换模型的记录（契约 §135），旧的在前；没换过为空数组。 */
   readonly modelChanges: readonly MemberModelChange[];
+  /** 任务行自己的状态；没有任务行为 `null`（流程图的状态归一用）。 */
+  readonly taskStatus: DispatchTask["status"] | null;
+  /** Agent 状态确为 `working`（流程图只认这一条证据画「进行中」）。 */
+  readonly working: boolean;
+  /** 开始与结束的时刻（毫秒）；没有任务行或未结束为 `null`。 */
+  readonly startedAt: number | null;
+  readonly endedAt: number | null;
 }
 
 export interface DispatchSummary {
@@ -233,6 +249,7 @@ export function deliveryOf(task: DispatchTask): MemberDelivery | null {
     task.integration === undefined
       ? null
       : {
+          runId: task.integration.runId,
           state: task.integration.state,
           ...(task.integration.reason === undefined
             ? {}
@@ -249,6 +266,9 @@ export function deliveryOf(task: DispatchTask): MemberDelivery | null {
           checks: [],
           warnings: [],
           integration,
+          accepted: null,
+          declared: null,
+          headOid: null,
         };
   }
   const { checks, warnings } = delivery;
@@ -271,6 +291,9 @@ export function deliveryOf(task: DispatchTask): MemberDelivery | null {
     checks,
     warnings,
     integration,
+    accepted: delivery.accepted,
+    declared: delivery.declared ?? null,
+    headOid: delivery.headOid,
   };
 }
 
@@ -294,6 +317,12 @@ function elapsed(task: DispatchTask, now: number): number | null {
   const end = task.endedAt === null ? now : Date.parse(task.endedAt);
   return Number.isFinite(end) ? Math.max(0, end - start) : null;
 }
+
+const stamp = (iso: string | null): number | null => {
+  if (iso === null) return null;
+  const value = Date.parse(iso);
+  return Number.isFinite(value) ? value : null;
+};
 
 function stickyTitle(node: CanvasNode): string {
   if (node.title.trim() !== "") return node.title;
@@ -405,6 +434,10 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
       pulls: task.pulls,
       delivery: deliveryOf(task),
       modelChanges: changesOf(task, byId),
+      taskStatus: task.status,
+      working: states[node.id] === "working",
+      startedAt: stamp(task.startedAt),
+      endedAt: stamp(task.endedAt),
       ...markOf(node.id, status),
     });
   }
@@ -427,6 +460,7 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
       question: task.attention?.question ?? null,
       nodeId: node.id,
       helperOf: parent.nodeId,
+      helperRole: task.helper?.role ?? "writer",
       title: node.title,
       agentId: agentOf(node) || task.runnerId,
       status,
@@ -438,6 +472,10 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
       pulls: task.pulls,
       delivery: deliveryOf(task),
       modelChanges: changesOf(task, byId),
+      taskStatus: task.status,
+      working: states[node.id] === "working",
+      startedAt: stamp(task.startedAt),
+      endedAt: stamp(task.endedAt),
     });
   }
   for (const edge of edges) {
@@ -470,6 +508,10 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
       pulls: [],
       delivery: null,
       modelChanges: [],
+      taskStatus: null,
+      working: states[node.id] === "working",
+      startedAt: null,
+      endedAt: null,
       ...markOf(node.id, status),
     });
   }
