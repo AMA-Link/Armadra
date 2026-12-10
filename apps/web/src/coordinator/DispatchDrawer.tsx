@@ -5,8 +5,10 @@ import {
   ChevronRight,
   GitBranch,
   GitMerge,
+  List,
   Replace,
   RotateCw,
+  Workflow,
   X,
 } from "lucide-react";
 
@@ -15,12 +17,15 @@ import { useT } from "@/app/preferences-store";
 import { useAccess } from "@/app/use-access";
 import { agentColorVar } from "@/agent/launch";
 import type { AgentTree as AgentTreeModel } from "@/agent/agent-tree-model";
+import { useDependencyStore } from "@/agent/dependency-store";
 import { useAgentStatusStore } from "@/agent/status-store";
 import { useAgentTree } from "@/agent/use-agent-tree";
 import { requestCenterOnNode } from "@/canvas/flow/flow-context";
+import type { FlowNode } from "@/flow/model";
 import { cn } from "@/lib/cn";
 import { formatDuration, formatRelativeTime } from "@/lib/format";
 import { terminalHandle } from "@/nodes/terminal-registry";
+import { useCompactLayout } from "@/platform/layout";
 import { WorkPanelSheet } from "@/panels/WorkPanelSheet";
 import { useCanvasStore } from "@/store/canvas-store";
 import { AgentAvatar } from "@/ui/agent-avatar";
@@ -49,6 +54,7 @@ import { ScrollArea } from "@/ui/scroll-area";
 import { SheetTitle } from "@/ui/sheet";
 import { SkeletonList } from "@/ui/skeletons";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 import { StatusLine } from "@/ui/status-pill";
 import { toast } from "@/ui/toast";
 import { errorCode } from "@/api/client";
@@ -69,9 +75,16 @@ import {
   coordinatorsOf,
   nodeOfItem,
 } from "./model";
+import { DispatchFlow } from "./DispatchFlow";
+import { type DispatchDependency, dispatchGraph, hasFlow } from "./flow";
 import { IntakeTab } from "./IntakeTab";
 import { SourcesTab } from "./SourcesTab";
-import { closeDispatchDrawer, useDispatchTarget } from "./store";
+import {
+  type DispatchViewMode,
+  closeDispatchDrawer,
+  useDispatchTarget,
+  useDispatchViewMode,
+} from "./store";
 
 /**
  * 协调者（ama）的分派抽屉（设计系统 §5.4）：右侧 `--drawer-w`，顶部缩略 Agent 树
@@ -85,6 +98,8 @@ import { closeDispatchDrawer, useDispatchTarget } from "./store";
 
 export interface DispatchViewProps {
   readonly model: DispatchModel;
+  /** 成员之间的依赖（`agents.dependencies`）；流程图画成 `after` 边。 */
+  readonly dependencies?: readonly DispatchDependency[];
   /** 顶部的缩略 Agent 树（`useAgentTree(ama)`）；没有下级时不传。 */
   readonly tree?: AgentTreeModel | null;
   readonly loading?: boolean;
@@ -103,10 +118,21 @@ export interface DispatchViewProps {
 }
 
 const NO_TASKS: ReadonlySet<string> = new Set();
+const NO_DEPENDENCIES: readonly DispatchDependency[] = [];
+
+/** 列表 / 流程图：桌面记住上一次的选择，手机每次从列表开始（设计稿 §9 Q7）。 */
+function useViewMode(): [DispatchViewMode, (mode: DispatchViewMode) => void] {
+  const phone = useCompactLayout();
+  const stored = useDispatchViewMode((state) => state.mode);
+  const setStored = useDispatchViewMode((state) => state.setMode);
+  const [local, setLocal] = React.useState<DispatchViewMode>("list");
+  return phone ? [local, setLocal] : [stored, setStored];
+}
 
 /** 纯展示：真抽屉与展示页共用。 */
 export function DispatchView({
   model,
+  dependencies = NO_DEPENDENCIES,
   tree = null,
   loading = false,
   error = false,
@@ -122,6 +148,28 @@ export function DispatchView({
   const t = useT();
   const empty =
     !loading && model.members.length === 0 && model.summaries.length === 0;
+  const [mode, setMode] = useViewMode();
+  const flowOn = hasFlow(model, dependencies);
+  const graphOn = flowOn && mode === "graph";
+  const graph = React.useMemo(
+    () => (graphOn ? dispatchGraph(model, dependencies) : null),
+    [graphOn, model, dependencies],
+  );
+  const expanded = React.useMemo(
+    () =>
+      graphOn
+        ? dispatchGraph(model, dependencies, { expandHelpers: true })
+        : null,
+    [graphOn, model, dependencies],
+  );
+  const [selected, setSelected] = React.useState<string | null>(null);
+  const retryNode = React.useCallback(
+    (node: FlowNode) => {
+      const member = model.members.find((item) => item.nodeId === node.id);
+      if (member?.taskId) onRetry?.(member.taskId);
+    },
+    [model.members, onRetry],
+  );
 
   return (
     <div
@@ -205,52 +253,97 @@ export function DispatchView({
             ) : null}
           </Empty>
         ) : (
-          <ItemGroup className="gap-1 pl-3" data-slot="dispatch-members">
-            {model.integrations.map((integration) => (
-              <IntegrationRow key={integration.runId} run={integration} />
-            ))}
-            {model.members.map((member) => (
-              <MemberRow
-                key={member.nodeId}
-                member={member}
-                offline={offline}
-                canRetry={canRetry}
-                retrying={retrying === member.taskId}
-                fresh={member.taskId !== null && fresh.has(member.taskId)}
-                {...(onRetry ? { onRetry } : {})}
-                {...(onOpen ? { onOpen } : {})}
-              />
-            ))}
-            {model.summaries.map((summary) => (
-              <Item
-                key={summary.nodeId}
-                size="xs"
-                variant="muted"
-                className="px-2"
-                data-slot="dispatch-summary"
+          <>
+            {flowOn ? (
+              <div
+                className="flex min-w-0 flex-col gap-1 pl-3"
+                data-slot="dispatch-view-switch"
               >
-                <ItemContent className="min-w-0">
-                  <ItemTitle className="w-full min-w-0 font-normal">
-                    <span className="truncate">
-                      {t("coordinator.summary", {
-                        title: summary.title || t("coordinator.untitled"),
-                      })}
-                    </span>
-                  </ItemTitle>
-                </ItemContent>
-                <ItemActions>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    disabled={offline}
-                    onClick={() => onOpen?.(summary.nodeId)}
+                <ToggleGroup
+                  type="single"
+                  variant="outline"
+                  size="sm"
+                  value={mode}
+                  aria-label={t("flow.view")}
+                  className="self-start"
+                  onValueChange={(value) => {
+                    if (value === "list" || value === "graph") setMode(value);
+                  }}
+                >
+                  <ToggleGroupItem
+                    value="list"
+                    aria-label={t("flow.view.list")}
                   >
-                    {t("coordinator.open")}
-                  </Button>
-                </ItemActions>
-              </Item>
-            ))}
-          </ItemGroup>
+                    <List />
+                  </ToggleGroupItem>
+                  <ToggleGroupItem
+                    value="graph"
+                    aria-label={t("flow.view.graph")}
+                  >
+                    <Workflow />
+                  </ToggleGroupItem>
+                </ToggleGroup>
+                {graph && expanded ? (
+                  <DispatchFlow
+                    graph={graph}
+                    expanded={expanded}
+                    selectedId={selected}
+                    onSelect={setSelected}
+                    {...(onOpen ? { onOpen } : {})}
+                    {...(canRetry && onRetry ? { onRetry: retryNode } : {})}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+            <ItemGroup className="gap-1 pl-3" data-slot="dispatch-members">
+              {model.integrations.map((integration) => (
+                <IntegrationRow key={integration.runId} run={integration} />
+              ))}
+              {model.members.map((member) => (
+                <MemberRow
+                  key={member.nodeId}
+                  member={member}
+                  offline={offline}
+                  canRetry={canRetry}
+                  retrying={retrying === member.taskId}
+                  fresh={member.taskId !== null && fresh.has(member.taskId)}
+                  selected={selected === member.nodeId}
+                  onSelect={setSelected}
+                  {...(onRetry ? { onRetry } : {})}
+                  {...(onOpen ? { onOpen } : {})}
+                />
+              ))}
+              {model.summaries.map((summary) => (
+                <Item
+                  key={summary.nodeId}
+                  size="xs"
+                  variant="muted"
+                  className="px-2"
+                  data-slot="dispatch-summary"
+                >
+                  <ItemContent className="min-w-0">
+                    <ItemTitle className="w-full min-w-0 font-normal">
+                      <span className="truncate">
+                        {t("coordinator.summary", {
+                          title: summary.title || t("coordinator.untitled"),
+                        })}
+                      </span>
+                    </ItemTitle>
+                  </ItemContent>
+                  <ItemActions>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={offline}
+                      onClick={() => onOpen?.(summary.nodeId)}
+                    >
+                      {t("coordinator.open")}
+                    </Button>
+                  </ItemActions>
+                </Item>
+              ))}
+            </ItemGroup>
+          </>
         )}
       </div>
     </div>
@@ -263,10 +356,15 @@ function MemberRow({
   canRetry,
   retrying,
   fresh,
+  selected,
+  onSelect,
   onRetry,
   onOpen,
 }: {
   member: DispatchMember;
+  /** 流程图里选中了这一行对应的节点：滚到、高亮、展开可展开的部分。 */
+  selected: boolean;
+  onSelect: (nodeId: string) => void;
   /** 打开抽屉时还没读的回复：这一行高亮，直到抽屉关上。 */
   fresh: boolean;
   offline: boolean;
@@ -277,13 +375,20 @@ function MemberRow({
 }) {
   const t = useT();
   const failed = member.status.tone === "failed";
+  const row = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (selected) row.current?.scrollIntoView?.({ block: "nearest" });
+  }, [selected]);
+  const select = () => onSelect(member.nodeId);
   return (
     <Item
+      ref={row}
+      onClick={select}
       size="xs"
       className={cn(
         "rounded-none border-0 border-l-2 px-2",
         member.helperOf !== undefined && "ml-4",
-        fresh && "bg-accent",
+        (fresh || selected) && "bg-accent",
       )}
       style={{ borderLeftColor: agentColorVar(member.agentId) }}
       data-slot="dispatch-member"
@@ -291,6 +396,7 @@ function MemberRow({
       data-helper-of={member.helperOf}
       data-tone={member.status.tone}
       data-fresh={fresh ? "true" : undefined}
+      data-selected={selected ? "true" : undefined}
     >
       <ItemMedia>
         <AgentAvatar agentId={member.agentId || "custom:"} size={20} />
@@ -322,7 +428,11 @@ function MemberRow({
           spinning={member.status.tone === "working"}
         />
         {member.attention !== "other" ? (
-          <AttentionLine member={member} />
+          <AttentionLine
+            member={member}
+            selected={selected}
+            onExpand={select}
+          />
         ) : null}
         {member.pulls.length > 0 ? (
           <div className="flex flex-wrap gap-x-2" data-slot="dispatch-pulls">
@@ -357,7 +467,11 @@ function MemberRow({
           </div>
         ) : null}
         {member.delivery !== null ? (
-          <DeliveryLine delivery={member.delivery} />
+          <DeliveryLine
+            delivery={member.delivery}
+            selected={selected}
+            onExpand={select}
+          />
         ) : null}
         {member.reply !== null ? (
           <ItemDescription
@@ -411,9 +525,20 @@ function MemberRow({
 }
 
 /** 注意事项的类与来源编号；点编号展开那一条报告（交回没有正文，只显示编号）。 */
-function AttentionLine({ member }: { member: DispatchMember }) {
+function AttentionLine({
+  member,
+  selected,
+  onExpand,
+}: {
+  member: DispatchMember;
+  selected: boolean;
+  onExpand: () => void;
+}) {
   const t = useT();
   const [open, setOpen] = React.useState(false);
+  React.useEffect(() => {
+    if (selected) setOpen(true);
+  }, [selected]);
   const { sourceRef, report, question } = member;
   /** 来源编号指向的最近一条报告的 `n`；更早的报告从它往前数。 */
   const latest = reportNumber(sourceRef);
@@ -424,7 +549,10 @@ function AttentionLine({ member }: { member: DispatchMember }) {
   return (
     <Collapsible
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) onExpand();
+      }}
       data-slot="dispatch-attention"
       data-attention={member.attention}
     >
@@ -723,9 +851,20 @@ function codeLabel(t: ReturnType<typeof useT>, code: string): string {
 }
 
 /** 成员行下的一排徽标：分支、交付校验、警告数；有逐项结果时可展开。 */
-function DeliveryLine({ delivery }: { delivery: MemberDelivery }) {
+function DeliveryLine({
+  delivery,
+  selected,
+  onExpand,
+}: {
+  delivery: MemberDelivery;
+  selected: boolean;
+  onExpand: () => void;
+}) {
   const t = useT();
   const [open, setOpen] = React.useState(false);
+  React.useEffect(() => {
+    if (selected) setOpen(true);
+  }, [selected]);
   const { branch, state, checks, warnings } = delivery;
   const expandable = checks.length > 0 || warnings.length > 0;
   const integration = delivery.integration;
@@ -773,7 +912,10 @@ function DeliveryLine({ delivery }: { delivery: MemberDelivery }) {
   return (
     <Collapsible
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) onExpand();
+      }}
       data-slot="dispatch-delivery-line"
     >
       <div className="flex flex-wrap items-center gap-1">
@@ -900,6 +1042,8 @@ function revealNode(nodeId: string, focusInput = false): void {
   if (focusInput) terminalHandle(nodeId)?.focus();
 }
 
+const NO_LAUNCHES: Readonly<Record<string, never>> = {};
+
 type DrawerTab = "members" | "sources" | "intake";
 
 export function DispatchDrawer() {
@@ -917,6 +1061,22 @@ export function DispatchDrawer() {
   const open = mode === "drawer";
   const canEdit = access.can("agent:launch", workspaceId ?? "");
   const [tab, setTab] = React.useState<DrawerTab>("members");
+
+  // 成员之间的依赖：与节点头「等待 X」同一份读数（`agent/dependency-store.ts`）。
+  const launches = useDependencyStore((state) =>
+    state.workspaceId === workspaceId && state.sourceId === activeSourceId()
+      ? state.launches
+      : NO_LAUNCHES,
+  );
+  React.useEffect(() => {
+    if (open && workspaceId) {
+      void useDependencyStore.getState().refresh(workspaceId);
+    }
+  }, [open, workspaceId]);
+  const dependencies = React.useMemo(
+    () => Object.values(launches).flatMap((launch) => launch.dependencies),
+    [launches],
+  );
 
   const tasks = useQuery({
     queryKey: coordinatorKeys.tasks(boardId ?? ""),
@@ -1058,6 +1218,7 @@ export function DispatchDrawer() {
           <TabsContent value="members">
             <DispatchView
               model={model}
+              dependencies={dependencies}
               tree={tree}
               loading={tasks.isPending && tasks.fetchStatus !== "idle"}
               error={tasks.isError}

@@ -18,3 +18,34 @@ export function openDispatchDrawer(nodeId: string): void {
 export function closeDispatchDrawer(): void {
   useCanvasStore.getState().setPanel("dispatch", "closed");
 }
+
+export type DispatchViewMode = "list" | "graph";
+
+const VIEW_KEY = "armadra.dispatchView";
+
+function readView(): DispatchViewMode {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "graph" ? "graph" : "list";
+  } catch {
+    return "list";
+  }
+}
+
+/**
+ * 成员页看列表还是流程图：默认列表，记住上一次的选择（设计稿 §9 Q7）。手机上
+ * 不读这份记忆、始终从列表开始，所以那边的切换只是本次打开有效。
+ */
+export const useDispatchViewMode = create<{
+  mode: DispatchViewMode;
+  setMode: (mode: DispatchViewMode) => void;
+}>((set) => ({
+  mode: readView(),
+  setMode: (mode) => {
+    set({ mode });
+    try {
+      localStorage.setItem(VIEW_KEY, mode);
+    } catch {
+      /* 偏好只是可选的持久化。 */
+    }
+  },
+}));
