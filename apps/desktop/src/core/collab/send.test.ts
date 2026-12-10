@@ -711,6 +711,31 @@ describe("dequeueing", () => {
     expect(pendingCountFor(fixture.database, peer, nowSeconds())).toBe(1);
   });
 
+  it("does not lose a wake-up that arrives while a dequeue is already in flight", async () => {
+    // 轮末：状态事件触发的出队先判了「租约被别的 Agent 占着」，紧接着租约放开的
+    // 唤醒到了，而前一次出队还没结束。那条唤醒不能被吞掉。
+    target({ state: "busy" });
+    ok(await send());
+    target({
+      state: "idle",
+      lease: {
+        state: "agent",
+        generation: 3,
+        expiresAt: "",
+        holder: { kind: "agent", id: "someone-else", displayName: "别人" },
+      },
+    });
+    const driver = pump();
+    const first = driver.drain(peer);
+    target({ state: "idle", lease: freeLease(4) });
+    driver.noteFree(peer);
+    await first;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    expect(fixture.terminal.submits).toHaveLength(1);
+  });
+
   it("resumes when the person's lease expires, which reports no status at all", async () => {
     // 真机上撞到的那一条：人敲了一个键，租约抢占，排队项等下一次事件；而人停手
     // 十秒之后**目标什么都不会报**——它本来就空闲着。只听 `agent.status` 的话，

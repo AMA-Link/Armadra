@@ -8,6 +8,7 @@ import {
   rebindTask,
   recordTaskStart,
   recordModelChange,
+  reopenRound,
   reopenTask,
   runItems,
   taskPrompt,
@@ -346,6 +347,43 @@ describe("delivery columns (migration 0075)", () => {
       delivery: null,
       expect: expectation,
     });
+  });
+
+  it("restarts a done item with its declaration and history, whatever state it was in", () => {
+    recordTaskStart(fixture.database, {
+      taskId: "wf-r-a",
+      coordinatorNodeId: "anchor",
+      runnerId: "workflow",
+      nodeId: "n1",
+      now: 1_000,
+      runId: "wf-r",
+      expect: expectation,
+    });
+    fixture.database
+      .prepare(
+        "UPDATE workflow_task_runs SET delivery_json = ?, report_json = ?, attention_json = ?, reports_json = ? WHERE task_id = 'wf-r-a'",
+      )
+      .run(
+        JSON.stringify(delivery),
+        JSON.stringify({ state: "ready", summary: "s", at: "t" }),
+        JSON.stringify({ question: "q", raisedAt: "t" }),
+        JSON.stringify([{ state: "ready", summary: "s", at: "t" }]),
+      );
+    finishTask(fixture.database, "wf-r-a", "done", { text: null }, 2_000);
+    expect(reopenRound(fixture.database, "wf-r-a", 3_000)).toBe(true);
+    const row = taskRun(fixture.database, "wf-r-a")!;
+    expect(row).toMatchObject({
+      status: "running",
+      startedAt: 3_000,
+      endedAt: null,
+      delivery: null,
+      report: null,
+      attention: null,
+      runId: "wf-r",
+      expect: expectation,
+    });
+    expect(row.reports).toHaveLength(1);
+    expect(reopenRound(fixture.database, "missing", 1)).toBe(false);
   });
 });
 

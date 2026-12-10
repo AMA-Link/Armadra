@@ -327,6 +327,26 @@ describe("telling the coordinator", () => {
     expect(leadInbox()).toBe(0);
   });
 
+  it("writes no event for the items of a workflow step (the coordinator is the run's sticky)", async () => {
+    const member = await dispatch("s1:t1");
+    fixture.database
+      .prepare(
+        "UPDATE workflow_task_runs SET runner_id = 'workflow' WHERE task_id = 's1:t1'",
+      )
+      .run();
+    const ready = result(
+      await run(member, "report", { state: "ready", summary: "done" }),
+    );
+    expect(ready.notified).toBe(false);
+    result(
+      await run(member, "report", {
+        state: "blocked",
+        summary: "stuck",
+      }),
+    );
+    expect(leadEvents()).toEqual([]);
+  });
+
   it("writes one event for a handback", async () => {
     const member = await dispatch("s1:t1");
     const back = result(

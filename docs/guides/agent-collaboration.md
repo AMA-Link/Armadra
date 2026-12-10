@@ -273,6 +273,17 @@ ACP 是同一个 Agent 节点的另一种驱动方式，不是第二条 Agent �
 
 `canvas open-agent --fork self|<节点>` 从一段已有的会话分叉出新节点。同一家 CLI 且注册表有分叉写法（Claude、Grok、Codex、Pi、ama）时新节点接着那段历史；其余情况自动退回「新节点冷启动 + 第一条任务前的读取指针」，不需要人确认。源只能是自己，或已连线且对外开放转录的节点。分叉旗标会随 CLI 版本变化，升级后先跑 `tools/probes/agent-e2e/fork-drift.mjs`。契约 §141。
 
+### 工作流里的交付与汇合
+
+工作流模板可以把上面三件事写进步骤里（契约 §142），让一次运行自己完成「各自的检出 → 交付校验 → 汇合」：
+
+- 角色写 `"worktree": "auto"`：每次运行为它建一条独占检出，全体从同一个快照提交起（带着起跑时未提交的改动）。模板里写死名字的检出第二次运行会复用上一次的，基线各不相同，所以要重复起跑就用 `auto`。
+- 步骤写 `expect`（`{ "commit": true, "files": [...], "note": true }`）：这一步开始时建一个工作项，角色用 `canvas report --state ready --item <工作项>` 交付，核对、被拒、提醒一次、再停转失败都和 `team` 派发的成员一样；失败的步骤原因是 `deliveryUnreported` / `deliveryDeclined`。汇合来源里有独占检出的角色缺省带 `commit`，要关掉写 `"expect": null`。
+- 汇总的 `collect` 写 `"integrate": { "into": "…", "check": true }`（都可省）：开始前引擎把来源分支合进集成分支（同 `canvas integrate`），汇合结果放进汇总角色的收件箱。冲突时 `collect` 停在 `waiting`（`integrateConflict`），冲突交回对应角色，它在自己的检出里合入集成分支、解决、提交、再报告，引擎自动续上；没合全（`integrateSkipped`）、角色交不出来（`integrateBlocked`）或检查没过且没有 `verify`（`integrateCheckFailed`）时等人在工作面板答关卡：批准 = 带着缺口继续汇总，拒绝 = 这一步失败。
+- 被汇合的角色必须各有独占的检出（写 `auto`）、不是只读；缺 `worktree` 的模板在校验时就被拒，并提示写 `"worktree": "auto"`。
+- 检查命令仍只来自设置 `collab.integrateChecks`，`integrate.check` 只是开关；`verify.commands` 由汇总角色自己执行。验证退回后，被退回的来源重新提交、重新报告，下一轮再汇合一次，只合新的顶端。
+- 远端工作区与非 Git 工作区上带 `integrate` 的模板起跑即拒（`integrate_unsupported`）；只有 `expect` 的可以跑，`commit` / `files` 记「未核对」。
+
 ## 对话交接
 
 交接把来源的一次阶段性工作整理成一份冻结的包交给另一个 Agent，设计见 [Agent 自动化设计 §7](../design/agent-automation-design.md)。入口在 Agent 终端「更多 → 交接到…」，目标二选一：画布上已连线的 Agent 节点（终端或 ACP 会话都可以，SSH 终端里的不行），或「新开 Agent…」——与 mailbox 一样，已有节点的授权依据是 core 里的链接文档，不是界面上的一张图。

@@ -289,6 +289,30 @@ export function deleteTemplate(database: DatabaseSync, id: string): boolean {
 
 /* --------------------------------- 运行 ----------------------------------- */
 
+/**
+ * 起跑时拍下的交付现场（迁移 0081）：整次运行共用的快照提交，与各角色的独占检出
+ * （只含 `worktree` 写了名字或 `"auto"` 的角色）。
+ */
+export interface RunDelivery {
+  readonly snapshot: {
+    readonly oid: string | null;
+    readonly carried: boolean;
+    readonly reason?: string;
+  } | null;
+  /** 角色 id → 它的检出。 */
+  readonly roles: Readonly<
+    Record<
+      string,
+      {
+        readonly relative: string;
+        readonly branch: string;
+        readonly own: boolean;
+        readonly created: boolean;
+      }
+    >
+  >;
+}
+
 export interface RunRow {
   readonly id: string;
   readonly templateId: string;
@@ -307,6 +331,8 @@ export interface RunRow {
   readonly endedAt: number | null;
   /** 托管运行（`workflow-run`）里发起它的节点；人在页面起的是 `null`。 */
   readonly startedByNodeId: string | null;
+  /** 起跑时的快照与各角色的检出；没有要建检出的角色时为 `null`。 */
+  readonly delivery: RunDelivery | null;
 }
 
 interface RunRecord {
@@ -325,11 +351,13 @@ interface RunRecord {
   started_at: number;
   ended_at: number | null;
   started_by_node_id: string | null;
+  delivery_json: string | null;
 }
 
 const RUN_COLUMNS =
   "id, template_id, template_version, template_json, workspace_id, board_id, frame_id, " +
-  "anchor_node_id, params_json, roles_json, status, reason, started_at, ended_at, started_by_node_id";
+  "anchor_node_id, params_json, roles_json, status, reason, started_at, ended_at, started_by_node_id, " +
+  "delivery_json";
 
 function runOf(row: RunRecord): RunRow {
   return {
@@ -348,21 +376,26 @@ function runOf(row: RunRecord): RunRow {
     startedAt: Number(row.started_at),
     endedAt: row.ended_at === null ? null : Number(row.ended_at),
     startedByNodeId: row.started_by_node_id ?? null,
+    delivery: parse<RunDelivery | null>(row.delivery_json ?? null, null),
   };
 }
 
 /** 一次运行与它的全部步骤（全是 `pending`），同一个事务。 */
 export function insertRun(
   database: DatabaseSync,
-  run: Omit<RunRow, "status" | "reason" | "endedAt" | "startedByNodeId"> & {
+  run: Omit<
+    RunRow,
+    "status" | "reason" | "endedAt" | "startedByNodeId" | "delivery"
+  > & {
     readonly startedByNodeId?: string | null;
+    readonly delivery?: RunDelivery | null;
   },
 ): RunRow {
   database.exec("BEGIN IMMEDIATE");
   try {
     database
       .prepare(
-        `INSERT INTO workflow_runs (${RUN_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', NULL, ?, NULL, ?)`,
+        `INSERT INTO workflow_runs (${RUN_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', NULL, ?, NULL, ?, ?)`,
       )
       .run(
         run.id,
@@ -377,6 +410,7 @@ export function insertRun(
         JSON.stringify(run.roles),
         run.startedAt,
         run.startedByNodeId ?? null,
+        run.delivery == null ? null : JSON.stringify(run.delivery),
       );
     const insert = database.prepare(
       "INSERT INTO workflow_run_steps (run_id, step_id, kind, status, node_id) VALUES (?, ?, ?, 'pending', ?)",
@@ -797,4 +831,106 @@ export function verifyingStepsOf(
     stepId: row.step_id,
     round: Number(row.round),
   }));
+}
+
+/* ------------------- 汇合前被拦住的 `collect`（契约 §142） ------------------- */
+
+/**
+ * `collect` 在开始前被拦住（汇合没有全部合入、检查没过且没有验证）：`pending` 推到
+ * `waiting`，只写 `reason`，**不写 `started_at`**——`started_at IS NULL` 就是「开始
+ * 前被拦住」的标记，用来与验证升级后的 `waiting`（`started_at` 有值）区分。
+ */
+export function holdCollect(
+  database: DatabaseSync,
+  runId: string,
+  stepId: string,
+  reason: string,
+): boolean {
+  const changes = database
+    .prepare(
+      "UPDATE workflow_run_steps SET status = 'waiting', reason = ? " +
+        "WHERE run_id = ? AND step_id = ? AND status = 'pending' AND started_at IS NULL",
+    )
+    .run(reason, runId, stepId);
+  return Number(changes.changes) > 0;
+}
+
+/** 换被拦住的原因（等角色 → 等人）；只改还在 `waiting` 且没开始过的。 */
+export function reholdCollect(
+  database: DatabaseSync,
+  runId: string,
+  stepId: string,
+  from: string,
+  reason: string,
+): boolean {
+  const changes = database
+    .prepare(
+      "UPDATE workflow_run_steps SET reason = ? " +
+        "WHERE run_id = ? AND step_id = ? AND status = 'waiting' AND started_at IS NULL AND reason = ?",
+    )
+    .run(reason, runId, stepId, from);
+  return Number(changes.changes) > 0;
+}
+
+/**
+ * 冲突的角色重新交付了：`waiting` 放回 `pending`、清 `reason`，下一遍重新汇合。
+ * 只认「开始前被拦住」且原因是 `integrateConflict` 的。
+ */
+export function resumeCollect(
+  database: DatabaseSync,
+  runId: string,
+  stepId: string,
+): boolean {
+  const changes = database
+    .prepare(
+      "UPDATE workflow_run_steps SET status = 'pending', reason = NULL " +
+        "WHERE run_id = ? AND step_id = ? AND status = 'waiting' AND started_at IS NULL " +
+        "AND reason = 'integrateConflict'",
+    )
+    .run(runId, stepId);
+  return Number(changes.changes) > 0;
+}
+
+/** 人批准带着缺口继续：`waiting` → `pending`，`reason = integrateWaived`，不再汇合。 */
+export function waiveIntegrate(
+  database: DatabaseSync,
+  runId: string,
+  stepId: string,
+): boolean {
+  const changes = database
+    .prepare(
+      "UPDATE workflow_run_steps SET status = 'pending', reason = 'integrateWaived' " +
+        "WHERE run_id = ? AND step_id = ? AND status = 'waiting' AND started_at IS NULL",
+    )
+    .run(runId, stepId);
+  return Number(changes.changes) > 0;
+}
+
+/** 这个 `collect` 是不是停在「开始前被拦住」的等待上（`waiting` 且 `started_at` 为空）。 */
+export function heldCollects(
+  database: DatabaseSync,
+  runId: string,
+): readonly StepRow[] {
+  return stepsOf(database, runId).filter(
+    (step) =>
+      step.kind === "collect" &&
+      step.status === "waiting" &&
+      step.startedAt === null,
+  );
+}
+
+/** 步骤的 `outcome` 里补一段（交付结果、汇合结果）；不动别的列。 */
+export function mergeOutcome(
+  database: DatabaseSync,
+  runId: string,
+  stepId: string,
+  patch: Partial<StepOutcome>,
+): void {
+  const row = stepOfRun(database, runId, stepId);
+  if (row === undefined) return;
+  database
+    .prepare(
+      "UPDATE workflow_run_steps SET outcome_json = ? WHERE run_id = ? AND step_id = ?",
+    )
+    .run(JSON.stringify({ ...(row.outcome ?? {}), ...patch }), runId, stepId);
 }

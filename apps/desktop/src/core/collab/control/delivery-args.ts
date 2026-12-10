@@ -3,6 +3,7 @@ import { type DispatchWarning } from "../delivery/plan";
 import { type Args, Refusal } from "../refusals";
 import type { CollabContext } from "../service";
 import { runItems } from "../../workflow/task-runs";
+import { isWorkflowTask } from "../../workflow/step-ids";
 import { validTaskId } from "./wait";
 
 /**
@@ -16,6 +17,10 @@ export function readRunId(args: Args): string | undefined {
   if (wanted === undefined) return undefined;
   if (!validTaskId(wanted)) {
     throw Refusal.badRequest("--run 是 1–100 个字母、数字或 . _ : - 。");
+  }
+  // `wf-` 保留给工作流引擎：它按运行 id 汇合，别的 Agent 往里派成员会撞上身份核对。
+  if (isWorkflowTask(wanted)) {
+    throw Refusal.badRequest("--run 不能以 wf- 开头，这个前缀留给工作流。");
   }
   return wanted;
 }

@@ -4,6 +4,8 @@ import { baseAgent, validAgentId } from "../agent/registry";
 import { getAgentStatus } from "../agent/status";
 import type { EventBus, WorkspaceEvent } from "../bus";
 import { RECEIPT_KEY_PREFIX, TTL_SECONDS } from "../collab/mailbox";
+import { worktreeUnavailable } from "../collab/control/worktree";
+import { integrateRun } from "../collab/delivery/integrate";
 import { loadNode } from "../collab/nodes";
 import { cancelOwn } from "../collab/send-queue";
 import type { CollabContext } from "../collab/service";
@@ -11,11 +13,13 @@ import { evaluate } from "../dependencies/evaluate";
 import { DomainError, uuidV7 } from "../workspaces/support";
 import {
   contractMessages,
+  deliveryMessage,
   feedbackBody,
   stepSuffix,
   verifyMessage,
 } from "./contract";
 import { checkRendered, renderPrompt, resolveParams } from "./draft";
+import { effectiveExpect } from "./step-spec";
 import {
   DeliveryRefused,
   type LayoutRole,
@@ -23,8 +27,23 @@ import {
   deliverPrompt,
   launchRoleNode,
   layoutRun,
+  pseudoCaller,
   queueItem,
 } from "./dispatch";
+import { startStepItem, stepDeliveryState } from "./step-delivery";
+import {
+  type IntegrateHooks,
+  hasIntegrate,
+  integrationBody,
+  integrationCheckFailed,
+  integrateFor,
+  integrationOutcome,
+  precheckDelivery,
+  resumeHeld,
+  runOfItem,
+} from "./engine-integration";
+import { stepTaskId } from "./step-ids";
+import { finishTask, publishTask, reopenRound, taskRun } from "./task-runs";
 import { roleLaunch } from "./tier";
 import { type VerifyStepView, verifyDecision } from "./verify";
 import {
@@ -45,6 +64,7 @@ import {
   stepOfRun,
   stepsOf,
   transitionStep,
+  waiveIntegrate,
 } from "./store";
 import {
   type CollectStep,
@@ -54,6 +74,7 @@ import {
   RUN_FINAL,
   type RunStatus,
   STEP_FINAL,
+  type StepDelivery,
   type StepOutput,
   type StepStatus,
   type WorkflowStep,
@@ -105,6 +126,8 @@ export interface WorkflowEngineOptions {
   }) => void;
   /** 建 Frame 与角色节点；缺省 `dispatch.ts::layoutRun`。 */
   readonly layout?: typeof layoutRun;
+  /** 汇合；缺省 `collab/delivery/integrate.ts::integrateRun`（用例换成假的）。 */
+  readonly integrate?: typeof integrateRun;
   readonly log?: (message: string, fields?: Record<string, unknown>) => void;
   /** 这台机器上的 ama 认不认 `--tier`（探测到的版本）；缺省不认，档位只记提示。 */
   readonly amaSupportsTier?: () => boolean;
@@ -206,6 +229,8 @@ export class WorkflowEngine {
     readonly template: TemplateRow["template"];
     readonly params?: unknown;
     readonly boardId?: string | undefined;
+    /** 起跑用的运行 id；缺省按 UUID 的长度估（dry-run）。 */
+    readonly runId?: string | undefined;
   }): {
     readonly params: ReturnType<typeof resolveParams>;
     readonly boardId: string;
@@ -243,6 +268,7 @@ export class WorkflowEngine {
     if (workspaceId === undefined) {
       throw new DomainError(404, "not_found", "没有这块画布。");
     }
+    precheckDelivery(this.database, template, workspaceId, request.runId);
     return { params, boardId, workspaceId };
   }
 
@@ -253,12 +279,26 @@ export class WorkflowEngine {
   async startRun(request: StartRunRequest): Promise<RunRow> {
     const collab = this.requireCollab();
     const template = request.template.template;
+    const runId = request.runId ?? uuidV7();
     const { params, boardId, workspaceId } = this.precheck({
       template,
       params: request.params,
       boardId: request.boardId,
+      runId,
     });
-    const runId = request.runId ?? uuidV7();
+    if (hasIntegrate(template)) {
+      const root = await worktreeUnavailable(
+        collab,
+        pseudoCaller(workspaceId, boardId),
+      );
+      if (root === "NOT_GIT") {
+        throw new DomainError(
+          400,
+          "integrate_unsupported",
+          "工作区根目录不是 Git 仓库，没法汇合。",
+        );
+      }
+    }
     const tierOk = this.options.amaSupportsTier?.() ?? false;
     const roles: LayoutRole[] = template.roles.map((role) => {
       const picked = roleLaunch(collab.settings, role, tierOk);
@@ -294,6 +334,7 @@ export class WorkflowEngine {
       roles: layout.roles,
       startedAt: this.clock(),
       startedByNodeId: request.startedByNodeId ?? null,
+      delivery: layout.delivery ?? null,
     });
     const launch =
       this.options.launch ??
@@ -342,6 +383,7 @@ export class WorkflowEngine {
         if (step.status === "waiting" && step.kind !== "prompt") {
           this.publishGate(run, step.stepId, "cancelled");
         }
+        this.finishItem(run, step.stepId, "stopped", "cancelledByUser");
       }
       this.publishRun(run, "cancelled");
     });
@@ -367,6 +409,45 @@ export class WorkflowEngine {
       throw new DomainError(409, "gate_not_waiting", "这个关卡没有在等人。");
     }
     let answered = false;
+    // 开始前被汇合拦住的 `collect`（`started_at` 为空）：批准 = 带着缺口继续汇总，
+    // 拒绝 = 失败。验证升级后的 `collect`（`started_at` 有值）照旧：批准 = 完成。
+    if (step.kind === "collect" && step.startedAt === null) {
+      await this.serialize(runId, () => {
+        const now = this.clock();
+        if (decision === "approve") {
+          answered = waiveIntegrate(this.database, runId, stepId);
+          if (answered) {
+            this.publishStep(run, stepId, "pending");
+            this.publishGate(run, stepId, "approved");
+          }
+        } else {
+          answered = transitionStep(
+            this.database,
+            runId,
+            stepId,
+            ["waiting"],
+            "failed",
+            {
+              endedAt: now,
+              reason: "rejected",
+              outcome: {
+                decision,
+                ...(note === undefined || note === "" ? {} : { note }),
+              },
+            },
+          );
+          if (answered) {
+            this.publishStep(run, stepId, "failed");
+            this.publishGate(run, stepId, "rejected");
+          }
+        }
+      });
+      if (!answered) {
+        throw new DomainError(409, "gate_not_waiting", "这个关卡没有在等人。");
+      }
+      await this.progress(runId);
+      return this.requireRun(runId);
+    }
     await this.serialize(runId, () => {
       const now = this.clock();
       answered = transitionStep(
@@ -387,6 +468,7 @@ export class WorkflowEngine {
                     step.nodeId,
                     step.startedAt ?? 0,
                   ),
+                  ...integrationOutcome(this.database, run, step),
                 }
               : {}),
             decision,
@@ -430,6 +512,12 @@ export class WorkflowEngine {
       if (nodeId !== undefined) this.trackPrompt(nodeId, event.status);
     } else if (event.type === "agent.delivery") {
       nodeId = event.targetNodeId;
+    } else if (event.type === "workflow.task") {
+      // 步骤的工作项（`wf-<运行 id>-<步骤 id>`）报了告或落了结束：推进它的运行，
+      // 不等 30 秒扫描。
+      const owner = runOfItem(this.database, event.taskId);
+      if (owner !== undefined) void this.progress(owner);
+      return;
     } else if (event.type === "terminal.exit") {
       if (typeof event.nodeId === "string") {
         for (const runId of runsTouchingNode(this.database, event.nodeId)) {
@@ -549,8 +637,11 @@ export class WorkflowEngine {
     for (const step of stepsOf(this.database, runId)) {
       if (step.status !== "running") continue;
       if (step.kind === "gate") continue;
-      this.check(run, step, collab, exitedNodeId);
+      await this.check(run, step, collab, exitedNodeId);
     }
+
+    // 1b. 停在汇合冲突上的 `collect`：冲突的角色重新交付了就放回去再汇合一次。
+    resumeHeld(this.integrateHooks(), run);
 
     // 2. 能开始的开始，等不到的跳过。开始一步可能让别的步骤立刻能开始（关卡
     //    不会，投递也不会当场结束），所以一遍就够。
@@ -588,7 +679,24 @@ export class WorkflowEngine {
         continue;
       }
       if (!upstream.every((status) => status === "done")) continue;
-      const started = this.begin(run, definition, collab);
+      if (
+        definition.kind === "collect" &&
+        definition.integrate != null &&
+        step.reason !== "integrateWaived" &&
+        collab !== undefined
+      ) {
+        const next = await integrateFor(
+          this.integrateHooks(),
+          run,
+          definition,
+          collab,
+        );
+        if (next !== "proceed") {
+          if (next !== "pending") statusOf.set(step.stepId, next);
+          continue;
+        }
+      }
+      const started = await this.begin(run, definition, collab);
       if (started !== undefined) statusOf.set(step.stepId, started);
     }
 
@@ -663,11 +771,11 @@ export class WorkflowEngine {
   }
 
   /** 开始一步。答它的新状态；开始不了（缺上下文）答 `undefined`。 */
-  private begin(
+  private async begin(
     run: RunRow,
     definition: WorkflowStep,
     collab: CollabContext | undefined,
-  ): StepStatus | undefined {
+  ): Promise<StepStatus | undefined> {
     const now = this.clock();
     if (definition.kind === "gate") {
       if (
@@ -689,6 +797,24 @@ export class WorkflowEngine {
       return undefined;
     }
     if (collab === undefined) return undefined;
+    // 声明了交付要求的 `prompt` 步骤：先建工作项（`pending → running` 之前），角色
+    // 用 `canvas report` 交付。建不成就让这一步失败，免得悄悄少了校验。
+    if (definition.kind === "prompt") {
+      const expect = effectiveExpect(run.template, definition);
+      if (expect !== undefined) {
+        try {
+          await startStepItem(collab, run, definition, expect, now);
+        } catch (error) {
+          this.log("步骤的工作项没有建成", {
+            runId: run.id,
+            stepId: definition.id,
+            error: describe(error),
+          });
+          this.fail(run, definition.id, "deliveryFailed");
+          return undefined;
+        }
+      }
+    }
     if (
       !transitionStep(
         this.database,
@@ -740,12 +866,12 @@ export class WorkflowEngine {
   }
 
   /** 正在跑的一步：投递、基准、这一轮的结束。 */
-  private check(
+  private async check(
     run: RunRow,
     step: StepRow,
     collab: CollabContext | undefined,
     exitedNodeId: string | undefined,
-  ): void {
+  ): Promise<void> {
     const nodeId = step.nodeId;
     if (nodeId === null) {
       this.fail(run, step.stepId, "roleMissing");
@@ -819,6 +945,7 @@ export class WorkflowEngine {
         return;
       case "satisfied": {
         const now = this.clock();
+        let delivery: StepDelivery | undefined;
         if (current.kind === "collect") {
           const definition = run.template.steps.find(
             (entry) => entry.id === step.stepId,
@@ -826,6 +953,25 @@ export class WorkflowEngine {
           if (definition?.kind === "collect" && definition.verify != null) {
             this.settleVerify(run, definition, current, nodeId, collab);
             return;
+          }
+        } else {
+          // 声明了交付要求的步骤：角色这一轮干净结束了，还要看它的工作项过没过。
+          const definition = run.template.steps.find(
+            (entry) => entry.id === step.stepId,
+          );
+          if (
+            definition?.kind === "prompt" &&
+            effectiveExpect(run.template, definition) !== undefined
+          ) {
+            const state = stepDeliveryState(
+              taskRun(this.database, stepTaskId(run.id, step.stepId)),
+            );
+            if (state.kind === "wait") return;
+            if (state.kind === "failed") {
+              this.fail(run, step.stepId, state.reason);
+              return;
+            }
+            if (state.kind === "accepted") delivery = state.delivery;
           }
         }
         if (
@@ -843,6 +989,8 @@ export class WorkflowEngine {
                   nodeId,
                   current.startedAt ?? 0,
                 ),
+                ...(delivery === undefined ? {} : { delivery }),
+                ...integrationOutcome(this.database, run, current),
               },
             },
           )
@@ -883,33 +1031,84 @@ export class WorkflowEngine {
   ): void {
     const targetId = run.roles[definition.role];
     if (targetId === undefined || run.anchorNodeId === null) return;
-    const nowSeconds = this.nowSeconds();
     const insert = (key: string, body: string): void => {
-      collab.database
-        .prepare(
-          "INSERT INTO agent_mailbox (id, workspace_id, source_node_id, target_node_id, message_key, body, created_at, expires_at) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source_node_id, target_node_id, message_key) DO NOTHING",
-        )
-        .run(
-          uuidV7(),
-          run.workspaceId,
-          run.anchorNodeId,
-          targetId,
-          key,
-          body,
-          nowSeconds,
-          nowSeconds + TTL_SECONDS,
-        );
+      this.putMessage(run, targetId, collab, key, body);
     };
     contractMessages(run.template, definition.role).forEach((body, index) => {
       insert(`workflow:${run.id}:contract:${index}`, body);
     });
-    if (definition.kind !== "collect") return;
-    this.gather(run, definition, collab);
     const round = stepOfRun(this.database, run.id, definition.id)?.round ?? 0;
+    if (definition.kind === "prompt") {
+      const expect = effectiveExpect(run.template, definition);
+      if (expect !== undefined) {
+        insert(
+          `workflow:${run.id}:delivery:${definition.id}:${round}`,
+          deliveryMessage({
+            taskId: stepTaskId(run.id, definition.id),
+            expect,
+            round,
+          }),
+        );
+      }
+      return;
+    }
+    this.gather(run, definition, collab);
+    if (definition.integrate != null) {
+      const body = integrationBody(this.database, run, definition);
+      if (body !== undefined) {
+        insert(`workflow:${run.id}:integrate:${definition.id}:${round}`, body);
+      }
+    }
     const note = verifyMessage(run.template, definition, round);
     if (note !== undefined) {
       insert(`workflow:${run.id}:verify:${definition.id}:${round}`, note);
+    }
+  }
+
+  /** 往角色收件箱放一条（发信人是起点便签；键相同 `DO NOTHING`）。 */
+  private putMessage(
+    run: RunRow,
+    targetId: string,
+    collab: CollabContext,
+    key: string,
+    body: string,
+  ): void {
+    if (run.anchorNodeId === null) return;
+    const nowSeconds = this.nowSeconds();
+    collab.database
+      .prepare(
+        "INSERT INTO agent_mailbox (id, workspace_id, source_node_id, target_node_id, message_key, body, created_at, expires_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source_node_id, target_node_id, message_key) DO NOTHING",
+      )
+      .run(
+        uuidV7(),
+        run.workspaceId,
+        run.anchorNodeId,
+        targetId,
+        key,
+        body,
+        nowSeconds,
+        nowSeconds + TTL_SECONDS,
+      );
+  }
+
+  /** 步骤结束时收它的工作项：还在跑的记 `stopped` / `failed`，并推一帧。 */
+  private finishItem(
+    run: RunRow,
+    stepId: string,
+    status: "failed" | "stopped",
+    reason: string,
+  ): void {
+    const definition = run.template.steps.find((entry) => entry.id === stepId);
+    if (
+      definition?.kind !== "prompt" ||
+      effectiveExpect(run.template, definition) === undefined
+    ) {
+      return;
+    }
+    const taskId = stepTaskId(run.id, stepId);
+    if (finishTask(this.database, taskId, status, { reason }, this.clock())) {
+      publishTask(this.database, this.options.collab()?.publish, taskId);
     }
   }
 
@@ -943,6 +1142,31 @@ export class WorkflowEngine {
       steps: views,
     });
     const now = this.clock();
+    if (
+      decision.kind === "done" &&
+      definition.integrate?.check === true &&
+      integrationCheckFailed(this.database, run)
+    ) {
+      // 检查没过，汇总角色却报了通过：不让「运行成功」带着一个没人认可的失败检查。
+      if (
+        escalateCollect(
+          this.database,
+          run.id,
+          current.stepId,
+          "integrateCheckFailed",
+        )
+      ) {
+        this.publishStep(run, current.stepId, "waiting");
+        this.publishGate(
+          run,
+          current.stepId,
+          "waiting",
+          undefined,
+          "integrateCheckFailed",
+        );
+      }
+      return;
+    }
     if (decision.kind === "done") {
       if (
         transitionStep(
@@ -956,6 +1180,7 @@ export class WorkflowEngine {
             outcome: {
               outputs: outputsOf(this.database, nodeId, current.startedAt ?? 0),
               ...(current.verdict === null ? {} : { verdict: current.verdict }),
+              ...integrationOutcome(this.database, run, current),
             },
           },
         )
@@ -975,6 +1200,29 @@ export class WorkflowEngine {
           (item) => item.id === target.stepId,
         );
         if (entry === undefined || entry.kind === "gate") continue;
+        // 有工作项的来源步骤：新一轮必须重新提交、重新报告。
+        const expect =
+          entry.kind === "prompt"
+            ? effectiveExpect(run.template, entry)
+            : undefined;
+        const roleNode = run.roles[entry.role];
+        if (expect !== undefined && entry.kind === "prompt") {
+          const taskId = stepTaskId(run.id, entry.id);
+          if (reopenRound(this.database, taskId, now)) {
+            publishTask(this.database, collab.publish, taskId);
+          }
+          if (roleNode !== undefined) {
+            const round =
+              stepOfRun(this.database, run.id, entry.id)?.round ?? 0;
+            this.putMessage(
+              run,
+              roleNode,
+              collab,
+              `workflow:${run.id}:delivery:${entry.id}:${round}`,
+              deliveryMessage({ taskId, expect, round }),
+            );
+          }
+        }
         this.deliver(
           run,
           target.stepId,
@@ -1073,7 +1321,26 @@ export class WorkflowEngine {
     collab.nudge?.(targetId);
   }
 
-  private fail(run: RunRow, stepId: string, reason: string): void {
+  /** 汇合流程要引擎出的几只手（`engine-integration.ts`）。 */
+  private integrateHooks(): IntegrateHooks {
+    return {
+      database: this.database,
+      integrate: this.options.integrate,
+      log: this.log,
+      fail: (run, stepId, reason, note) => this.fail(run, stepId, reason, note),
+      publishStep: (run, stepId, status) =>
+        this.publishStep(run, stepId, status),
+      publishGate: (run, stepId, state, definition, reason) =>
+        this.publishGate(run, stepId, state, definition, reason),
+    };
+  }
+
+  private fail(
+    run: RunRow,
+    stepId: string,
+    reason: string,
+    note?: string,
+  ): void {
     if (
       transitionStep(
         this.database,
@@ -1084,10 +1351,12 @@ export class WorkflowEngine {
         {
           reason,
           endedAt: this.clock(),
+          ...(note === undefined ? {} : { outcome: { note } }),
         },
       )
     ) {
       this.publishStep(run, stepId, "failed");
+      this.finishItem(run, stepId, "failed", reason);
     }
   }
 

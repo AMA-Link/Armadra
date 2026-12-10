@@ -48,6 +48,7 @@ import { DeliveryWatch } from "./delivery-watch";
 import { installWorkflowRoutes } from "./routes";
 import { type WorkflowDomain, setWorkflowDomain } from "./registry";
 import { WorkflowService } from "./service";
+import { WORKFLOW_RUNNER } from "./step-ids";
 import { TaskWatch } from "./task-watch";
 import { publishTask } from "./task-runs";
 
@@ -270,7 +271,10 @@ export function install(context: CoreContext): WorkflowDomain | undefined {
     },
     onSettled: (run, status) => {
       const ctx = collab();
-      if (ctx !== undefined) recordTaskDone(ctx, run, status);
+      // 工作流步骤的工作项：协调者是起点便签，没有人读它的事件队列。
+      if (ctx !== undefined && run.runnerId !== WORKFLOW_RUNNER) {
+        recordTaskDone(ctx, run, status);
+      }
     },
   });
   tasks.start();

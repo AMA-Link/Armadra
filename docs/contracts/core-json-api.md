@@ -853,6 +853,7 @@ G5-25 追加：`GET /api/usage` 与 `POST /api/usage/refresh` 里 Claude 那一�
   - `prompt`：把 `prompt`（代入参数后 ≤ 2000 字）投给 `role` 的节点；该角色在共享约定里有条目（`contract.text` 非空，或 `owns` 有它）时，同样要给末尾那一句留 200 字，即代入后 + 200 ≤ 2000（按码点计）；
   - `collect`：先把 `from` 里各步骤的产出放进 `role` 节点的收件箱，再投 `prompt`（末尾追加一句固定短语，≤ 200 字，不含 id 或列表，代入后连这一句 ≤ 2000 字，§119.1）；`from` 必须都写在它的 `after` 里。可选 `verify`：`commands` ≤ 4 条（每条 ≤ 300 字，由汇总角色自己执行）、`checklist` ≤ 16 条（每条 ≤ 300 字），至少一项非空；可选 `maxRetries`（0–3 的整数，缺省 2，只能随 `verify` 给），§119.2；
   - `gate`：停下等人答复（§15.3），`label` 1–160 字。
+  - `prompt` 可选 `expect`（`{ commit?, files?, note? }`，交付要求，§142）：没写 = 这一步没有工作项；`null` = 关掉缺省的 `commit`；`files` ≤ 16 条、每条 ≤ 300 字、相对路径、不含 `..`；三项全空拒绝。`collect` 可选 `integrate`（`{ into?, check? }`，开始前先汇合各来源步骤的分支，§142）。`role.worktree` 多一个保留值 `"auto"`：每次运行为这个角色建一条独占的检出。这三项的校验与行为见 §142；老模板没有这些字段，行为与解析结果都不变，模板 `version` 不升。
 - `source` 可选，原样存着；未知字段丢掉。
 - **往返不规整**：glob 不改写，缺省值（`maxRetries`、参数 `type` 等）不写回；原文没有的可选字段不出现在解析结果里。
 - 违反以上任何一条都是 `400 invalid_draft`。
@@ -936,6 +937,7 @@ G5-25 追加：`GET /api/usage` 与 `POST /api/usage/refresh` 里 Claude 那一�
 - `prompt` / `collect` 何时算完：投递落地之后，角色节点**下一轮干净地结束**（判定与 §8 的依赖边相同：只认基准之后的结束）。失败的 `reason`：`turnFailed` / `turnInterrupted`（这一轮出错或被中断）、`nodeDeleted`、`nodeExited`（终端退出而这一轮没结束）、`roleMissing`、`QUEUE_FULL`，以及投递三次都没投进去时最后一次排队项的码（如 `TARGET_STARTING`）。
 - `round`：这一步被验证退回重做的次数，缺省 0；`verdict`：`collect` 的最近一次验证结论 `{ pass, issues: [{ role, text }] }`，没有时 `null`（§119.2）。
 - `outputs`：角色节点在这一步开始之后 `canvas post` 的正文（最多 8 条，回执与引擎放进收件箱的副本不算），`target` 是收件节点。关卡的答复记在 `decision` 与 `note`。
+- 步骤多两个可选字段 `delivery` / `integration`（§142）：带 `expect` 的步骤通过后是 `{ item, headOid, warnings }`；带 `integrate` 的 `collect` 完成后是 `{ run, branch, head, status, merged, total, check, waived }`。新的失败原因 `deliveryUnreported` / `deliveryDeclined` / `deliveryFailed` / `integrateFailed` / `anchorMissing`；开始前被汇合拦住的 `collect` 停在 `waiting`，原因 `integrateConflict` / `integrateBlocked` / `integrateSkipped` / `integrateCheckFailed`，答关卡的接口不变（§142.5）。
 - 取消：没结束的步骤记 `cancelled`、还排着的提示词收回，节点留在画布上。
 
 ### 15.4 事件
@@ -6161,14 +6163,16 @@ children?: { total: number, finished: number, needsYou: number,
 
 长的内容都放进角色节点的收件箱，投递正文只在末尾追加一句固定短语。收件箱消息的发信人是运行的起点便签，每条 ≤ 2000 字，`ON CONFLICT DO NOTHING`（同键不重复）。
 
-| 键                                         | 何时放                                            | 内容                                                                                            |
-| ------------------------------------------ | ------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `workflow:<runId>:contract:<i>`            | 角色节点第一次投递前                              | 第一段是「你负责的路径 / 其他角色负责的路径」（glob 原样），其余是 `contract.text` 按段落切开   |
-| `workflow:<runId>:verify:<stepId>:<round>` | 带 `verify` 的 `collect` 每一轮开始时             | 要跑的命令、要核的清单、`from` 里各步骤的角色 id，以及用 `canvas_workflow_verdict` 报结论的写法 |
-| `workflow:<runId>:<stepId>:<round>:<i>`    | 被退回重做过的来源（`round > 0`）的新产出被收集时 | 来源步骤的产出；`round = 0` 保持原键 `workflow:<runId>:<stepId>:<i>`，否则新产出会被同键吞掉    |
+| 键                                            | 何时放                                            | 内容                                                                                            |
+| --------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `workflow:<runId>:contract:<i>`               | 角色节点第一次投递前                              | 第一段是「你负责的路径 / 其他角色负责的路径」（glob 原样），其余是 `contract.text` 按段落切开   |
+| `workflow:<runId>:verify:<stepId>:<round>`    | 带 `verify` 的 `collect` 每一轮开始时             | 要跑的命令、要核的清单、`from` 里各步骤的角色 id，以及用 `canvas_workflow_verdict` 报结论的写法 |
+| `workflow:<runId>:<stepId>:<round>:<i>`       | 被退回重做过的来源（`round > 0`）的新产出被收集时 | 来源步骤的产出；`round = 0` 保持原键 `workflow:<runId>:<stepId>:<i>`，否则新产出会被同键吞掉    |
+| `workflow:<runId>:delivery:<stepId>:<round>`  | 带交付要求的 `prompt` 步骤每一轮开始时            | 要求清单、「先提交再 `report --state ready --item <工作项>`」、做不成怎么报（§142.2）           |
+| `workflow:<runId>:integrate:<stepId>:<round>` | 带 `integrate` 的 `collect` 汇合之后、开始时      | 集成分支与短 oid、逐项结果、检查结果、「未推送」、集成检出只读的约定（§142.4）                  |
 
 - 起点便签正文是 `workflow run <runId>`，有 `contract.text` 时空一行接上它，给人看。
-- 投递正文末尾的固定短语（≤ 200 字，不含 id 或列表）按需要拼：「来源步骤的结论」「共享约定」「验证说明」在收件箱，带验证时加「验证完用 `canvas_workflow_verdict` 报结论」。草案校验给它留 200 字（§15.1）。
+- 投递正文末尾的固定短语（≤ 200 字，不含 id 或列表）按需要拼：「来源步骤的结论」「汇合结果」「交付要求」「共享约定」「验证说明」在收件箱，带验证时加「验证完用 `canvas_workflow_verdict` 报结论」。草案校验给它留 200 字（§15.1）。
 - 以 `workflow:` 开头的键不算角色的产出（§15.3 `outputs`）。
 - 这些是投给 Agent 的提示词，不是界面文案。
 
@@ -6638,7 +6642,7 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 
 `team` 的成员段多三种末尾选项：`|expect=…`（可重复）、`|owns=…`、`|access=read|write`；`worktree=` 同样认 `auto` / `none`。`cwd=` 只与名字、`auto` 互斥，与 `none` 不互斥。
 
-拒绝（400，建任何节点之前）：`expect_invalid`、`owns_invalid`；`--access`、`--run`、`--worktree` 与 `--no-worktree` 并用的形状错误为 `BAD_REQUEST`。
+拒绝（400，建任何节点之前）：`expect_invalid`、`owns_invalid`；`--access`、`--run`、`--worktree` 与 `--no-worktree` 并用的形状错误为 `BAD_REQUEST`。`--run` 以 `wf-` 开头一律 400 `bad_request`：这个前缀留给工作流引擎（§142.1），它按 `wf-<工作流运行 id>` 汇合。
 
 ### 133.3 缺省 worktree（自上而下取第一条）
 
@@ -6977,7 +6981,7 @@ HTTP 409，`code: "delivery_rejected"`，`detail`：`{ item, accepted: false, ch
 | 顶端已是集成分支的祖先                                                                        | `merged`，`reason: already_contained`，无 `mergeOid` |
 | 其余                                                                                          | 合并                                                 |
 
-`skipped` 的项下一次调用重新判定。合并由 Git 队列动作 `mergeBranch`（core 内部，不进 HTTP schema）在集成检出里一个动作做完：`merge --no-ff --no-edit -m "Merge <分支>"`；有冲突时收集冲突文件（最多 50 条）并 `merge --abort`，核对 HEAD 回到合并之前。进入时先自愈：残留的 `MERGE_HEAD` 就 abort，工作区不干净就 `reset --hard` 并清未跟踪文件（这条检出里没有人的东西）。Git 报错的项 `skipped`，`git_error`，停。合并提交的作者是 `Armadra <armadra@localhost>`。
+`skipped` 的项下一次调用重新判定。已是 `merged` 的项，若工作项此刻 `delivery.accepted` 为真且 `delivery.headOid` 不等于账本里的 `tip_oid`（合入之后成员又补了提交并重新报告，或工作流里验证退回重做），不再直接跳过而是重新判定：把新的顶端再合一次，历史上多一个合并提交（§142.7）。合并由 Git 队列动作 `mergeBranch`（core 内部，不进 HTTP schema）在集成检出里一个动作做完：`merge --no-ff --no-edit -m "Merge <分支>"`；有冲突时收集冲突文件（最多 50 条）并 `merge --abort`，核对 HEAD 回到合并之前。进入时先自愈：残留的 `MERGE_HEAD` 就 abort，工作区不干净就 `reset --hard` 并清未跟踪文件（这条检出里没有人的东西）。Git 报错的项 `skipped`，`git_error`，停。合并提交的作者是 `Armadra <armadra@localhost>`。
 
 ### 138.4 冲突交回成员
 
@@ -7080,3 +7084,100 @@ core 不读、不改冲突内容。
 ### 141.3 文本
 
 `SKILLS_REVISION` 加一（36）：`worker` 参考加「分叉」一节；MCP 动词表给 `open-agent` 加 `fork`；ama 的 `task` 的 `fork` 字段（字符串，`true` 当 `self`）转成 `--fork`。
+
+## 142. 工作流步骤的 `expect` 与 `collect.integrate`（`#1120`、`#1122`，总 Issue `#1126`）
+
+> 状态：实施契约（AMA-Link/Armadra 总 Issue #1126 的 B4）。迁移 0081 只给 `workflow_runs` 加一列 `delivery_json`；模板字段、步骤与关卡的形状只加字段（协议版本不变，模板 `version` 不升）；`SKILLS_REVISION` 37 → 38。**不新增 HTTP 端点与动词**：交付走 §136 的 `report`，汇合走 §138 的 `integrateRun`，关卡答复接口（§15.3）不变。设计稿：工作区 `docs/armadra/drafts/delivery-checks-worktree-integrate.md` §5、§5.1。
+
+### 142.1 步骤如何变成工作项
+
+声明了交付要求的 `prompt` 步骤（`expect`，或缺省：它在某个带 `integrate` 的 `collect.from` 里、角色有自己的 worktree 且不是 `plan`，缺省 `{ commit: true }`；显式 `expect: null` 关掉）在**开始时**建一个工作项（`workflow_task_runs` 一行）：
+
+- `task_id = wf-<运行 id>-<步骤 id>`；`run_id = wf-<运行 id>`；`runner_id = "workflow"`；协调者是运行的起点便签；`title` 是「<模板标题> / <步骤 id>」。`wf-` 前缀保留给引擎：`open-agent` / `team` 的 `--run` 以它开头 400 `bad_request`（§133）。运行 id 太长使 `task_id` 不合 `^[A-Za-z0-9._:-]{1,100}$` 时起跑当场 400 `bad_request`。
+- `expect` 由 `buildExpect` 生成：`commit` / `files` / `note` 取步骤；`owns` 取 `contract.owns[角色]`；`access` 由角色 `permissionMode` 推（`plan` 只读）；`cwd` 是角色节点的目录，`baseline` / `branch` 取它此刻的 HEAD 与分支（角色的第一步就是快照提交，同一角色后面的步骤是上一步交付后的 HEAD）；`worktree` 取起跑时记下的检出（`carried` = 本次新建且快照带了改动）。远端工作区 `cwd` / `baseline` 为 `null`，`commit` / `files` 记「未核对」。
+- 同一个 `task_id` 再建是 `INSERT OR IGNORE`，重启后重放无害。分派抽屉照常显示这些行（`taskRunsForBoard`），`retryable` 恒为假——重做只能经引擎。
+- 协调者是便签，没有人读它的事件队列：`report` 对 `runner_id = "workflow"` 的行不写协调者事件，`task-watch` 落结束后也不记 `task-done`。
+- 角色用 `canvas report --state ready --item <task_id>` 交付，校验、被拒、提醒一次、再停转失败都是 §136 那一套，引擎不另写判定。
+
+### 142.2 步骤的结束与失败
+
+角色这一轮干净结束时，引擎读这一步的工作项（`stepDeliveryState`）：
+
+| 工作项此刻                                                                         | 步骤                                                     |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `delivery.accepted` 为真且没有 `declared`                                          | `done`，`outcome.delivery = { item, headOid, warnings }` |
+| 还在 `running`（还没报告，或被拒后要重报；提醒由 `task-watch` 发）                 | 留在 `running`，下一次事件或扫描再判                     |
+| `failed` 且已升级（`unreported.escalatedAt`）                                      | `failed`，`reason: deliveryUnreported`                   |
+| 其余（报了 `blocked` / `failed` / `waiting`，或结果末行 `STATUS: failed`，或被停） | `failed`，`reason: deliveryDeclined`                     |
+
+- 引擎也认 `workflow.task` 帧（`taskId` 以 `wf-` 开头）：推进对应运行，不等 30 秒扫描。
+- 工作项建不成：步骤 `failed`，`reason: deliveryFailed`。步骤因别的原因失败或运行被取消时，还在 `running` 的工作项记 `failed` / `stopped`（带 `reason`）。
+- 验证退回重做（§119.3 的 `reopenStep`）：对有工作项的来源步骤同时 `reopenRound`——`status = running`、`started_at = 现在`，清 `ended_at` / `report_json` / `attention_json` / `delivery_json`，`expect_json` 不动，所以新一轮必须重新提交并报告；收件箱里用新轮次的键再放一条交付要求（§119.1）。
+
+### 142.3 起跑：`worktree: "auto"` 与记下的现场
+
+- 角色 `worktree: "auto"`：每次运行一条独占检出 `.worktrees/wf-<运行 id 去掉 - 的末 12 位>-<角色>`，分支 `armadra/wf-<…>-<角色>`，全体从**同一个快照提交**起（整次运行只拍一次：派发者检出里已暂存、未暂存与未跟踪的改动拍成一个提交；拍不成退回 HEAD，`reason: SNAPSHOT_FAILED`）。主检出的 HEAD、分支与工作区不变。写了名字的 `worktree` 行为不变（复用已有检出，新建的从 HEAD 起，不带改动）。
+- 迁移 0081：`workflow_runs.delivery_json`，`{ snapshot: { oid, carried, reason? } | null, roles: { <角色 id>: { relative, branch, own, created } } }`；没有任何角色要检出时为 `NULL`。`own` 是这条检出只有这个角色用（`"auto"` 恒为真；写了名字的看有没有别的角色写同一个值）。
+- 起跑当场 400 `integrate_unsupported`：模板里有 `integrate` 而工作区在远端执行主机上、没有写入与执行权限、或根目录不是 Git 仓库。
+
+### 142.4 `collect.integrate`：开始前先汇合
+
+`step()` 里 `pending` 的 `collect`，`after` 全部 `done`、定义里有 `integrate`、且 `reason` 不是 `integrateWaived` 时，先调 `integrateRun`（可注入，用例换假的），再决定是否开始：
+
+```
+integrateRun(collab, {
+  coordinatorNodeId: <起点便签>, runId: "wf-<运行 id>",
+  into: integrate.into, items: <from 里有生效 commit 的 prompt 步骤的工作项>,
+  check: integrate.check === true,
+})
+```
+
+- 身份：这个运行 id 下的工作项全由引擎建、协调者都是便签；任何 Agent 用自己的身份调 `canvas integrate --run wf-…` 得 404 `run_not_found`。`into` 缺省 `armadra/wf-<运行 id>`（§138.2），同一份模板里所有 `integrate.into` 必须相同。两个带 `integrate` 的 `collect` 共用同一条集成分支与检出，各合自己 `from` 里的项。
+- 集成检出只读；core 不执行模板里的任何命令，检查命令只来自设置 `collab.integrateChecks[工作区]`（§138.7），`integrate.check` 只是开关；`verify.commands` 仍由汇总角色自己执行。
+- 汇合结果消息放进汇总角色的收件箱（键 `workflow:<运行 id>:integrate:<步骤 id>:<round>`，≤ 2000 字）：集成分支 @ 短 oid、集成检出相对路径、逐项一行（已合入 / 冲突 / 跳过及原因码）、检查结果（退出码或超时，不带输出）、「未推送」、`carried` 时的提醒、「集成检出只读」。被批准带缺口继续时首行写明没合入的步骤。投递正文末尾加「汇合结果」这句固定短语。
+- 完成时 `outcome.integration = { run, branch, head, status, merged, total, check, waived }` 从 `integration_runs` / `integration_items` 现读现填；`waived` = 这一轮是人批准的带缺口继续。
+- 验证三层互不替代：检查命令（core，在集成检出里）→ 验证（`collect.verify`，汇总角色自己）→ 关卡（`gate`，人）。检查没过而汇总角色报了通过：升级成关卡，`reason: integrateCheckFailed`（此时 `started_at` 有值，批准 = `done`），保证「运行成功」不会带着一个没人认可的失败检查。
+
+### 142.5 汇合结果 → `collect` 的状态
+
+| 汇合结果                                                                                   | `collect`                                 | `reason`                                                         |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------- | ---------------------------------------------------------------- |
+| `merged`，没开检查 / 检查通过 / 没配置检查命令                                             | 继续：开始、汇总                          | —                                                                |
+| `merged`，检查失败（退出码非 0 或超时，且检查对的是当前集成分支顶端），步骤**有** `verify` | 继续，结果消息写明检查没过，交给验证回路  | —                                                                |
+| 同上，步骤**没有** `verify`                                                                | `waiting`                                 | `integrateCheckFailed`                                           |
+| `conflicted`，冲突项 `delivered: "queued"`                                                 | `waiting`，等角色，自动续                 | `integrateConflict`                                              |
+| `conflicted`，`delivered` 是 `no-resolver` / `queue-full`                                  | `waiting`，等人                           | `integrateBlocked`                                               |
+| `partial`                                                                                  | `waiting`，等人                           | `integrateSkipped`                                               |
+| 拒绝 `integrate_busy`                                                                      | 留在 `pending`，下一次推进重试            | —                                                                |
+| 拒绝 `run_not_found`（便签被删）                                                           | `failed`                                  | `anchorMissing`                                                  |
+| 其它拒绝或抛错                                                                             | `failed`，拒绝码写进步骤的 `outcome.note` | `integrateFailed`（运行的 `reason` 是 `<步骤>:integrateFailed`） |
+
+「等」的落库：`pending → waiting`，只写 `reason`，**不写 `started_at`**；`started_at IS NULL` 就是「开始前被拦住」，与验证升级后的 `waiting`（`started_at` 有值）区分。随后推 `workflow.step` 的 `waiting` 与 `workflow.gate`（`reason` 是上表的值）。`kind` 仍是 `collect`，不是 `gate` 步骤。
+
+关卡答复（`POST …/gates/{stepId}`，接口不变）对「开始前被拦住」的 `collect`：批准 → 放回 `pending`、`reason = integrateWaived`，不再汇合，带着缺口直接汇总；拒绝 → `failed`、`reason: rejected`。验证退回会把 `reason` 改写成 `verifyFailed`，所以批准只管这一轮：下一轮开始前照常再汇合。
+
+### 142.6 冲突：等待与续上
+
+1. `integrateRun` 在冲突项上已经交回成员（§138.4，不改）。引擎把 `collect` 停在 `waiting` / `integrateConflict`；**来源步骤保持 `done`，不 `reopenStep`**（否则会清掉它的产出并让轮次 +1），交回只发生在工作项上。
+2. 每次推进（角色回合结束的 `agent.status`、`workflow.task` 帧、30 秒扫描，判定只读库，重复触发无害）对每个这样的 `collect`：冲突项的工作项 `delivery.accepted` 为真且 `headOid` 不等于该项的 `tip_oid` → 放回 `pending`（`reason` 清空），同一遍里再汇合；工作项 `failed`（两次结束都没重新报告、回合失败、节点被删）→ `reason` 改成 `integrateBlocked` 并再推一次 `workflow.gate`，从此等人；其余不动。每项最多交回一次集成分支不动时的冲突，轮数 ≤ 被汇合的项数。
+3. 这里自动续跑，是因为没有协调者在场（协调者路径不自动，§138.4）。
+4. 人在等待期间可以随时答关卡；`cancel()` 照旧收尾，已投出的冲突说明不收回。引擎在汇合上不存状态：账本在 `integration_runs` / `integration_items`，「停在哪」只有 `collect` 行的 `status` + `reason`，所以进程死在任何一步，重启后第一遍扫描都按库里的状态读，不重投冲突说明（键里带顶端 oid，§138.4）。
+
+### 142.7 §133 / §138 的小改
+
+- §133：`--run` 以 `wf-` 开头 400 `bad_request`。
+- §138.3：已 `merged` 的项在工作项有了新的已通过交付（顶端不同）时再合一次；没有新交付仍是幂等跳过。
+- 设计里的另两点：`control/items.ts` 的 `tellCoordinator` 与 `task-watch` 的 `onSettled` 装配处对 `runner_id = "workflow"` 的行不写协调者事件（§142.1）。
+
+### 142.8 模板校验（`400 invalid_draft`，文案指到字段）
+
+- `expect`：见 §15.1；三项全空拒绝（要关掉写 `null`）。
+- `integrate.into` ≤ 200 字，不含空白、控制字符、`..`、`~^:?*[\`，不以 `/` 或 `-` 开头、不以 `/` 或 `.lock` 结尾；同一份模板里必须一致。
+- 带 `integrate` 的 `collect`：`from` 里至少一个生效 `commit` 的 `prompt` 步骤（**被汇合步骤**）；被汇合步骤的角色两两不同；每个这样的角色都写了 `worktree`（没写：报错并提示 `"worktree": "auto"`，不缺省代为 `auto`）、没有别的角色写同一个值（`"auto"` 天然独占）、`permissionMode` 不是 `plan`。`from` 里其余步骤（只读调研、别的 `collect`）照常只收产出，不进汇合。
+
+### 142.9 文本与原因码
+
+- `SKILLS_REVISION` 38：技能的草案字段参考补 `expect` / `integrate` / `worktree: "auto"`。
+- 新的步骤原因码（camelCase，沿用引擎现有风格）：`deliveryUnreported`、`deliveryDeclined`、`deliveryFailed`、`integrateConflict`、`integrateBlocked`、`integrateSkipped`、`integrateCheckFailed`、`integrateWaived`、`integrateFailed`、`anchorMissing`；汇合逐项的原因码与拒绝码仍是 §138 的 snake_case。
+- 网页端只补 `workflow.gate.reason.*` 与失败原因的文案（`apps/web/src/i18n/workflow.ts`）；模板编辑器的字段表单另开。
+- 已知限制：项目级工作流文件（`.md`）经 ama 的解析器读，它拒绝未知字段，所以这几个字段目前只能写在人建 / `workflow-propose` 的模板里；远端工作区与非 Git 工作区上 `integrate` 起跑即拒（等 #1103 之后再补）。

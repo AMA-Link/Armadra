@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   STEP_NOTE_RESERVE,
   contractMessages,
+  deliveryMessage,
   feedbackBody,
+  integrationMessage,
   stepSuffix,
   verifyMessage,
 } from "./contract";
@@ -232,5 +234,106 @@ describe("feedbackBody", () => {
     expect([...text].length).toBeLessThanOrEqual(2_000);
     expect(text).toMatch(/另有 \d+ 条未列出/);
     expect(text).toContain("共享约定");
+  });
+});
+
+describe("step delivery and integration messages", () => {
+  it("lists the requirements and the report command, within 2000 characters", () => {
+    const text = deliveryMessage({
+      taskId: "wf-r-a",
+      expect: { commit: true, files: ["docs/a.md"], note: true },
+      round: 0,
+    });
+    expect(text).toContain("所有改动都已提交");
+    expect(text).toContain("docs/a.md");
+    expect(text).toContain(
+      "armadra-hook canvas report --state ready --item wf-r-a",
+    );
+    expect(text).toContain("blocked 或 failed");
+    expect([...text].length).toBeLessThanOrEqual(2000);
+    expect(
+      deliveryMessage({ taskId: "wf-r-a", expect: { commit: true }, round: 1 }),
+    ).toContain("第 2 轮");
+    const many = deliveryMessage({
+      taskId: "wf-r-a",
+      expect: {
+        files: Array.from({ length: 16 }, (_, i) => `${"d".repeat(120)}${i}`),
+      },
+      round: 0,
+    });
+    expect([...many].length).toBeLessThanOrEqual(2000);
+    expect(many).toContain("armadra-hook canvas report");
+  });
+
+  it("states the branch, per-item lines, the check, the read-only rule and the waiver", () => {
+    const text = integrationMessage({
+      branch: "armadra/wf-r",
+      head: "0123456789abcdef",
+      worktree: ".worktrees/_integrate-wf-r",
+      lines: [
+        { step: "a", state: "merged" },
+        { step: "u", state: "conflicted", files: ["x.txt", "y.txt"] },
+        { step: "z", state: "skipped", reason: "not_accepted" },
+      ],
+      check: { exitCode: 2, timedOut: false },
+      checkFailed: true,
+      carried: true,
+      missing: ["u", "z"],
+    });
+    expect(text.split("\n")[0]).toContain("带着缺口继续");
+    expect(text).toContain("armadra/wf-r @ 0123456");
+    expect(text).toContain("未推送");
+    expect(text).toContain("- u：冲突（x.txt、y.txt）");
+    expect(text).toContain("- z：跳过（not_accepted）");
+    expect(text).toContain("退出码 2，没有通过");
+    expect(text).toContain("快照提交");
+    expect(text).toContain("集成检出只读");
+    expect([...text].length).toBeLessThanOrEqual(2000);
+    expect(
+      integrationMessage({
+        branch: "b",
+        head: "abcdef0",
+        worktree: "w",
+        lines: [],
+        check: "unconfigured",
+        checkFailed: false,
+        carried: false,
+      }),
+    ).toContain("没有配置检查命令");
+  });
+
+  it("adds the fixed phrases for delivery and integration within 200 characters", () => {
+    const d = draft({
+      roles: [
+        { id: "a", agentId: "claude", worktree: "auto" },
+        { id: "b", agentId: "codex", worktree: "auto" },
+        { id: "lead", agentId: "claude" },
+      ],
+      steps: [
+        { id: "s1", kind: "prompt", role: "a", prompt: "x", after: [] },
+        { id: "s2", kind: "prompt", role: "b", prompt: "y", after: [] },
+        {
+          id: "s3",
+          kind: "collect",
+          role: "lead",
+          from: ["s1", "s2"],
+          prompt: "z",
+          after: ["s1", "s2"],
+          integrate: {},
+          verify: { checklist: ["ok"] },
+        },
+      ],
+      contract: { text: "约定" },
+    });
+    const first = stepSuffix(d, d.steps[0] as PromptStep);
+    expect(first).toContain("交付要求");
+    expect(stepSuffix(d, collect(d))).toContain("汇合结果");
+    for (const step of d.steps as (PromptStep | CollectStep)[]) {
+      expect([...stepSuffix(d, step)].length).toBeLessThanOrEqual(
+        STEP_NOTE_RESERVE,
+      );
+    }
+    // 不汇合、没有要求的步骤：没有这两句。
+    expect(stepSuffix(draft(), draft().steps[0] as PromptStep)).toBe("");
   });
 });

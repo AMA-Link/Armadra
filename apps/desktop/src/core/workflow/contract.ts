@@ -1,6 +1,8 @@
+import { effectiveExpect } from "./step-spec";
 import type {
   CollectStep,
   PromptStep,
+  StepExpect,
   WorkflowDraft,
   WorkflowVerify,
 } from "./types";
@@ -181,6 +183,12 @@ export function stepSuffix(
 ): string {
   const parts: string[] = [];
   if (step.kind === "collect") parts.push("来源步骤的结论");
+  if (step.kind === "collect" && step.integrate != null) {
+    parts.push("汇合结果");
+  }
+  if (step.kind === "prompt" && effectiveExpect(draft, step) !== undefined) {
+    parts.push("交付要求");
+  }
   if (hasContract(draft, step.role)) parts.push("共享约定");
   const verifies = step.kind === "collect" && step.verify != null;
   if (verifies) parts.push("验证说明");
@@ -207,4 +215,95 @@ export function feedbackBody(input: {
     input.issues.map((issue) => `- ${issue}`),
     tail,
   );
+}
+
+/**
+ * 声明了交付要求的步骤开始时放进角色收件箱的一条（≤ 2000 字）：要求是什么、
+ * 先提交再用哪条命令报告、做不成怎么报。`taskId` 是这一步的工作项 id。
+ */
+export function deliveryMessage(input: {
+  readonly taskId: string;
+  readonly expect: StepExpect;
+  readonly round: number;
+}): string {
+  const { expect } = input;
+  const needs: string[] = [];
+  if (expect.commit === true) needs.push("所有改动都已提交，工作区是干净的");
+  if ((expect.files?.length ?? 0) > 0) {
+    needs.push(`这些文件存在：${(expect.files ?? []).join("、")}`);
+  }
+  if (expect.note === true) needs.push("报告里写明你做了什么");
+  const head =
+    input.round > 0
+      ? `交付要求（第 ${input.round + 1} 轮，重新交付）：`
+      : "交付要求：";
+  return fit(
+    head,
+    needs.map((need) => `- ${need}`),
+    `先提交，再执行 armadra-hook canvas report --state ready --item ${input.taskId} --summary '<做了什么>'。做不成就报 --state blocked 或 failed。`,
+  );
+}
+
+export interface IntegrationLine {
+  /** 步骤 id；认不出来源步骤时是工作项 id。 */
+  readonly step: string;
+  readonly state: "merged" | "conflicted" | "skipped" | "pending";
+  readonly reason?: string | undefined;
+  readonly files?: readonly string[] | undefined;
+}
+
+/**
+ * `collect` 开始前放进汇总角色收件箱的汇合结果（≤ 2000 字）：集成分支与短 oid、集成检出
+ * 的相对路径、逐项一行、检查结果（退出码或超时，不带输出）、「未推送」，以及集成检出
+ * 只读的约定。`missing` 是被批准跳过的项（带着缺口继续时写在首行）。
+ */
+export function integrationMessage(input: {
+  readonly branch: string;
+  readonly head: string;
+  readonly worktree: string;
+  readonly lines: readonly IntegrationLine[];
+  readonly check:
+    | { readonly exitCode: number | null; readonly timedOut: boolean }
+    | "unconfigured"
+    | null;
+  readonly checkFailed: boolean;
+  readonly carried: boolean;
+  readonly missing?: readonly string[];
+}): string {
+  const short = input.head.slice(0, 7);
+  const head = [
+    ...(input.missing === undefined || input.missing.length === 0
+      ? []
+      : [
+          `经人批准，带着缺口继续：这些步骤没有合入：${input.missing.join("、")}。`,
+        ]),
+    `汇合结果：集成分支 ${input.branch} @ ${short}，未推送。集成检出：${input.worktree}。`,
+  ].join("\n");
+  const lines = input.lines.map((line) => {
+    if (line.state === "merged") return `- ${line.step}：已合入`;
+    if (line.state === "conflicted") {
+      return `- ${line.step}：冲突（${(line.files ?? []).join("、")}）`;
+    }
+    if (line.state === "skipped") {
+      return `- ${line.step}：跳过（${line.reason ?? "unknown"}）`;
+    }
+    return `- ${line.step}：未合`;
+  });
+  const check =
+    input.check === null
+      ? []
+      : input.check === "unconfigured"
+        ? ["检查：这个工作区没有配置检查命令。"]
+        : [
+            `检查：${input.check.timedOut ? "超时" : `退出码 ${String(input.check.exitCode)}`}${input.checkFailed ? "，没有通过，请先处理再汇总" : ""}。`,
+          ];
+  const tail = [
+    ...(input.carried
+      ? [
+          "集成分支已包含派发时的未提交改动（快照提交），合回自己的分支之前先提交或暂存。",
+        ]
+      : []),
+    "集成检出只读：可以在里面跑命令，不要提交、不要改被跟踪的文件；要改就退回来源角色。",
+  ].join("\n");
+  return fit(head, [...lines, ...check], tail);
 }

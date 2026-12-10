@@ -325,3 +325,114 @@ describe("草案 v2（契约 §15.1 追加）", () => {
     ).toBe(true);
   });
 });
+
+/** 与 core `draft.test.ts` 的「step expect and collect.integrate」同一批样本（契约 §142）。 */
+describe("workflowDraftSchema: step expect and collect.integrate", () => {
+  type Loose = Record<string, unknown> & {
+    steps: Record<string, unknown>[];
+    roles: Record<string, unknown>[];
+  };
+  function integrating(): Loose {
+    return {
+      version: 2,
+      title: "并行实现",
+      roles: [
+        { id: "api", agentId: "claude", worktree: "auto" },
+        { id: "ui", agentId: "claude", worktree: "auto" },
+        { id: "lead", agentId: "claude" },
+      ],
+      steps: [
+        { id: "a", kind: "prompt", role: "api", prompt: "做 API" },
+        { id: "u", kind: "prompt", role: "ui", prompt: "做 UI" },
+        {
+          id: "c",
+          kind: "collect",
+          role: "lead",
+          from: ["a", "u"],
+          after: ["a", "u"],
+          prompt: "汇总",
+          integrate: { check: true },
+        },
+      ],
+    };
+  }
+  const ok = (draft: unknown) => workflowDraftSchema.safeParse(draft).success;
+
+  it("accepts the integrating sample and an explicit expect null", () => {
+    expect(ok(integrating())).toBe(true);
+    const draft = integrating();
+    draft.steps[1] = { ...draft.steps[1], expect: null };
+    draft.steps[2] = { ...draft.steps[2], from: ["a"] };
+    expect(ok(draft)).toBe(true);
+  });
+
+  it("rejects empty or malformed expect", () => {
+    for (const expectValue of [
+      {},
+      { commit: false, files: [], note: false },
+      { files: ["/etc/passwd"] },
+      { files: ["../x"] },
+      { files: Array.from({ length: 17 }, (_, index) => `f${index}`) },
+    ]) {
+      const draft = integrating();
+      draft.steps[0] = { ...draft.steps[0], expect: expectValue };
+      expect(ok(draft), JSON.stringify(expectValue)).toBe(false);
+    }
+  });
+
+  it("rejects bad branch names and mixed into values", () => {
+    for (const into of [
+      "has space",
+      "a..b",
+      "/abs",
+      "-dash",
+      "a:b",
+      "x.lock",
+    ]) {
+      const draft = integrating();
+      draft.steps[2] = { ...draft.steps[2], integrate: { into } };
+      expect(ok(draft), into).toBe(false);
+    }
+    const two = integrating();
+    two.steps[2] = { ...two.steps[2], integrate: { into: "armadra/one" } };
+    two.steps.push({
+      id: "c2",
+      kind: "collect",
+      role: "lead",
+      from: ["c"],
+      after: ["c"],
+      prompt: "再汇总",
+      integrate: { into: "armadra/two" },
+    });
+    expect(ok(two)).toBe(false);
+  });
+
+  it("rejects an integrating collect that merges nothing valid", () => {
+    const noSource = integrating();
+    noSource.roles = noSource.roles.map((role) => ({
+      ...role,
+      worktree: null,
+    }));
+    expect(ok(noSource)).toBe(false);
+
+    const noWorktree = integrating();
+    noWorktree.steps[0] = { ...noWorktree.steps[0], expect: { commit: true } };
+    noWorktree.roles[0] = { id: "api", agentId: "claude" };
+    expect(ok(noWorktree)).toBe(false);
+
+    const shared = integrating();
+    shared.roles[0] = { id: "api", agentId: "claude", worktree: "w" };
+    shared.roles[1] = { id: "ui", agentId: "claude", worktree: "w" };
+    expect(ok(shared)).toBe(false);
+
+    const plan = integrating();
+    plan.steps[0] = { ...plan.steps[0], expect: { commit: true } };
+    plan.roles[0] = {
+      id: "api",
+      agentId: "claude",
+      worktree: "auto",
+      permissionMode: "plan",
+    };
+    expect(ok(plan)).toBe(false);
+  });
+});

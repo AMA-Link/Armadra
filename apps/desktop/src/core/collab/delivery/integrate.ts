@@ -692,10 +692,19 @@ async function integrateLocked(
       ...(itemBranch === undefined ? {} : { branch: itemBranch }),
     };
 
-    // 已合的：账本说合了，分支却不再包含它（有人动了集成分支）就退回重判。
+    // 已合的：账本说合了，分支却不再包含它（有人动了集成分支）就退回重判；成员
+    // 合入之后又有了新的已通过交付（顶端不同，验证退回重做、冲突之外的补提交），
+    // 也退回重判，把新的顶端再合一次（历史上多一个 merge commit）。
     if (row?.state === "merged") {
+      const redelivered =
+        item.delivery?.accepted === true &&
+        item.delivery.declared === undefined &&
+        item.delivery.headOid !== null &&
+        item.delivery.headOid !== row.tipOid;
       const proof = row.mergeOid ?? row.tipOid;
-      if (
+      if (redelivered) {
+        state.set(item.taskId, "pending");
+      } else if (
         checkout === undefined ||
         proof === null ||
         (await isAncestor(git, checkout.absolute, proof, "HEAD"))
@@ -707,13 +716,14 @@ async function integrateLocked(
           ...(row.reason === null ? {} : { reason: row.reason }),
         });
         continue;
+      } else {
+        warnings.push({
+          code: "branch_rewritten",
+          item: item.taskId,
+          detail: "集成分支不再包含这一项，重新判定。",
+        });
+        state.set(item.taskId, "pending");
       }
-      warnings.push({
-        code: "branch_rewritten",
-        item: item.taskId,
-        detail: "集成分支不再包含这一项，重新判定。",
-      });
-      state.set(item.taskId, "pending");
     }
 
     if (stopped) {
