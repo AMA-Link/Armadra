@@ -6726,15 +6726,15 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 - **state**：结构化字段——错误类别（Claude `StopFailure.error`：`rate_limit` / `authentication_failed` / `billing_error`；ama 的 `error_kind`）、HTTP 状态（401 `auth`、402 `quota`、429 `rate_limited`，文本含额度词的 429 记 `quota`）、JSON-RPC 错误码（`-32000` `auth`）、错误名（OpenCode 的 `*AuthError`）；或登记过且 `verified` 的文本特征。可以让节点进 `blocked`。
 - **display**：只有 `verified: false` 的文本特征（每家 `AgentDialect.limits`，外加通用词组）。只在节点头显示「疑似」（`suspect`），**不改状态、不进阶段、不写事件**。
 
-| CLI                | 终端驱动的来源                                                                                       | 档位                           |
-| ------------------ | ---------------------------------------------------------------------------------------------------- | ------------------------------ |
-| Claude             | `StopFailure` 的错误类别字段（字段名待真机核实，读不到退到 `last_assistant_message` 文本）           | state（字段）/ display（文本） |
-| Codex              | `Stop` 的 `error` 文本                                                                               | display                        |
-| OpenCode           | `session.error` 的错误名与 `data.statusCode`（待真机核实）                                           | state                          |
-| Pi / OMP / ama     | `agent_end`（`stop_reason = error`）与 `auto_retry_start`；ama 带 `error_kind` / `status` 时按 state | display / state（ama 新版）    |
-| Copilot            | `errorOccurred` 的文本；可恢复的不改状态                                                             | display                        |
-| Antigravity / Grok | 没有状态源；画面特征未接                                                                             | 不识别                         |
-| ACP 驱动（各家）   | `session/prompt` 的 JSON-RPC 错误：`code`、`data` 里的 HTTP 状态；其余按文本                         | state / display                |
+| CLI                | 终端驱动的来源                                                                                                                                                  | 档位                           |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| Claude             | `StopFailure` 的错误类别字段（字段名待真机核实，读不到退到 `last_assistant_message` 文本）                                                                      | state（字段）/ display（文本） |
+| Codex              | `Stop` 的 `error` 文本                                                                                                                                          | display                        |
+| OpenCode           | `session.error` 的错误名与 `data.statusCode`（待真机核实）                                                                                                      | state                          |
+| Pi / OMP / ama     | `agent_end`（`stop_reason = error`）与 `auto_retry_start`；ama 带 `error_kind` / `status` 时按 state（宿主 API minor 6 起，适配器原样上报，旧版缺字段退到文本） | display / state（ama 新版）    |
+| Copilot            | `errorOccurred` 的文本；可恢复的不改状态                                                                                                                        | display                        |
+| Antigravity / Grok | 没有状态源；画面特征未接                                                                                                                                        | 不识别                         |
+| ACP 驱动（各家）   | `session/prompt` 的 JSON-RPC 错误：`code`、`data` 里的 HTTP 状态；其余按文本                                                                                    | state / display                |
 
 ### 134.4 事件与推送
 
@@ -6760,7 +6760,7 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 
 ### 134.6 未接与待核实
 
-不在本节的实现里：画面特征（`block_source = screen` 的枚举已留）、用量域的 `resetsAt` 佐证（`block_resets_at` 目前只有结构化来源给出时间才写）、`session/new` 阶段的 `acp_auth_required` 记节点状态（那一步失败时会话还不存在）、armadra-agent 侧的结构化 `error_kind`。Claude `StopFailure` 的字段名、OpenCode 的错误名与状态码字段、各家的文本措辞都**待真机核实**；核实前文本特征只到展示级。
+不在本节的实现里：画面特征（`block_source = screen` 的枚举已留）、用量域的 `resetsAt` 佐证（`block_resets_at` 目前只有结构化来源给出时间才写）、`session/new` 阶段的 `acp_auth_required` 记节点状态（那一步失败时会话还不存在）。Claude `StopFailure` 的字段名、OpenCode 的错误名与状态码字段、各家的文本措辞都**待真机核实**；核实前文本特征只到展示级。
 
 ## 135. 就地换模型：`canvas model` 与 `agents.switchModel`（`#1123`，总 Issue `#1126`）
 
