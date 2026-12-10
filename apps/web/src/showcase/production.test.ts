@@ -87,6 +87,7 @@ const SW_MAX_BYTES = 4096;
 const MAX_MODULE_PRELOADS = 15;
 const FORBIDDEN_MERMAID_CHUNK_RE =
   /(elk|cytoscape|katex|usecaseDiagram|architectureDiagram)/i;
+const CHUNK_HASH_SUFFIX_RE = /-[A-Za-z0-9_-]{8}\.js$/;
 const STATIC_IMPORT_RE =
   /(?<=^|[;}\n])\s*(?:import|export)\s*(?:(?:\*(?:\s*as\s+[\w$]+)?\s*from|(?:[\w$]+(?:\s*,\s*(?:\{[^}]*\}|\*\s*as\s+[\w$]+))?|\{[^}]*\})\s*from)\s*)?["']\.\/([^"']+\.js)["']/g;
 
@@ -163,7 +164,10 @@ function inspectBundleHealth(outDir: string) {
     ? readdirSync(assetsDir).filter((name) => name.endsWith(".js"))
     : [];
   const forbiddenMermaidChunks = jsFiles
-    .filter((name) => FORBIDDEN_MERMAID_CHUNK_RE.test(name))
+    // 只看分块名，不看末尾的 8 位内容哈希：哈希偶然含 "elk" 之类字样不是禁用分块。
+    .filter((name) =>
+      FORBIDDEN_MERMAID_CHUNK_RE.test(name.replace(CHUNK_HASH_SUFFIX_RE, "")),
+    )
     .sort();
   const staticImportCycles = findStaticImportCycles(assetsDir);
   return {
@@ -308,6 +312,12 @@ describe("设计展示页不进生产构建", () => {
       "katex-123.js",
       "usecaseDiagram-123.js",
     ]);
+    // 内容哈希里偶然出现 "elk"（如 DiKIkELk）不算禁用分块。
+    writeFileSync(
+      join(badDir, "assets/ResourceDrawer-DiKIkELk.js"),
+      "export {};",
+    );
+    expect(inspectBundleHealth(badDir).forbiddenMermaidChunks).toHaveLength(5);
   });
 
   it(
