@@ -12,6 +12,8 @@ import {
   type InstallSource,
   catalogAgent,
   installSourceFor,
+  npmPackageName,
+  npmPinProblem,
   installablePackage,
   versionInRange,
 } from "@armadra/shared";
@@ -223,10 +225,6 @@ export function locateNpm(
   }
   return undefined;
 }
-
-/** 目录家 npm 包名：可带一个精确版本，不收地址、路径与旗标。 */
-export const NPM_SPEC =
-  /^(@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*(@\d+\.\d+\.\d+[0-9A-Za-z.+-]*)?$/;
 
 /** 隔离前缀下全局安装的可执行文件位置（Windows 在前缀根，是 `.cmd`）。 */
 export function npmBinPath(
@@ -757,8 +755,15 @@ export class AdapterInstaller {
     if (dataDir === undefined) {
       throw fail("adapter_not_installable", "缺少数据目录，不能代装目录家");
     }
-    if (source.kind === "npm" && !NPM_SPEC.test(source.package)) {
-      throw fail("adapter_not_installable", `${agentId} 的包名不合法`);
+    if (source.kind === "npm") {
+      const reason = npmPinProblem(source.package);
+      if (reason !== null) {
+        throw fail(
+          "adapter_not_installable",
+          `${agentId} 的 npm 条目必须固定精确版本（${reason}）`,
+          { reason },
+        );
+      }
     }
     let previousVersion: string | undefined;
     if (rollback) {
@@ -986,7 +991,7 @@ export class AdapterInstaller {
         );
       }
     }
-    const bare = source.package.replace(/(?<=.)@[^@/]*$/, "");
+    const bare = npmPackageName(source.package);
     const cwd = tmpdir();
     const installArgs = (spec: string): string[] => [
       ...npm.prefix,

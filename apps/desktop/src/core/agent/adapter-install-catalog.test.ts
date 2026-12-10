@@ -149,7 +149,7 @@ describe("installSourceFor", () => {
     register([
       { kind: "detect" },
       { kind: "archive", version: "1.0.0", assets: { "darwin-arm64": asset } },
-      { kind: "npm", package: "demo-pkg" },
+      { kind: "npm", package: "demo-pkg@1.2.3" },
     ]);
     expect(installSourceFor("acp:demo", "linux-x64")).toMatchObject({
       kind: "npm",
@@ -163,12 +163,12 @@ describe("installSourceFor", () => {
 
 describe("目录家 npm", () => {
   it("命令固定带 --ignore-scripts，装到数据目录下的隔离前缀，不碰全局", async () => {
-    register([{ kind: "npm", package: "demo-pkg" }]);
+    register([{ kind: "npm", package: "demo-pkg@1.2.3" }]);
     const dataDir = tempDir("armadra-cat-");
     const f = fake((c) => (isVersion(c) ? { out: "1.0.0\n" } : {}));
     const i = installer(f.runner, dataDir);
     const job = i.start("acp:demo", { target: "cli" });
-    expect(job).toMatchObject({ source: "npm", package: "demo-pkg" });
+    expect(job).toMatchObject({ source: "npm", package: "demo-pkg@1.2.3" });
     const done = await i.settled("acp:demo", "cli");
     expect(done.state).toBe("succeeded");
     const install = f.commands.find((c) => c.args.includes("install"))!;
@@ -176,7 +176,7 @@ describe("目录家 npm", () => {
       "install",
       "--global",
       "--ignore-scripts",
-      "demo-pkg",
+      "demo-pkg@1.2.3",
     ]);
     expect(install.env.npm_config_prefix).toBe(
       join(dataDir, "agents", "demo", "npm"),
@@ -208,7 +208,7 @@ describe("目录家 npm", () => {
   });
 
   it("Node 不满足：node_outdated 带 details，不起 npm install", async () => {
-    register([{ kind: "npm", package: "demo-pkg" }], ">=20.0.0");
+    register([{ kind: "npm", package: "demo-pkg@1.2.3" }], ">=20.0.0");
     const f = fake((c) => (isNode(c) ? { out: "v18.19.0\n" } : {}));
     const i = installer(f.runner, tempDir("armadra-cat-"));
     i.start("acp:demo", { target: "cli" });
@@ -222,7 +222,7 @@ describe("目录家 npm", () => {
   });
 
   it("Node 满足时照装", async () => {
-    register([{ kind: "npm", package: "demo-pkg" }], ">=20.0.0");
+    register([{ kind: "npm", package: "demo-pkg@1.2.3" }], ">=20.0.0");
     const f = fake((c) => (isNode(c) ? { out: "v22.1.0\n" } : {}));
     const i = installer(f.runner, tempDir("armadra-cat-"));
     i.start("acp:demo", { target: "cli" });
@@ -230,7 +230,7 @@ describe("目录家 npm", () => {
   });
 
   it("装后验证失败：没有上一版本就卸掉；有上一版本装回去", async () => {
-    register([{ kind: "npm", package: "demo-pkg" }]);
+    register([{ kind: "npm", package: "demo-pkg@1.2.3" }]);
     const a = fake((c) => (isVersion(c) ? { code: 1 } : {}));
     const i = installer(a.runner, tempDir("armadra-cat-"));
     i.start("acp:demo", { target: "cli" });
@@ -266,7 +266,7 @@ describe("目录家 npm", () => {
   });
 
   it("npm 非零退出 → adapter_install_failed；并发两次只跑一个", async () => {
-    register([{ kind: "npm", package: "demo-pkg" }]);
+    register([{ kind: "npm", package: "demo-pkg@1.2.3" }]);
     const f = fake((c) => (c.args.includes("install") ? { code: 3 } : {}));
     const i = installer(f.runner, tempDir("armadra-cat-"));
     const first = i.start("acp:demo", { target: "cli" });
@@ -280,13 +280,18 @@ describe("目录家 npm", () => {
     );
   });
 
-  it("包名不合法（地址、旗标、路径）一律拒绝，不起进程", () => {
-    for (const bad of [
-      "--registry=http://x",
-      "https://x/y.tgz",
-      "./local",
-      "a b",
-    ]) {
+  it("没有精确版本或包名不合法一律拒绝并给原因码，不起进程", () => {
+    const cases: [string, string][] = [
+      ["demo-pkg", "npm_version_missing"],
+      ["demo-pkg@latest", "npm_version_not_exact"],
+      ["demo-pkg@^1.2.0", "npm_version_not_exact"],
+      ["demo-pkg@1.2", "npm_version_not_exact"],
+      ["--registry=http://x", "npm_package_invalid"],
+      ["https://x/y.tgz", "npm_package_invalid"],
+      ["./local", "npm_package_invalid"],
+      ["a b", "npm_package_invalid"],
+    ];
+    for (const [bad, reason] of cases) {
       register([{ kind: "npm", package: bad }]);
       const f = fake();
       const i = installer(f.runner, tempDir("armadra-cat-"));
@@ -297,6 +302,7 @@ describe("目录家 npm", () => {
         error = e;
       }
       expect(error, bad).toBeInstanceOf(CoreFailure);
+      expect((error as CoreFailure).details, bad).toEqual({ reason });
       expect(f.commands).toHaveLength(0);
       added.splice(0).forEach((e) => catalog.splice(catalog.indexOf(e), 1));
     }
@@ -309,7 +315,7 @@ describe("目录家的其它拒绝", () => {
     const i = installer(fake().runner, tempDir("armadra-cat-"));
     expect(() => i.start("acp:demo", { target: "cli" })).toThrow(/没有可代装/);
     added.splice(0).forEach((e) => catalog.splice(catalog.indexOf(e), 1));
-    register([{ kind: "npm", package: "demo-pkg" }]);
+    register([{ kind: "npm", package: "demo-pkg@1.2.3" }]);
     expect(() => i.start("acp:demo", { target: "adapter" })).toThrow(
       /没有可代装/,
     );
@@ -323,7 +329,7 @@ describe("目录家的其它拒绝", () => {
   });
 
   it("已装好不带 reinstall 被拒", () => {
-    register([{ kind: "npm", package: "demo-pkg" }]);
+    register([{ kind: "npm", package: "demo-pkg@1.2.3" }]);
     const i = installer(fake().runner, tempDir("armadra-cat-"), {
       probe: () => true,
     });
