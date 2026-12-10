@@ -288,6 +288,18 @@ export type RepositoryAction =
       readonly path: string;
       readonly expectedOid: string;
       readonly allowUnpublished: boolean;
+    }
+  /**
+   * Core-internal (never in the HTTP schema): snapshot the dispatcher's
+   * uncommitted changes as a commit for a new worktree to start from, and pin
+   * it under `refs/armadra/baseline/<slug>`. The result is on
+   * `Operation.outcome` (`baseline.ts`).
+   */
+  | {
+      readonly kind: "captureBaseline";
+      readonly slugs: readonly string[];
+      readonly carry: boolean;
+      readonly reuse: readonly string[];
     };
 
 /* --------------------------------- records -------------------------------- */

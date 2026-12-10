@@ -121,6 +121,37 @@ describe("the canvas runners", () => {
     expect(open[1]!.args).not.toHaveProperty("tier");
   });
 
+  it("maps expect, owns, run and isolation onto open-agent, and sends none of them when absent", async () => {
+    const nodes = new Map<string, string>();
+    const core = scriptedCore((call) =>
+      call.verb === "open-agent" ? openAgentAnswer(nodes, call) : ok({}),
+    );
+    const runner = canvasRunner("claude", deps(core.control));
+    await runner.start(
+      request({
+        taskId: "a",
+        expect: ["commit", "files=a.md"],
+        owns: ["src/a/**"],
+        run: "r1",
+        isolation: "worktree",
+      } as never),
+    );
+    await runner.start(request({ taskId: "b" }));
+    const open = core.calls.filter((call) => call.verb === "open-agent");
+    expect(open[0]!.args).toMatchObject({
+      expect: ["commit", "files=a.md"],
+      owns: ["src/a/**"],
+      run: "r1",
+      worktree: "auto",
+    });
+    // An own worktree and ama's session directory are mutually exclusive.
+    expect(open[0]!.args).not.toHaveProperty("cwd");
+    for (const name of ["expect", "owns", "run", "worktree"]) {
+      expect(open[1]!.args).not.toHaveProperty(name);
+    }
+    expect(open[1]!.args.cwd).toBe("/work");
+  });
+
   it("starts idempotently: the same task id is the same node", async () => {
     const nodes = new Map<string, string>();
     const core = scriptedCore((call) =>

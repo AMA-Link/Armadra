@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -15,6 +15,7 @@ import { placement } from "./control/board";
 import { getContextLinks } from "../canvas/context-links";
 import { handleForNode } from "../canvas/handles";
 import { dependenciesOf } from "../dependencies/store";
+import { taskRun } from "../workflow/task-runs";
 import {
   type AuditEvent,
   installAuditSink,
@@ -616,7 +617,7 @@ describe("team", () => {
           member: [
             "codex|实现|实现 a|b 两处|worktree=feat-a",
             "claude|审阅||worktree=feat-a",
-            "claude|旁观|看看",
+            "claude|旁观|看看|access=read",
           ],
         }),
       );
@@ -706,6 +707,363 @@ describe("team", () => {
           await run(me, "team", { member: ["claude|x||worktree=../out"] }),
         ).status,
       ).toBe(400);
+      expect(board().nodes).toHaveLength(before);
+    });
+  });
+
+  it("falls back to the shared directory, and says why, when the workspace is not a git repository", async () => {
+    const lone = ok(
+      await run(me, "open-agent", {
+        agent: "claude",
+        run: "r",
+        expect: "commit",
+      }),
+    );
+    expect(lone.result).toMatchObject({
+      worktree: null,
+      warnings: [
+        { code: "worktree_skipped", reason: "NOT_GIT" },
+        { code: "expect_unverifiable", reason: "NOT_GIT" },
+      ],
+    });
+    expect(String(lone.message)).toContain("NOT_GIT");
+    const body = ok(
+      await run(me, "team", { member: ["claude|a|x", "codex|b|y"] }),
+    );
+    const rows = (body.result as { members: Record<string, unknown>[] })
+      .members;
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        worktree: null,
+        warnings: [{ code: "worktree_skipped", reason: "NOT_GIT" }],
+      });
+    }
+    // Nothing was refused and the nodes are on the board, outside any Frame.
+    expect(board().nodes.filter((node) => node.type === "group")).toHaveLength(
+      0,
+    );
+    expect(
+      taskRun(fixture.database, rows[0]!.item as string)!.expect,
+    ).toMatchObject({
+      worktree: null,
+      baseline: null,
+      branch: null,
+    });
+  });
+
+  describe("delivery declarations and default worktrees (#1121)", () => {
+    function git(...args: string[]): string {
+      return execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@t", ...args],
+        { cwd: fixture.directory, encoding: "utf8", stdio: "pipe" },
+      ).trim();
+    }
+    function ledger(taskId: string) {
+      return taskRun(fixture.database, taskId)!;
+    }
+    type Row = Record<string, unknown> & { id: string; item: string };
+    function members(body: Record<string, unknown>): Row[] {
+      return (body.result as { members: Row[] }).members;
+    }
+    beforeEach(() => {
+      git("init", "-q", "-b", "main");
+      writeFileSync(join(fixture.directory, "a.txt"), "a\n");
+      writeFileSync(join(fixture.directory, ".gitignore"), "canvas.db*\n");
+      git("add", "-f", "a.txt", ".gitignore");
+      git("commit", "-q", "-m", "init");
+    });
+
+    it("gives each of two writers its own worktree and branch, and a read-only member none", async () => {
+      const body = ok(
+        await run(me, "team", {
+          member: [
+            "claude|写 A|a|owns=src/a/**",
+            "codex|写 B|b|owns=src/b/**",
+            "claude|审阅|c|access=read",
+          ],
+        }),
+      );
+      const result = body.result as { run: string };
+      expect(result.run).toMatch(/^team-/);
+      const rows = members(body);
+      for (const row of rows.slice(0, 2)) {
+        const slug = row.item;
+        expect(row.worktree).toMatchObject({
+          path: `.worktrees/${slug}`,
+          branch: `armadra/${slug}`,
+          created: true,
+        });
+        const checkout = join(fixture.directory, ".worktrees", slug);
+        expect(git("-C", checkout, "branch", "--show-current")).toBe(
+          `armadra/${slug}`,
+        );
+        const record = ledger(row.item);
+        expect(record.runId).toBe(result.run);
+        expect(record.expect).toMatchObject({
+          commit: true,
+          access: "write",
+          cwd: checkout,
+          branch: `armadra/${slug}`,
+          worktree: { relative: `.worktrees/${slug}`, own: true },
+        });
+        expect(record.expect?.baseline).toBe(git("rev-parse", "HEAD"));
+      }
+      expect(ledger(rows[0]!.item).expect?.owns).toEqual(["src/a/**"]);
+      expect(rows[2]!.worktree).toBeUndefined();
+      expect(rows[2]!.access).toBe("read");
+      expect(ledger(rows[2]!.item).expect).toMatchObject({
+        commit: false,
+        access: "read",
+        worktree: null,
+      });
+      // Two Frames, one per checkout; the reader stays out of both.
+      const document = board();
+      expect(
+        document.nodes.filter((node) => node.type === "group"),
+      ).toHaveLength(2);
+      expect(
+        document.nodes.find((node) => node.id === rows[2]!.id)!.parentId,
+      ).toBeUndefined();
+    });
+
+    it("carries the dispatcher's staged, unstaged and untracked changes without touching them", async () => {
+      writeFileSync(join(fixture.directory, "staged.txt"), "s\n");
+      git("add", "staged.txt");
+      writeFileSync(join(fixture.directory, "a.txt"), "a edited\n");
+      writeFileSync(join(fixture.directory, "untracked.txt"), "u\n");
+      const status = git("status", "--porcelain=v1", "--untracked-files=all");
+      const index = readFileSync(join(fixture.directory, ".git", "index"));
+
+      const rows = members(
+        ok(await run(me, "team", { member: ["claude|甲|a", "codex|乙|b"] })),
+      );
+      // Checkouts on Windows may convert line endings.
+      const text = (file: string) =>
+        readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+      for (const row of rows) {
+        const checkout = join(fixture.directory, ".worktrees", row.item);
+        expect(text(join(checkout, "staged.txt"))).toBe("s\n");
+        expect(text(join(checkout, "a.txt"))).toBe("a edited\n");
+        expect(text(join(checkout, "untracked.txt"))).toBe("u\n");
+        expect(row.worktree).toMatchObject({ carried: true });
+        expect(ledger(row.item).expect?.worktree?.carried).toBe(true);
+        // The snapshot, not the dispatcher's HEAD, is the baseline.
+        expect(ledger(row.item).expect?.baseline).not.toBe(
+          git("rev-parse", "HEAD"),
+        );
+      }
+      // Both started from the one snapshot.
+      expect(rows[0]!.worktree).toMatchObject({
+        baseOid: (rows[1]!.worktree as { baseOid: string }).baseOid,
+      });
+      expect(git("status", "--porcelain=v1", "--untracked-files=all")).toBe(
+        status,
+      );
+      expect(
+        readFileSync(join(fixture.directory, ".git", "index")).equals(index),
+      ).toBe(true);
+    });
+
+    it("--no-carry starts from HEAD", async () => {
+      writeFileSync(join(fixture.directory, "untracked.txt"), "u\n");
+      const rows = members(
+        ok(
+          await run(me, "team", {
+            member: ["claude|甲|a", "codex|乙|b"],
+            "no-carry": true,
+          }),
+        ),
+      );
+      const checkout = join(fixture.directory, ".worktrees", rows[0]!.item);
+      expect(existsSync(join(checkout, "untracked.txt"))).toBe(false);
+      expect(rows[0]!.worktree).toMatchObject({ carried: false });
+    });
+
+    it("keeps everyone in place for one writer, --chain, --no-worktree and worktree=none", async () => {
+      for (const args of [
+        { member: ["claude|a|x", "codex|b|y|access=read"] },
+        { member: ["claude|a|x", "codex|b|y"], chain: true },
+        { member: ["claude|a|x", "codex|b|y"], "no-worktree": true },
+        { member: ["claude|a|x|worktree=none", "codex|b|y|worktree=none"] },
+      ]) {
+        const rows = members(ok(await run(me, "team", args)));
+        for (const row of rows) expect(row.worktree).toBeUndefined();
+        expect(ledger(rows[0]!.item).expect).toMatchObject({
+          worktree: null,
+          cwd: fixture.directory,
+          baseline: git("rev-parse", "HEAD"),
+          branch: "main",
+        });
+      }
+      expect(existsSync(join(fixture.directory, ".worktrees"))).toBe(false);
+    });
+
+    it("an explicit worktree name still wins, and a plan-mode team has no writers", async () => {
+      const rows = members(
+        ok(
+          await run(me, "team", {
+            member: ["claude|a|x|worktree=mine", "codex|b|y"],
+            "permission-mode": "plan",
+          }),
+        ),
+      );
+      // plan → both read-only; the named one still gets its checkout.
+      expect(rows[0]!.worktree).toMatchObject({ path: ".worktrees/mine" });
+      expect(rows[1]!.worktree).toBeUndefined();
+      expect(rows[1]!.access).toBe("read");
+    });
+
+    it("open-agent: --run makes a writer own a worktree; without it, it stays", async () => {
+      const lone = ok(await run(me, "open-agent", { agent: "claude" }));
+      expect((lone.result as { worktree?: unknown }).worktree).toBeUndefined();
+      const reader = ok(
+        await run(me, "open-agent", {
+          agent: "claude",
+          run: "r1",
+          access: "read",
+        }),
+      );
+      expect(
+        (reader.result as { worktree?: unknown }).worktree,
+      ).toBeUndefined();
+      const opted = ok(
+        await run(me, "open-agent", {
+          agent: "claude",
+          run: "r1",
+          "no-worktree": true,
+        }),
+      );
+      expect((opted.result as { worktree?: unknown }).worktree).toBeUndefined();
+
+      const body = ok(
+        await run(me, "open-agent", {
+          agent: "claude",
+          run: "r1",
+          task: "do it",
+          owns: "src/a/**",
+          expect: ["note"],
+        }),
+      );
+      const result = body.result as Record<string, unknown> & { item: string };
+      expect(result.run).toBe("r1");
+      expect(result.item).toMatch(/^item-/);
+      expect(result.worktree).toMatchObject({
+        path: `.worktrees/${result.item}`,
+        branch: `armadra/${result.item}`,
+        created: true,
+      });
+      // A written --expect replaces the default commit.
+      expect(ledger(result.item).expect).toMatchObject({
+        commit: false,
+        note: true,
+        owns: ["src/a/**"],
+      });
+      expect(ledger(result.item).runId).toBe("r1");
+    });
+
+    it("warns, without refusing, when ownership overlaps inside a run", async () => {
+      ok(
+        await run(me, "open-agent", {
+          agent: "claude",
+          run: "r2",
+          "task-id": "first",
+          owns: "src/api/**",
+          "no-worktree": true,
+        }),
+      );
+      const second = ok(
+        await run(me, "open-agent", {
+          agent: "codex",
+          run: "r2",
+          "task-id": "second",
+          owns: "src/api/users/**",
+          "no-worktree": true,
+        }),
+      );
+      expect((second.result as { warnings: unknown[] }).warnings).toEqual([
+        {
+          code: "owns_overlap",
+          with: "first",
+          mine: ["src/api/users/**"],
+          theirs: ["src/api/**"],
+        },
+      ]);
+      expect(String(second.message)).toContain("first");
+      const apart = ok(
+        await run(me, "open-agent", {
+          agent: "codex",
+          run: "r2",
+          owns: "docs/**",
+          "no-worktree": true,
+        }),
+      );
+      expect((apart.result as { warnings?: unknown }).warnings).toBeUndefined();
+      // The same warning inside one team call.
+      const team = ok(
+        await run(me, "team", {
+          member: ["claude|a|x|owns=lib/**", "codex|b|y|owns=lib/util.ts"],
+        }),
+      );
+      expect(members(team)[1]!.warnings).toMatchObject([
+        { code: "owns_overlap" },
+      ]);
+    });
+
+    it("a dry run reports the plan and neither snapshots nor creates a checkout", async () => {
+      writeFileSync(join(fixture.directory, "untracked.txt"), "u\n");
+      const dry = ok(
+        await run(me, "team", {
+          member: ["claude|a|x", "codex|b|y"],
+          "dry-run": true,
+        }),
+      );
+      const rows = (dry.result as { members: Record<string, unknown>[] })
+        .members;
+      expect(rows.map((row) => row.worktree)).toEqual(["auto", "auto"]);
+      expect(rows.map((row) => row.access)).toEqual(["write", "write"]);
+      expect(rows[0]!.expect).toMatchObject({ commit: true });
+      expect(existsSync(join(fixture.directory, ".worktrees"))).toBe(false);
+      expect(git("for-each-ref", "refs/armadra")).toBe("");
+      const single = ok(
+        await run(me, "open-agent", {
+          agent: "claude",
+          run: "r",
+          "dry-run": true,
+        }),
+      );
+      expect(single.result).toMatchObject({ worktree: "auto", run: "r" });
+      expect(git("for-each-ref", "refs/armadra")).toBe("");
+    });
+
+    it("refuses a malformed declaration before building anything", async () => {
+      const before = board().nodes.length;
+      for (const args of [
+        { agent: "claude", expect: "tests" },
+        { agent: "claude", expect: "files=../x" },
+        { agent: "claude", owns: "/etc" },
+        { agent: "claude", access: "rw" },
+        { agent: "claude", run: "bad run" },
+        { agent: "claude", worktree: "x", "no-worktree": true },
+        { agent: "claude", worktree: "auto", cwd: "." },
+      ]) {
+        expect(refusal(await run(me, "open-agent", args)).status).toBe(400);
+      }
+      expect(
+        refusal(await run(me, "open-agent", { agent: "claude", expect: "x" }))
+          .code,
+      ).toBe("expect_invalid");
+      expect(
+        refusal(await run(me, "open-agent", { agent: "claude", owns: "../x" }))
+          .code,
+      ).toBe("owns_invalid");
+      for (const member of [
+        "claude|a|x|expect=nope",
+        "claude|a|x|owns=/abs",
+        "claude|a|x|access=rw",
+      ]) {
+        expect(refusal(await run(me, "team", { member })).status).toBe(400);
+      }
       expect(board().nodes).toHaveLength(before);
     });
   });

@@ -502,6 +502,8 @@ describe("the single exit", () => {
   it("uses the bare launch command only for what open-agent reports", () => {
     expect(callers(CORE, /(?<!function )\blaunchCommand\(/)).toEqual([
       "collab/control/nodes.ts",
+      // `team` 从 nodes.ts 拆出来，只为答复里的 `command` 字段
+      "collab/control/team.ts",
     ]);
   });
 

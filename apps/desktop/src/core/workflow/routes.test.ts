@@ -459,6 +459,9 @@ describe("协调者任务（契约 §15.7）", () => {
         attention: null,
         pulls: [],
         reply: null,
+        runId: null,
+        expect: null,
+        delivery: null,
       },
     ]);
     expect(JSON.stringify(listed.body)).not.toContain("审查 src/x");

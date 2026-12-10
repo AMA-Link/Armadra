@@ -489,6 +489,73 @@ export const workItemReplySchema = lazySchema(() =>
   }),
 );
 
+/**
+ * 工作项的交付要求、归属与缺省 worktree（契约 §N，Armadra#1121）：派发时一次写入，
+ * 之后不改。`commit` / `files` / `note` 全为假或空时算没声明交付要求。
+ */
+export const WORK_ITEM_ACCESS = ["write", "read"] as const;
+export type WorkItemAccess = (typeof WORK_ITEM_ACCESS)[number];
+
+export const workItemExpectSchema = lazySchema(() =>
+  z.object({
+    commit: z.boolean(),
+    files: z.array(z.string()),
+    note: z.boolean(),
+    owns: z.array(z.string()),
+    access: z.enum(WORK_ITEM_ACCESS),
+    /** 成员干活的绝对目录（本机）；远端工作区为 null。 */
+    cwd: z.string().nullable(),
+    /** 提交 oid；非 git、远端为 null。 */
+    baseline: z.string().nullable(),
+    /** 派发时 cwd 所在的分支；有自己的 worktree 时是 `armadra/<名字>`。 */
+    branch: z.string().nullable(),
+    worktree: z
+      .object({
+        relative: z.string(),
+        own: z.boolean(),
+        carried: z.boolean(),
+        carryReason: z.string().optional(),
+      })
+      .nullable(),
+  }),
+);
+export type WorkItemExpect = z.infer<typeof workItemExpectSchema>;
+
+/** 交付校验的结果与「未报告」状态（B2 写入；B1 只定形状）。 */
+export const workItemDeliverySchema = lazySchema(() =>
+  z.object({
+    accepted: z.boolean(),
+    at: z.string(),
+    via: z.enum(["report", "post"]),
+    headOid: z.string().nullable(),
+    attempts: z.number().int().nonnegative(),
+    checks: z.array(
+      z.object({
+        name: z.enum(["commit", "files", "note"]),
+        status: z.enum(["passed", "failed", "skipped"]),
+        code: z.string().optional(),
+        detail: z.string().optional(),
+        paths: z.array(z.string()).optional(),
+      }),
+    ),
+    warnings: z.array(
+      z.object({
+        code: z.string(),
+        detail: z.string(),
+        paths: z.array(z.string()).optional(),
+      }),
+    ),
+    declared: z.enum(["failed", "blocked"]).optional(),
+    unreported: z
+      .object({
+        remindedAt: z.string(),
+        escalatedAt: z.string().optional(),
+      })
+      .optional(),
+  }),
+);
+export type WorkItemDelivery = z.infer<typeof workItemDeliverySchema>;
+
 export const workflowTaskRunSchema = lazySchema(() =>
   z.object({
     taskId: z.string(),

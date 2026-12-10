@@ -180,6 +180,25 @@ const LAUNCH_OPTIONS: Record<string, JsonSchema> = {
     ENUMS.inboxWake,
     "what an idle node does with unread canvas mail",
   ),
+  run: str(
+    "run id shared by members dispatched together (1–100 characters, as --task-id); open-agent members with a run that edit files get their own worktree by default; team mints one when omitted",
+  ),
+  expect: strings(
+    "delivery requirement, repeatable: commit (worktree clean, new commits since dispatch), files=<path,…> (these files exist), note (the report must explain), none (drop the default). Recorded now; checked when the member reports",
+  ),
+  owns: strings(
+    "paths or globs this member owns, up to 16; overlap with another member of the run is warned about at dispatch, not refused",
+  ),
+  access: oneOf(
+    ["write", "read"],
+    "write (default; read when the permission mode is plan) or read; only members that write get a worktree by default",
+  ),
+  "no-worktree": bool(
+    "stay in the dispatcher's directory even where an own worktree would be the default",
+  ),
+  "no-carry": bool(
+    "a new worktree starts from HEAD instead of carrying the dispatcher's uncommitted changes",
+  ),
 };
 
 // ---------------------------------------------------------------------------
@@ -266,7 +285,7 @@ const CANVAS: Record<ControlVerb, Row> = {
         "light / standard / strong / max; ignored when --model is given or the agent has no mapping",
       ),
       worktree: str(
-        "a worktree name or path; the node goes in that checkout's Frame (created if missing)",
+        "a worktree name or path; the node goes in that checkout's Frame (created if missing, from a snapshot that carries your uncommitted changes). auto: always an own worktree on branch armadra/<item>; none: your directory",
       ),
       cwd: str(
         "a directory inside the workspace to start in, relative to its root or absolute",
@@ -382,7 +401,7 @@ const CANVAS: Record<ControlVerb, Row> = {
       "Open up to 6 agents at once, optionally chained or gathered, each linked as your sub.",
     properties: {
       member: strings(
-        'one per agent: "AGENT[@MODEL]|TITLE|TASK[|worktree=DIR][|cwd=DIR][|resume=SESSION]"',
+        'one per agent: "AGENT[@MODEL]|TITLE|TASK[|worktree=DIR|auto|none][|cwd=DIR][|resume=SESSION][|expect=commit|files=A,B|note|none][|owns=GLOB,…][|access=read|write]"',
         1,
       ),
       cwd: str(

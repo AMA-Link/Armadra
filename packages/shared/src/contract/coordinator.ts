@@ -4,6 +4,8 @@ import {
   WORKFLOW_TASK_RUN_STATUSES,
   WORK_ITEM_STAGES,
   workItemAttentionSchema,
+  workItemDeliverySchema,
+  workItemExpectSchema,
   workItemReplySchema,
   workItemReportSchema,
 } from "../api/workflows.js";
@@ -50,6 +52,10 @@ const taskRowWire = lazySchema(() =>
     ),
     /** 协调者经 `canvas notify` 说的最新一句话（§101.2）；没有是 null。 */
     reply: workItemReplySchema.nullable(),
+    /** 所属运行（并行派发共用的 id）、派发时写下的交付要求与归属、交付校验结果。 */
+    runId: z.string().nullable().optional(),
+    expect: workItemExpectSchema.nullable().optional(),
+    delivery: workItemDeliverySchema.nullable().optional(),
   }),
 );
 

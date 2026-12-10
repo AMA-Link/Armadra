@@ -3516,16 +3516,16 @@ core 校验远程服务地址与指纹的写法时用具名码（状态均 400�
 
 <!-- rpc:begin contract=§43.3 -->
 
-| procedure                  | kind     | input                                                                                                                                                                          | output                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | errors                                              | scope          | 自   | 原路径                                            |
-| -------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | -------------- | ---- | ------------------------------------------------- |
-| `coordinator.tasks`        | query    | `{ boardId?: string }`                                                                                                                                                         | `{ tasks: ({ taskId: string, coordinatorNodeId: string, runnerId: string, nodeId: string, status: "running" \| "done" \| "failed" \| "stopped", startedAt: string, endedAt: string \| null, reason: string \| null, retryable: boolean, title: string \| null, stage: "person/delivery" \| "person/answer" \| "person/review" \| "person/blocked" \| "person/failed" \| "working/queued" \| "idle" \| "working" \| "done", report: {…} \| null, attention: {…} \| null, pulls: {…}[], reply: {…} \| null })[] }` | `forbidden`                                         | `canvas:read`  | 1.12 | `GET /api/workflows/tasks`                        |
-| `coordinator.readReplies`  | mutation | `{ boardId: string }`                                                                                                                                                          | `{ read: integer }`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `forbidden`、`not_found`                            | `canvas:read`  | 1.54 | `POST /api/workflows/tasks/read-replies`          |
-| `coordinator.retry`        | mutation | `{ taskId: string }`                                                                                                                                                           | `{ task: { taskId: string, coordinatorNodeId: string, runnerId: string, nodeId: string, status: "running" \| "done" \| "failed" \| "stopped", startedAt: string, endedAt: string \| null, reason: string \| null, retryable: boolean, title: string \| null, stage: "person/delivery" \| "person/answer" \| "person/review" \| "person/blocked" \| "person/failed" \| "working/queued" \| "idle" \| "working" \| "done", report: {…} \| null, attention: {…} \| null, pulls: {…}[], reply: {…} \| null } }`      | `forbidden`、`not_found`、`conflict`                | `agent:launch` | 1.12 | `POST /api/workflows/tasks/{taskId}/retry`        |
-| `coordinator.sources`      | query    | `{ boardId: string }`                                                                                                                                                          | `{ sources: ({ id: string, coordinatorNodeId: string, repo: string, kinds: ("issue" \| "pull")[], mode: "observe" \| "auto", allow: string[], enabled: boolean, rulesHash: string, rulesCurrentHash: string, rulesPresent: boolean, stats: {…} })[] }`                                                                                                                                                                                                                                                           | `forbidden`、`not_found`                            | `canvas:read`  | 1.55 | `GET /api/workflows/sources`                      |
-| `coordinator.saveSource`   | mutation | `{ id?: string, coordinatorNodeId: string, repo: string, kinds: ("issue" \| "pull")[], mode: "observe" \| "auto", allow: string[], enabled: boolean, confirmRules?: boolean }` | `{ source: { id: string, coordinatorNodeId: string, repo: string, kinds: ("issue" \| "pull")[], mode: "observe" \| "auto", allow: string[], enabled: boolean, rulesHash: string, rulesCurrentHash: string, rulesPresent: boolean, stats: {…} } }`                                                                                                                                                                                                                                                                | `bad_request`、`forbidden`、`not_found`、`conflict` | `agent:launch` | 1.55 | `POST /api/workflows/sources`                     |
-| `coordinator.deleteSource` | mutation | `{ id: string }`                                                                                                                                                               | `{ deleted: boolean }`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `forbidden`                                         | `agent:launch` | 1.55 | `DELETE /api/workflows/sources/{id}`              |
-| `coordinator.intake`       | query    | `{ boardId: string, limit?: integer, offset?: integer, decided?: boolean \| "true" \| "false" }`                                                                               | `{ candidates: ({ id: string, sourceId: string, kind: "issue" \| "pull", repo: string, number: integer, title: string, author: string \| null, url: string, authorized: boolean, seenAt: string, verdict: "accept" \| "skip" \| null, reason: string \| null, verdictAt: string \| null, modeAtVerdict: "observe" \| "auto" \| null, review: "agree" \| "disagree" \| null, itemId: string \| null, outcome: string \| null })[], total: integer, next: integer \| null }`                                       | `bad_request`、`forbidden`、`not_found`             | `canvas:read`  | 1.55 | `GET /api/workflows/intake`                       |
-| `coordinator.reviewIntake` | mutation | `{ candidateId: string, review: "agree" \| "disagree" \| null }`                                                                                                               | `{ candidate: { id: string, sourceId: string, kind: "issue" \| "pull", repo: string, number: integer, title: string, author: string \| null, url: string, authorized: boolean, seenAt: string, verdict: "accept" \| "skip" \| null, reason: string \| null, verdictAt: string \| null, modeAtVerdict: "observe" \| "auto" \| null, review: "agree" \| "disagree" \| null, itemId: string \| null, outcome: string \| null } }`                                                                                   | `bad_request`、`forbidden`、`not_found`、`conflict` | `agent:launch` | 1.55 | `POST /api/workflows/intake/{candidateId}/review` |
+| procedure                  | kind     | input                                                                                                                                                                          | output                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | errors                                              | scope          | 自   | 原路径                                            |
+| -------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | -------------- | ---- | ------------------------------------------------- |
+| `coordinator.tasks`        | query    | `{ boardId?: string }`                                                                                                                                                         | `{ tasks: ({ taskId: string, coordinatorNodeId: string, runnerId: string, nodeId: string, status: "running" \| "done" \| "failed" \| "stopped", startedAt: string, endedAt: string \| null, reason: string \| null, retryable: boolean, title: string \| null, stage: "person/delivery" \| "person/answer" \| "person/review" \| "person/blocked" \| "person/failed" \| "working/queued" \| "idle" \| "working" \| "done", report: {…} \| null, attention: {…} \| null, pulls: {…}[], reply: {…} \| null, runId?: string \| null, expect?: {…} \| null, delivery?: {…} \| null })[] }` | `forbidden`                                         | `canvas:read`  | 1.12 | `GET /api/workflows/tasks`                        |
+| `coordinator.readReplies`  | mutation | `{ boardId: string }`                                                                                                                                                          | `{ read: integer }`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `forbidden`、`not_found`                            | `canvas:read`  | 1.54 | `POST /api/workflows/tasks/read-replies`          |
+| `coordinator.retry`        | mutation | `{ taskId: string }`                                                                                                                                                           | `{ task: { taskId: string, coordinatorNodeId: string, runnerId: string, nodeId: string, status: "running" \| "done" \| "failed" \| "stopped", startedAt: string, endedAt: string \| null, reason: string \| null, retryable: boolean, title: string \| null, stage: "person/delivery" \| "person/answer" \| "person/review" \| "person/blocked" \| "person/failed" \| "working/queued" \| "idle" \| "working" \| "done", report: {…} \| null, attention: {…} \| null, pulls: {…}[], reply: {…} \| null, runId?: string \| null, expect?: {…} \| null, delivery?: {…} \| null } }`      | `forbidden`、`not_found`、`conflict`                | `agent:launch` | 1.12 | `POST /api/workflows/tasks/{taskId}/retry`        |
+| `coordinator.sources`      | query    | `{ boardId: string }`                                                                                                                                                          | `{ sources: ({ id: string, coordinatorNodeId: string, repo: string, kinds: ("issue" \| "pull")[], mode: "observe" \| "auto", allow: string[], enabled: boolean, rulesHash: string, rulesCurrentHash: string, rulesPresent: boolean, stats: {…} })[] }`                                                                                                                                                                                                                                                                                                                                 | `forbidden`、`not_found`                            | `canvas:read`  | 1.55 | `GET /api/workflows/sources`                      |
+| `coordinator.saveSource`   | mutation | `{ id?: string, coordinatorNodeId: string, repo: string, kinds: ("issue" \| "pull")[], mode: "observe" \| "auto", allow: string[], enabled: boolean, confirmRules?: boolean }` | `{ source: { id: string, coordinatorNodeId: string, repo: string, kinds: ("issue" \| "pull")[], mode: "observe" \| "auto", allow: string[], enabled: boolean, rulesHash: string, rulesCurrentHash: string, rulesPresent: boolean, stats: {…} } }`                                                                                                                                                                                                                                                                                                                                      | `bad_request`、`forbidden`、`not_found`、`conflict` | `agent:launch` | 1.55 | `POST /api/workflows/sources`                     |
+| `coordinator.deleteSource` | mutation | `{ id: string }`                                                                                                                                                               | `{ deleted: boolean }`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `forbidden`                                         | `agent:launch` | 1.55 | `DELETE /api/workflows/sources/{id}`              |
+| `coordinator.intake`       | query    | `{ boardId: string, limit?: integer, offset?: integer, decided?: boolean \| "true" \| "false" }`                                                                               | `{ candidates: ({ id: string, sourceId: string, kind: "issue" \| "pull", repo: string, number: integer, title: string, author: string \| null, url: string, authorized: boolean, seenAt: string, verdict: "accept" \| "skip" \| null, reason: string \| null, verdictAt: string \| null, modeAtVerdict: "observe" \| "auto" \| null, review: "agree" \| "disagree" \| null, itemId: string \| null, outcome: string \| null })[], total: integer, next: integer \| null }`                                                                                                             | `bad_request`、`forbidden`、`not_found`             | `canvas:read`  | 1.55 | `GET /api/workflows/intake`                       |
+| `coordinator.reviewIntake` | mutation | `{ candidateId: string, review: "agree" \| "disagree" \| null }`                                                                                                               | `{ candidate: { id: string, sourceId: string, kind: "issue" \| "pull", repo: string, number: integer, title: string, author: string \| null, url: string, authorized: boolean, seenAt: string, verdict: "accept" \| "skip" \| null, reason: string \| null, verdictAt: string \| null, modeAtVerdict: "observe" \| "auto" \| null, review: "agree" \| "disagree" \| null, itemId: string \| null, outcome: string \| null } }`                                                                                                                                                         | `bad_request`、`forbidden`、`not_found`、`conflict` | `agent:launch` | 1.55 | `POST /api/workflows/intake/{candidateId}/review` |
 
 <!-- rpc:end -->
 
@@ -4932,7 +4932,7 @@ owner：本机作为客户端连别的电脑（`sources.session`，§33）时，
 | `handback_json`  | 交回记录 `{ reason, at }`，每个工作项只能有一条                                                                                                                                                                                                |
 | `stage`          | §90.2 函数结果的缓存，只供查询与排序；读到与函数不一致时以函数为准，并顺手更新                                                                                                                                                                 |
 
-任务重试（§15.7 的「重试」与换绑）会清空 `report_json` 与 `attention_json`（重新开始一次），保留历史、来源与授权。
+任务重试（§15.7 的「重试」与换绑）会清空 `report_json` 与 `attention_json`（重新开始一次），保留历史、来源与授权。迁移 0075 再加三列 `run_id`、`expect_json`、`delivery_json`（§133.1）：重试只清 `delivery_json`，保留派发时写下的 `run_id` 与 `expect_json`。
 
 ### 90.2 阶段
 
@@ -6595,3 +6595,106 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 - `help` 不带 `topic`：与以前相同，文本末尾多一行 `帮助主题（canvas help --topic <主题>）：coordinator / worker / browser / naming`，`result` 多 `topics`。
 - `help --topic <主题>`：`message` 是该参考的全文，`result` 为 `{ protocol, topic, topics }`。主题不在列表里 → 400 `BAD_REQUEST`，消息列出可用主题。
 - MCP：`canvas_help` 多一个可选参数 `topic`（枚举同上，`hook-client/verbs.ts::ENUMS.helpTopics`，测试与 `SKILL_TOPICS` 对照）。`mcpInstructions()` 与 ACP 的 `acpCanvasRules()` 各用一句话点出四个主题，ACP / MCP 会话没有技能文件，靠它按需取。
+
+## 133. 派发的交付要求、归属与缺省 worktree（`#1121`，`#1120` 的声明面）
+
+> 状态：实施契约（AMA-Link/Armadra#1121，总 Issue #1126 的 B1）。迁移 0075 给 `workflow_task_runs` 只加列；`open-agent` / `team` 多几个参数；任务行多三个字段（协议版本不变，只加字段）。`SKILLS_REVISION` 28 → 29。**本章只定声明、存储、缺省 worktree 与归属**：成员报告时的校验与「未报告」状态机是后面的批次（`#1120`），本批记下来、不检查。设计稿：工作区 `docs/armadra/drafts/delivery-checks-worktree-integrate.md`。
+
+### 133.1 列（迁移 `0075_delivery_expectations.sql`）
+
+| 列              | 内容                                                                                                                                                                         |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `run_id`        | 同一次并行派发共用的运行 id（形状同 `task-id`，部分索引 `workflow_task_runs_run`）。`team` 没给 `--run` 时 core 铸 `team-<uuid 前 13 位>`；单个 `open-agent` 没给就是 `NULL` |
+| `expect_json`   | `WorkItemExpect`，**派发时一次写入、之后不改**（见下）                                                                                                                       |
+| `delivery_json` | `WorkItemDelivery`，交付校验的结果（后续批次写）；`rebindTask` / `reopenTask` 置空                                                                                           |
+
+`WorkItemExpect`（zod 在 `packages/shared/src/api/workflows.ts::workItemExpectSchema`）：
+
+```ts
+{ commit: boolean; files: string[]; note: boolean;      // 交付要求；全假 / 空 = 没声明
+  owns: string[]; access: "write" | "read";
+  cwd: string | null;        // 成员干活的绝对目录；远端工作区为 null
+  baseline: string | null;   // 提交 oid；非 git、远端、没有提交为 null
+  branch: string | null;     // 派发时 cwd 所在分支；有自己的 worktree 时是 armadra/<名字>
+  worktree: { relative: string; own: boolean; carried: boolean; carryReason?: string } | null }
+```
+
+`WorkItemDelivery` 的形状（`accepted`、`at`、`via`、`headOid`、`attempts`、`checks[]`、`warnings[]`、`declared?`、`unreported?`）在这一批一并定下，供界面与后续批次共用，本批没有任何代码写它。
+
+`GET /api/workflows/tasks`（§15.7）的任务行多 `runId`、`expect`、`delivery`（缺省 `null`）。
+
+### 133.2 参数（`open-agent` 与 `team` 共用，`hook-client/verbs.ts::LAUNCH_OPTIONS`）
+
+| 参数            | 含义                                                                                                                                                                  |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--run <id>`    | 运行 id（1–100 个字母、数字或 `. _ : -`）                                                                                                                             |
+| `--expect <项>` | 可重复：`commit`、`files=<路径,…>`、`note`、`none`（去掉缺省）。`files` 至多 16 条、每条至多 300 字、相对路径、不含 `..`。无法核对的（远端、非 git）不拒绝，见 §133.6 |
+| `--owns <glob>` | 路径或 glob，逗号分隔或重复，至多 16 条、每条至多 200 字、相对路径、不含 `..`。`*`、`**`、`?`；不带通配符的写法当目录前缀                                             |
+| `--access`      | `write`（缺省）或 `read`；缺省从权限模式推：`plan` = `read`，其余 `write`；`team --gather` 的汇总缺省 `read`                                                          |
+| `--no-worktree` | 同目录，压过缺省；`team` 上作用于整队没写 `worktree=` 的成员                                                                                                          |
+| `--no-carry`    | 新建的检出从 HEAD 起，不带派发者未提交的改动                                                                                                                          |
+| `--worktree`    | 名字或路径（原有）；多了两个保留字：`auto` 强制建在 `.worktrees/<工作项>`、`none` 同目录。与 `--no-worktree` 同时给名字拒绝                                           |
+
+`team` 的成员段多三种末尾选项：`|expect=…`（可重复）、`|owns=…`、`|access=read|write`；`worktree=` 同样认 `auto` / `none`。`cwd=` 只与名字、`auto` 互斥，与 `none` 不互斥。
+
+拒绝（400，建任何节点之前）：`expect_invalid`、`owns_invalid`；`--access`、`--run`、`--worktree` 与 `--no-worktree` 并用的形状错误为 `BAD_REQUEST`。
+
+### 133.3 缺省 worktree（自上而下取第一条）
+
+| 情形                                                       | 结果                                                    |
+| ---------------------------------------------------------- | ------------------------------------------------------- |
+| `--worktree <名字或路径>`                                  | 原有行为（§15.5），新建时也从快照起（§133.4）           |
+| `--worktree none` / `--no-worktree`                        | 同目录                                                  |
+| `--worktree auto`                                          | 建                                                      |
+| `--cwd` 与派发者终端目录不同，或 `--resume`                | 同目录（runner 总会带上会话目录，与派发者相同视为没给） |
+| `access = read`                                            | 同目录                                                  |
+| `team`，非 `--chain`，写者不少于两个（汇总角色不计、不建） | 每个写者一条                                            |
+| `open-agent` 带 `--run`，写者                              | 一条                                                    |
+| 其余（`--chain`、单个写者、不带 `--run` 的 `open-agent`）  | 同目录                                                  |
+
+- 目录 `.worktrees/<名字>`、分支 `armadra/<名字>`，`名字` 由工作项 id 规范化（非 `[A-Za-z0-9._-]` 换成 `-`，去掉开头的 `.` `-`，至多 64 字）；撞名加 `-2`…`-9`。`open-agent` 没给 `--task-id` 而要建时 core 铸 `item-<uuid 前 13 位>`；`team` 的工作项 id 仍是 `team-<节点 id>`（节点 id 先于 worktree 铸好）。Frame 绑定沿用 §15.5。
+- 走缺省 worktree 的成员，没写任何 `--expect` 时缺省带 `commit`；`--expect none` 关掉。
+- 缺省建不了时不拒绝，退回同目录，答复 `warnings[]` 带 `{ code: "worktree_skipped", reason }`，`reason` 是 `REMOTE_HOST`（工作区在远端执行主机）、`NOT_GIT`（不是 git 仓库或还没有提交）、`NO_WRITE_PERMISSION`，该成员 `worktree: null`。显式写名字时这些情形仍整队拒绝（原有行为）。
+- 运行后检出保留，本批不自动清理。
+
+### 133.4 带上派发者未提交的改动（快照提交与基线）
+
+新建检出前，core 在 Git 写队列里排一个内部动作 `captureBaseline`（不在 HTTP 的动作 schema 里，`git/repository/baseline.ts`），拍在**派发者终端所在的检出**上：在索引的副本上 `add -A`、`write-tree`、`commit-tree -p HEAD`（作者 `Armadra <armadra@localhost>`，消息 `armadra: dispatch snapshot`），用 `refs/armadra/baseline/<名字>` 保住。派发者的索引、工作区与分支不动，不跑任何 hook。已暂存与未暂存的区别在成员检出里不保留（成员看到的是已提交状态）。
+
+| 情形                                   | 起点与 `carryReason`                  |
+| -------------------------------------- | ------------------------------------- |
+| 有改动                                 | 快照提交，`carried: true`             |
+| 工作区干净（或树与 HEAD 相同）         | HEAD，`CLEAN`                         |
+| 合并、变基、拣选进行中，或有未合并路径 | HEAD，`IN_PROGRESS`                   |
+| 未跟踪文件超过 5000 个或 64 MiB        | HEAD，`UNTRACKED_TOO_LARGE`           |
+| `--no-carry`                           | HEAD，`NO_CARRY`                      |
+| 快照动作失败或超时                     | HEAD，`SNAPSHOT_FAILED`（不拒绝派发） |
+
+- 一次 `team` 调用只拍一次，所有新建检出从同一个提交起；同一运行里后来的派发若树与父提交都相同就复用已有快照。
+- 派发者在嵌套仓库里（与工作区根不是同一个仓库）时快照拍在根仓库上。
+- 同目录成员的基线 = 派发时它所在检出的 HEAD（一次只读的 `rev-parse`），不写 ref。复用已有的检出：不拍，基线取它此刻的 HEAD。
+- 只有账本里有行的成员才记 `baseline`（`team` 的每个成员、带 `--task-id` / `--run` / 缺省建 worktree 的 `open-agent`）。
+
+### 133.5 文件归属
+
+- `expect.owns` 存 `--owns`。同一运行里还在 `running` 的别的工作项与这一个两两比，`team` 一次调用里的成员之间也比；重叠只警告，不拒绝：`{ code: "owns_overlap", with: <工作项 id>, mine: [...], theirs: [...] }`。
+- 重叠判定取保守的前缀法：每条 glob 取第一个通配符之前的目录部分（不带通配符的取整条），一条是另一条的路径前缀或两条相同即重叠；`**` 这类根为空的与一切重叠。
+- 「提交时改了别人归属的文件」的警告属于交付校验，在后续批次。
+
+### 133.6 派发答复新增
+
+`open-agent` 的 `result` 多 `item`（有账本行时）、`run`、`access`、`expect`（`{ commit, files, note, owns }`，只在声明或缺省带了才有）、`warnings[]`（有才有）；`worktree` 在原有的 `{ path, branch, created, frameId, frameCreated }` 上多 `baseOid`、`carried`、`carryReason?`，缺省建不了时是 `null`。`team` 的每个成员行同样多 `access`、`expect`、`warnings`、`worktree`，顶层多 `run`。`--dry-run` 给出会建哪些 worktree（`"auto"` / 名字 / `null`）、谁是写者与最终的 `expect`，**不拍快照、不建检出**。`message` 里每条警告有一句中文。
+
+声明了 `commit` 或 `files` 却核对不了（远端工作区、非 git 目录）时不拒绝，`warnings[]` 带 `{ code: "expect_unverifiable", reason: "REMOTE_HOST" | "NOT_GIT" }`。
+
+### 133.7 简报
+
+被派出的成员收到第一条任务时（§130.1），固定英文前缀里「提问」一行之后、「回报」一行之前，按工作项的 `expect_json` 加这几行（有才加，没有任何声明的成员简报字节不变）：`You own: <owns>.`；`Do not touch: <同一运行里别人的 owns>.`；`Work in <worktree 相对路径> on branch <分支>` 后接 `; it already contains the dispatcher's uncommitted changes.`（`carried` 为真时）；`Done means: <逐项>. Commit first, then report.`（逐项：`all changes committed and the worktree clean` / `these files exist: …` / `the report explains what you did`，分号连接）。
+
+### 133.8 runner（ama）
+
+`agent-host/ama/runners.ts` 把 `SubagentRunRequest` 上的 `expect`（字符串数组）、`owns`、`run`、`isolation === "worktree"`（→ `worktree: "auto"`，且不再传 `cwd`）按同名参数传给 `open-agent`；字段不存在就不传（探测式，与 `tier` 同）。ama 一侧给 `task` 工具加这几个字段是 armadra-agent 仓的事，另有 Issue；在那之前 ama 协调者用 `canvas_team` / `canvas_open_agent` 直接声明。
+
+### 133.9 协调者与技能文本
+
+`SKILLS_REVISION` 28 → 29。主技能「改画布」一节的例子与一条要点：按文件或目标拆分，并行写者用同一次 `team`（或同一个 `--run`）；细则写在 `coordinator` 参考（§132）新增的「拆分与交付」一节。ama 的协调者说明（`agent-host/ama/instructions.ts`）同样加一句。
