@@ -308,6 +308,9 @@ const CANVAS: Record<ControlVerb, Row> = {
       resume: str(
         "continue that CLI's own session: its session id, or a same-CLI member's node id",
       ),
+      fork: str(
+        "start from a copy of a session: self, or a linked node whose transcript is shared. Same CLI with native fork support forks the session (answer fork.mode native); otherwise the new node starts cold with a pointer to read the source transcript (fork.mode handoff, with the reason). Not with --resume",
+      ),
       candidate: str(
         "coordinator only: dispatch this accepted intake candidate (auto sources only; not with --origin)",
       ),

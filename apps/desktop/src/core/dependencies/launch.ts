@@ -333,6 +333,8 @@ export function launchLine(
   const role = agentRoleOf(agent);
   // `open-agent --resume`（契约 §15.5）：接回 CLI 自己的那段会话。
   const resume = stringField(agent, "resume");
+  // `open-agent --fork`（契约 §141）：分叉 CLI 自己的那段会话；与 resume 互斥。
+  const fork = stringField(agent, "fork");
   let row: ReturnType<typeof listAgents>[number] | undefined;
   try {
     row = listAgents({
@@ -356,6 +358,7 @@ export function launchLine(
     ...(tier === undefined ? {} : { tier }),
     ...(role === undefined ? {} : { role }),
     ...(resume === undefined ? {} : { resume }),
+    ...(fork === undefined || resume !== undefined ? {} : { fork }),
     // 版本管理器的垫片已经穿透过（契约 §52）：起垫片背后那一份。Windows 包装
     // 的前置词由 `canvasLaunch` 自己再读一遍，那时仍给包装本身。
     ...(row?.launchTarget !== undefined && row.launchTarget.args.length === 0

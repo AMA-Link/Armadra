@@ -34,6 +34,7 @@ import { MAX_HOPS, sendLimits } from "../send-limits";
 import { nameFor, withHandle } from "./preset-names";
 import { checkRefs, grantRefs, withExtraRefs } from "../refs";
 import { type HelperPlan, helperGate, readHelpers } from "../helpers";
+import { forkPointer, readFork } from "./fork";
 import { enqueue } from "../send-queue";
 import { type CollabContext, nowDate, nowSeconds } from "../service";
 import { tierLaunch } from "./open-agent-tier";
@@ -309,7 +310,18 @@ async function openAgentHeld(
   // 过渡期：`--prompt` 等价于 `--task` 并带一行 warning。没有第二版的兼容窗口
   // ——这是给模型看的命令行，不是给脚本看的 API（§8.3）。
   const legacyPrompt = args.text("prompt");
-  const rawTask = args.text("task") ?? legacyPrompt;
+  // `--fork`（契约 §141）：原生分叉，或退回「冷启动 + 读取指针」，后者把指针放在任务最前。
+  const fork = readFork(context, caller, args, agentId, surface);
+  const forkNative = fork?.kind === "native";
+  const forkHead =
+    fork?.kind === "handoff" ? forkPointer(fork.source) : undefined;
+  const typedTask = args.text("task") ?? legacyPrompt;
+  const rawTask =
+    forkHead === undefined
+      ? typedTask
+      : typedTask === undefined
+        ? forkHead
+        : `${forkHead} ${typedTask}`;
   const collapsed =
     rawTask === undefined ? undefined : (collapseNewlines(rawTask) ?? "");
   // 引用编号（契约 §137.2）：先校验，`--ref` 补进任务正文，建节点后给它写读取许可。
@@ -388,7 +400,7 @@ async function openAgentHeld(
       : decideWorktree({
           declared,
           differentCwd: cwd !== undefined && ssh === undefined && cwd !== myCwd,
-          resume: rawResume !== undefined,
+          resume: rawResume !== undefined || forkNative,
           access,
           implicitAuto: run !== undefined,
         });
@@ -480,11 +492,13 @@ async function openAgentHeld(
   if (inboxWake !== undefined) agent.inboxWake = inboxWake;
   // `--resume`：core 起这个节点时敲的是 CLI 自己的 resume 行（契约 §15.5）。
   if (resume !== undefined) agent.resume = resume;
+  // `--fork`：core 起这个节点时敲的是 CLI 自己的分叉行（契约 §141）。
+  if (fork?.kind === "native") agent.fork = fork.sessionId;
   // 与页面新建同一条默认驱动规则；`--resume` 例外，敲 resume 行只有终端驱动做得到。
   Object.assign(
     agent,
     newNodeView(context.settings, agentId, {
-      resume: resume !== undefined,
+      resume: resume !== undefined || forkNative,
       withTask: task !== undefined,
       ...(surface === undefined ? {} : { surface }),
     }),
@@ -516,6 +530,7 @@ async function openAgentHeld(
               : null,
         cwd: cwd ?? null,
         resume: resume ?? null,
+        ...(fork === undefined ? {} : { fork: forkAnswer(fork) }),
         ...(run === undefined ? {} : { run }),
         access,
         expect: publicExpect(effective, owns),
@@ -617,6 +632,22 @@ async function openAgentHeld(
       createdAt: now,
       updatedAt: now,
     },
+    // 回退分叉：新节点要读得到源的转录，补一条它指向源的对等线（源是调用者自己时
+    // 已有主从线，不重复）。
+    ...(fork?.kind === "handoff" && fork.source.id !== caller.node.id
+      ? [
+          {
+            id: uuidV7(),
+            boardId: document.board.id,
+            source: node.id,
+            target: fork.source.id,
+            kind: "link" as const,
+            role: "peer",
+            createdAt: now,
+            updatedAt: now,
+          },
+        ]
+      : []),
   ];
   inheritCreator(context, caller, [node]);
   save(
@@ -694,6 +725,7 @@ async function openAgentHeld(
   if (
     (taskKey !== undefined ||
       resume !== undefined ||
+      forkNative ||
       isSessionBoard(context.database, document.board.id)) &&
     waits === undefined
   ) {
@@ -760,6 +792,7 @@ async function openAgentHeld(
     linked: true,
     ...(cwd === undefined ? {} : { cwd }),
     ...(resume === undefined ? {} : { resume }),
+    ...(fork === undefined ? {} : { fork: forkAnswer(fork) }),
     ...(queued === undefined || task === undefined
       ? {}
       : { taskId: queued, taskChars: [...task].length }),
@@ -773,6 +806,20 @@ async function openAgentHeld(
         : { helpers: helperMode }
       : { helper: { role: helper.role, parent: helper.parent.taskId } }),
   });
+}
+
+/** 答复里的 `fork`：原生分叉，或退回读取指针（带原因）；源可能有最后几条还没落盘。 */
+function forkAnswer(
+  fork: NonNullable<ReturnType<typeof readFork>>,
+): Record<string, unknown> | string {
+  return fork.kind === "native"
+    ? { mode: "native", source: fork.source.id, mayLag: fork.mayLag }
+    : {
+        mode: "handoff",
+        reason: fork.reason,
+        source: fork.source.id,
+        mayLag: fork.mayLag,
+      };
 }
 
 /** 帮手行的账本字段：角色、归属、根与层级，授权继承加它的成员（`scope` 前加 `helper:`）。 */

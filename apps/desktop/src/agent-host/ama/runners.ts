@@ -118,6 +118,7 @@ function deliveryArgs(request: SubagentRunRequest): Record<string, JsonValue> {
       : {}),
     ...(present.isolation === "worktree" ? { worktree: "auto" } : {}),
     ...helperArgs(request),
+    ...forkArgs(request),
   };
 }
 
@@ -128,6 +129,15 @@ function deliveryArgs(request: SubagentRunRequest): Record<string, JsonValue> {
 function helperArgs(request: SubagentRunRequest): Record<string, JsonValue> {
   const helper = (request as { readonly helper?: unknown }).helper;
   return helper === "verifier" || helper === "writer" ? { helper } : {};
+}
+
+/**
+ * 分叉（契约 §141）：`SubagentRunRequest.fork` 是字符串（分叉来源的会话引用）原样转成
+ * `--fork`。探测式：旧版 ama 没有这个字段就不传。
+ */
+function forkArgs(request: SubagentRunRequest): Record<string, JsonValue> {
+  const fork = (request as { readonly fork?: unknown }).fork;
+  return typeof fork === "string" && fork !== "" ? { fork } : {};
 }
 
 /** ama's permission mode → the canvas CLI's (§5.3's table). */

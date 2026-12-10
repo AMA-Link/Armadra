@@ -68,6 +68,8 @@ export interface CanvasLaunchRequest {
   readonly role?: AgentRole;
   /** Continue this provider session. */
   readonly resume?: string;
+  /** Fork this provider session (contract §141). */
+  readonly fork?: string;
   /**
    * The program resolved on this machine (`GET /api/agents`' `resolvedPath`);
    * the registry's name otherwise — looked up on PATH here on Windows, where
@@ -142,6 +144,7 @@ export function canvasLaunch(request: CanvasLaunchRequest): CanvasLaunch {
   const plan = planLaunch(request.settings, {
     agentId: request.agentId,
     ...(request.resume === undefined ? {} : { resume: request.resume }),
+    ...(request.fork === undefined ? {} : { fork: request.fork }),
     ...(request.permissionMode === undefined
       ? {}
       : { permissionMode: request.permissionMode }),

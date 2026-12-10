@@ -279,6 +279,11 @@ armadra-hook canvas items                                    # 只读：你名�
 任务前缀里写了你可以加帮手时，才能用：\`armadra-hook canvas open-agent --agent <cli> --helper verifier|writer --task '<任务>'\`，一次加一个。验证者在你当前改动的只读快照里（可以跑命令、跑测试，改了也不会回到你这里），只报告不修；写者有自己的 worktree，你自己整合它的结果。帮手向你 \`report\`，不经协调者；你名下还有帮手在跑时 \`report --state ready\` 会被拒（\`helpers_running\`），先等或用 \`canvas interrupt\` 停掉。同时最多 3 个帮手，帮手不能再加帮手，权限不得比你的宽。被拒时：\`helpers_off\` 这次任务没开帮手，不要自己建节点，需要就 \`canvas ask\`；\`helper_kind_refused\` 只允许验证者；\`helper_depth\` / \`helper_limit\` / \`run_member_limit\` 到了上限，等一个做完；\`permission_mode_escalation\` 换窄一点的权限模式。你结束时还在跑的帮手会被连带停掉。
 When your task head says you may add helpers: \`open-agent --helper verifier|writer --task '<task>'\`, one at a time. A verifier works in a read-only snapshot of your changes and only reports; a writer has its own worktree and you integrate its result. Helpers report to you, not to the coordinator; \`report --state ready\` is refused (\`helpers_running\`) while any still runs. At most 3 at a time, no helpers of helpers, never a wider permission mode than yours. \`helpers_off\`: none were enabled for this task, do not open nodes yourself, \`canvas ask\` instead. Helpers still running when you end are stopped.
 
+## 分叉 / Fork
+
+\`open-agent --fork self|<节点>\` 从一段已有的会话分叉出新节点（与 \`--resume\` 互斥）。同一家 CLI 且支持原生分叉时新节点接着那段历史（答复 \`fork.mode\` 是 \`native\`）；其余情况（\`cross_cli\`、\`fork_unsupported\`、\`no_provider_session\`、\`acp_driver\`）新节点冷启动，第一条任务前带一句「先读源节点转录」的指针（\`fork.mode\` 是 \`handoff\`），不需要人确认。源只能是你自己，或你已连线且对外开放转录的节点，否则 \`fork_not_readable\`。\`mayLag: true\` 表示分叉的是 CLI 已落盘的历史，最后几条可能不在。换 CLI 不是换模型：用 \`--fork\` 另开一个。
+\`open-agent --fork self|<node>\` starts a new node from an existing session (not with \`--resume\`). The same CLI with native fork continues that history (\`fork.mode\` native); otherwise the new node starts cold and its first task begins with a pointer to read the source transcript (\`fork.mode\` handoff, no confirmation). The source is yourself or a linked node that shares its transcript, else \`fork_not_readable\`. \`mayLag\` means only what the CLI had saved is forked.
+
 ## 提问与回答 / Ask and reply
 
 被别的 Agent 派出来干活（任务开头写着「You are a worker dispatched by …」）、任务不清楚又没法继续时，别猜，问派你的上级：

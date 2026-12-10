@@ -159,6 +159,11 @@ export const terminalAgentSchema = lazySchema(() =>
      * (`open-agent --resume`, contract §15.5). Only the core's launch reads it.
      */
     resume: z.string().max(200).optional(),
+    /**
+     * The CLI session the core forks into a new one when it launches this node
+     * (`open-agent --fork`, contract §141). Mutually exclusive with `resume`.
+     */
+    fork: z.string().max(200).optional(),
     /** Launch line written into the shell once it is ready. */
     initialCommand: z.string().max(4_000).optional(),
     pendingLaunch: pendingLaunchSchema.optional(),
