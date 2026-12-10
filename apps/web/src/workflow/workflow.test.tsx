@@ -232,6 +232,19 @@ describe("草案卡", () => {
     );
     expect(screen.queryByText(/档位不生效/)).toBeNull();
   });
+
+  it("名称输入框上方有只读的结构图，节点读出名称", () => {
+    render(
+      <TestProviders>
+        <DraftCard row={row} />
+      </TestProviders>,
+    );
+    const chart = screen.getByRole("group", { name: "流程图" });
+    expect(chart.querySelectorAll("[data-slot=flow-node]")).toHaveLength(
+      BODY.steps.length,
+    );
+    expect(chart.querySelector("[aria-pressed]")).toBeNull();
+  });
 });
 
 describe("模板库与起跑", () => {
@@ -384,6 +397,23 @@ describe("运行记录与关卡", () => {
         note: "可以合",
       }),
     );
+  });
+
+  it("展开后可切到流程图，选择按运行记住；默认是列表", () => {
+    useWorkflowView.setState({ expanded: "run-1", runViews: {} });
+    render(
+      <TestProviders>
+        <RunPanel runs={[run()]} templates={[TEMPLATE]} />
+      </TestProviders>,
+    );
+    expect(document.querySelector("[data-slot=flow-chart]")).toBeNull();
+    expect(document.querySelector("[data-slot=workflow-step]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "流程图" }));
+    expect(useWorkflowView.getState().runViews["run-1"]).toBe("graph");
+    expect(document.querySelector("[data-slot=flow-chart]")).not.toBeNull();
+    expect(document.querySelector("[data-slot=workflow-step]")).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "列表" }));
+    expect(document.querySelector("[data-slot=workflow-step]")).not.toBeNull();
   });
 
   it("验证升级的汇总等人答复，对话框列原因与问题，步骤行显示轮次与结论", async () => {

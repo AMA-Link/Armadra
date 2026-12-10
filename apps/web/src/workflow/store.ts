@@ -24,8 +24,13 @@ export interface GateTarget {
   readonly issues?: readonly { role: string | null; text: string }[];
 }
 
+export type RunViewMode = "list" | "graph";
+
 export interface WorkflowView {
   tab: WorkflowTab;
+  /** 每次运行展开后看列表还是流程图；没记过的是列表（设计稿 Q7）。 */
+  runViews: Record<string, RunViewMode>;
+  setRunView: (runId: string, mode: RunViewMode) => void;
   /** 展开看步骤的那次运行。 */
   expanded: string | null;
   /** 勾了对比的运行，最多两次，先勾的在左。 */
@@ -47,6 +52,9 @@ export interface WorkflowView {
 
 export const useWorkflowView = create<WorkflowView>((set) => ({
   tab: "templates",
+  runViews: {},
+  setRunView: (runId, mode) =>
+    set((state) => ({ runViews: { ...state.runViews, [runId]: mode } })),
   expanded: null,
   compare: [],
   comparing: false,

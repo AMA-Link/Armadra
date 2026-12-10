@@ -3,8 +3,10 @@ import { toast } from "@/ui/toast";
 import {
   ChevronRight,
   GitCompareArrows,
+  List,
   ListChecks,
   Square,
+  Workflow,
 } from "lucide-react";
 import type {
   WorkflowRunJson,
@@ -13,6 +15,13 @@ import type {
 } from "@armadra/shared";
 
 import { usePreferencesStore, useT } from "@/app/preferences-store";
+import { useAgentStatusStore } from "@/agent/status-store";
+import { gotoNode } from "@/sidebar/goto-node";
+import { scoped } from "@/sources/scope";
+import { FlowView } from "@/flow/FlowView";
+import { workflowGraph } from "@/flow/from-workflow";
+import type { FlowNode } from "@/flow/model";
+import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 import { cn } from "@/lib/cn";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
@@ -41,6 +50,7 @@ import {
   waitingGates,
 } from "./model";
 import { useWorkflowView, workflowKeys } from "./store";
+import * as React from "react";
 
 function clock(iso: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, {
@@ -149,6 +159,33 @@ function RunRow({
     onError: (error) => toast.error(t(workflowErrorKey(error))),
   });
   const gate = waitingGates(run)[0];
+  const mode = useWorkflowView((state) => state.runViews[run.id] ?? "list");
+  const setRunView = useWorkflowView((state) => state.setRunView);
+  const statuses = useAgentStatusStore((state) => state.statuses);
+  const template = templates.find(
+    (item) =>
+      item.id === run.templateId && item.version === run.templateVersion,
+  );
+  const graph = React.useMemo(
+    () =>
+      template
+        ? workflowGraph(template.template, run, {
+            working: (nodeId) => statuses[scoped(nodeId)]?.state === "working",
+          })
+        : null,
+    [template, run, statuses],
+  );
+  const openGateFor = (node: FlowNode) => {
+    const step = run.steps.find((item) => item.stepId === node.id);
+    if (!step) return;
+    openGate({
+      runId: run.id,
+      stepId: step.stepId,
+      label: gateLabel(run, step.stepId, templates),
+      reason: step.kind === "collect" ? step.reason : null,
+      issues: step.verdict?.issues ?? [],
+    });
+  };
   const params = paramSummary(run.params);
   const outputs = outputCount(run);
 
@@ -233,9 +270,40 @@ function RunRow({
               {t("workflow.runs.reason", { reason: run.reason })}
             </p>
           ) : null}
-          {run.steps.map((step) => (
-            <StepLine key={step.stepId} step={step} />
-          ))}
+          {graph ? (
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              size="sm"
+              value={mode}
+              aria-label={t("flow.view")}
+              onValueChange={(value) => {
+                if (value === "list" || value === "graph") {
+                  setRunView(run.id, value);
+                }
+              }}
+            >
+              <ToggleGroupItem value="list" aria-label={t("flow.view.list")}>
+                <List />
+              </ToggleGroupItem>
+              <ToggleGroupItem value="graph" aria-label={t("flow.view.graph")}>
+                <Workflow />
+              </ToggleGroupItem>
+            </ToggleGroup>
+          ) : null}
+          {graph && mode === "graph" ? (
+            <FlowView
+              graph={graph}
+              label={t("flow.chart")}
+              maxHeight={420}
+              onOpenSession={(node) => {
+                if (node.nodeId) gotoNode(run.boardId, node.nodeId);
+              }}
+              onGate={canAct ? openGateFor : undefined}
+            />
+          ) : (
+            run.steps.map((step) => <StepLine key={step.stepId} step={step} />)
+          )}
           {!finished(run) && canAct ? (
             <Button
               size="xs"
