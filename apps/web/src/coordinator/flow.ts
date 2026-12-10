@@ -238,8 +238,20 @@ export function dispatchGraph(
   const edges: FlowEdge[] = [];
   const tone = new Map<string, FlowTone>();
 
+  // 依赖还没满足的下游才是「等待中」；已派发、在队里的与列表同一个词「排队中」。
+  const blocked = new Set(
+    dependencies
+      .filter((dependency) => dependency.state === "waiting")
+      .map((dependency) => dependency.downstreamNodeId),
+  );
   for (const member of shown) {
-    const status = flowStatus(memberFacts(member));
+    const base = flowStatus(memberFacts(member));
+    const status =
+      base.tone === "queued" &&
+      member.stage === "working/queued" &&
+      !blocked.has(member.nodeId)
+        ? { ...base, statusKey: STAGE_STATUS["working/queued"].label }
+        : base;
     tone.set(member.nodeId, status.tone);
     const model$ = member.modelChanges.at(-1)?.to;
     nodes.push({

@@ -218,6 +218,19 @@ describe("dispatchGraph", () => {
     expect(failed.nodeId).toBe(COORDINATOR_IDS.failed);
   });
 
+  it("已派发排队中的用列表同一个词，依赖未满足的才是等待中", () => {
+    const graph = dispatchGraph(build(), FLOW_DEPENDENCIES);
+    // 夹具里 queued 成员同时在等上游：等待中。
+    expect(node(graph, FLOW_IDS.queued).statusKey).toBe("flow.status.queued");
+    const free = dispatchGraph(
+      build(),
+      FLOW_DEPENDENCIES.filter((item) => item.state !== "waiting"),
+    );
+    const queued = node(free, FLOW_IDS.queued);
+    expect(queued.tone).toBe("queued");
+    expect(queued.statusKey).toBe("coordinator.stage.queued");
+  });
+
   it("同一份数据每次画出来一样", () => {
     const model = build();
     expect(dispatchGraph(model, FLOW_DEPENDENCIES)).toEqual(
