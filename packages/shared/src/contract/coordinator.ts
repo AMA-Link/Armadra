@@ -78,6 +78,16 @@ const taskRowWire = lazySchema(() =>
         mergeOid: z.string().optional(),
       })
       .optional(),
+    /** 成员可加的帮手上限（§140）；`off` 不带。 */
+    helpers: z.enum(["verifier", "any"]).optional(),
+    /** 这一行是帮手：角色与加它的成员的行（§140）。 */
+    helper: z
+      .object({
+        role: z.enum(["verifier", "writer"]),
+        parentTaskId: z.string().nullable(),
+        depth: z.number().int().positive(),
+      })
+      .optional(),
     /** 就地换模型的记录（§135），旧的在前；没换过就没有这个字段。 */
     modelChanges: z
       .array(

@@ -1,4 +1,4 @@
-import { CHILD_DONE_MODES } from "@armadra/shared";
+import { CHILD_DONE_MODES, HELPER_MODES } from "@armadra/shared";
 import {
   badRequest,
   isHexColor,
@@ -381,6 +381,10 @@ function validAgentBlock(agent: unknown): boolean {
   const validChildDone = isAbsentOr(agent, "childDone", (value) =>
     (CHILD_DONE_MODES as readonly string[]).includes(value as string),
   );
+  // 帮手上限的三档（契约 §140），与上面两档同一条理由。
+  const validHelpers = isAbsentOr(agent, "helpers", (value) =>
+    (HELPER_MODES as readonly string[]).includes(value as string),
+  );
   // 「允许从向我投递」（迁移 0024）。默认关，所以缺席与 `false` 是同一件事。
   const validUpward = isAbsentOr(
     agent,
@@ -390,6 +394,7 @@ function validAgentBlock(agent: unknown): boolean {
   return (
     validId &&
     validChildDone &&
+    validHelpers &&
     validPermission &&
     validPending &&
     validAccount &&
