@@ -88,6 +88,7 @@ beforeEach(() => {
   watch = new TaskWatch({
     database: fixture.database,
     publish: () => fixture.collab.publish,
+    collab: () => fixture.collab,
     everyMs: false,
   });
 });
@@ -98,6 +99,47 @@ afterEach(() => {
   resetSendLimits();
   resetInboxWake();
   resetWaitTrackers();
+});
+
+describe("task watch: unreported", () => {
+  it("reminds once and then escalates a declared item with nobody waiting", async () => {
+    const member = await openTask("w:u");
+    fixture.database
+      .prepare(
+        "UPDATE workflow_task_runs SET expect_json = ? WHERE task_id = 'w:u'",
+      )
+      .run(
+        JSON.stringify({
+          commit: false,
+          files: [],
+          note: true,
+          owns: [],
+          access: "write",
+          cwd: null,
+          baseline: null,
+          branch: null,
+          worktree: null,
+        }),
+      );
+    deliverAll(member);
+    report(member, "working", 1_000);
+    expect(watch.sweep()).toBe(0);
+    report(member, "done", 2_000);
+    expect(watch.sweep()).toBe(0);
+    expect(taskRun(fixture.database, "w:u")?.status).toBe("running");
+    expect(
+      taskRun(fixture.database, "w:u")?.delivery?.unreported,
+    ).toBeDefined();
+    deliverAll(member);
+    expect(watch.sweep()).toBe(0);
+    report(member, "working", 3_000);
+    expect(watch.sweep()).toBe(0);
+    report(member, "done", 4_000);
+    expect(watch.sweep()).toBe(1);
+    const row = taskRun(fixture.database, "w:u")!;
+    expect(row.status).toBe("failed");
+    expect(row.report?.state).toBe("blocked");
+  });
 });
 
 describe("task watch", () => {
