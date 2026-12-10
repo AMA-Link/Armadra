@@ -216,11 +216,6 @@ async function isAncestor(
 
 /* ---------------------------------- 排序 ---------------------------------- */
 
-interface Unit {
-  readonly run: TaskRun;
-  readonly order: number;
-}
-
 /**
  * 依赖拓扑（上游在前），同层按交付时刻升序再按工作项 id。节点之间的依赖边映射到
  * 各自的工作项；有环（不该有）时把剩下的按同层规则收尾。

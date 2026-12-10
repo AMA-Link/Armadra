@@ -2690,9 +2690,9 @@ core 校验远程服务地址与指纹的写法时用具名码（状态均 400�
 
 <!-- rpc:begin contract=§35.4 -->
 
-| procedure           | kind         | input                                                | output                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | errors                                                                                     | scope         | 自  | 原路径 |
-| ------------------- | ------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ | ------------- | --- | ------ |
-| `workspaces.events` | subscription | `{ workspaceId: string, cursor?: "now" \| integer }` | 迭代：`agent.context`、`agent.status`、`agent.subagent`、`agent.approval`、`agent.delivery`、`acp.turn`、`acp.driver`、`acp.starting`、`terminal.exit`、`terminal.lease`、`terminal.hibernation`、`terminal.program`、`timeline.delta`、`timeline.activity`、`board.changed`、`canvas.presence`、`board.comment`、`node.created`、`ssh.prompt`、`workspace.updated`、`control.confirm`、`resource.sample`、`browser.session`、`browser.download`、`browser.lease`、`browser.tabs`、`browser.dialog`、`browser.fileChooser`、`browser.activity`、`language.session`、`language.server`、`file.changed`、`workflow.draft`、`workflow.run`、`workflow.gate`、`workflow.task`、`workflow.reply`、`workflow.intake`、`delivery.changed`、`schedule.fired`、`schedule.failed`、`schedule.attention`、`cloud.tunnel`、`devices.pending`、`devices.changed`、`devices.endorsed`、`connect.used`、`resources.threshold`、`cursor` | `forbidden`、`not_found`、`snapshot_required`、`cursor_ahead`、`overflow`、`limit_reached` | `events:read` | 1.4 | —      |
+| procedure           | kind         | input                                                | output                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | errors                                                                                     | scope         | 自  | 原路径 |
+| ------------------- | ------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ | ------------- | --- | ------ |
+| `workspaces.events` | subscription | `{ workspaceId: string, cursor?: "now" \| integer }` | 迭代：`agent.context`、`agent.status`、`agent.subagent`、`agent.approval`、`agent.delivery`、`acp.turn`、`acp.driver`、`acp.starting`、`terminal.exit`、`terminal.lease`、`terminal.hibernation`、`terminal.program`、`timeline.delta`、`timeline.activity`、`board.changed`、`canvas.presence`、`board.comment`、`node.created`、`ssh.prompt`、`workspace.updated`、`control.confirm`、`resource.sample`、`browser.session`、`browser.download`、`browser.lease`、`browser.tabs`、`browser.dialog`、`browser.fileChooser`、`browser.activity`、`language.session`、`language.server`、`file.changed`、`workflow.draft`、`workflow.run`、`workflow.gate`、`workflow.task`、`workflow.reply`、`workflow.integration`、`workflow.intake`、`delivery.changed`、`schedule.fired`、`schedule.failed`、`schedule.attention`、`cloud.tunnel`、`devices.pending`、`devices.changed`、`devices.endorsed`、`connect.used`、`resources.threshold`、`cursor` | `forbidden`、`not_found`、`snapshot_required`、`cursor_ahead`、`overflow`、`limit_reached` | `events:read` | 1.4 | —      |
 
 <!-- rpc:end -->
 
@@ -6941,3 +6941,70 @@ HTTP 409，`code: "delivery_rejected"`，`detail`：`{ item, accepted: false, ch
 ### 139.5 文本
 
 `SKILLS_REVISION` 加一（34）：`coordinator` 参考加一行说明卡片按类排与行末编号的读法。
+
+## 138. 汇合（`#1122`，总 Issue `#1126`）
+
+迁移 0079 `integration_runs`、`integration_items`（§138.1）；动词 `integrate`（MCP `canvas_integrate`，HTTP 同其它动词走 `/control/integrate`）；新读接口 `GET /api/workflows/integrations`（§138.5）；新工作空间事件 `workflow.integration`。协议版本不变。拒绝码 snake_case。
+
+### 138.1 两张表
+
+- `integration_runs(run_id PK, workspace_id, coordinator_node_id, branch, worktree_path, base_oid, head_oid, status, check_json, created_at, updated_at)`；`status` 取 `idle` / `merged` / `partial` / `conflicted`；`check_json` 是 `{ exitCode, durationMs, timedOut, headOid, at }`，不存输出。
+- `integration_items(run_id → integration_runs ON DELETE CASCADE, unit_id（工作项 id）, position, branch, tip_oid, state, reason, merge_oid, conflict_json, updated_at)`；`state` 取 `pending` / `merged` / `conflicted` / `skipped`；`conflict_json` 是 `{ files[], ours:{branch,oid}, theirs:{branch,oid}, resolverNodeId }`。
+
+### 138.2 动词
+
+`canvas integrate --run <运行> [--into <分支>] [--items <id,…>] [--resolver <节点>] [--check] [--dry-run]`。
+
+- 只有这次运行的协调者能调：`run_id = <运行>` 的工作项的 `coordinator_node_id` 必须全是调用者，否则 404 `run_not_found`（不泄露别人的运行）。`--items` 必须属于这次运行、`--resolver` 必须是调用者派出的成员，否则 400 `item_not_in_run`。
+- 工作区必须在本机、有写入与执行权限：远端工作区 400 `integrate_unsupported`，没有权限 403。起点是运行里开始最早、记着基线的工作项的 `expect.baseline`；没有任何基线 400 `integrate_no_baseline`。
+- 同一运行同时只跑一个（进程内锁）：第二个 409 `integrate_busy`，`detail` 带当前账本（`run`、`branch`、`worktree`、`status`、`head`、`items[]`）。
+- 集成分支缺省 `armadra/<运行>`；`--into` 只在第一次建记录时取，之后给不同的值 409 `integrate_branch_mismatch`；分支已存在且被任何检出（含主检出）签出 409 `integrate_branch_busy`；建检出失败 409 `integrate_failed`。
+- 集成检出在 `.worktrees/_integrate-<运行>`，经 `createWorktree` 建，不建 Frame、不放节点，只有 core 往里写。**不碰主检出**（HEAD、分支、工作区前后不变），**不推送**、不开 PR。
+- 冲突不是错误：动词答 200，`status: "conflicted"`。`--dry-run` 只逐项判定（不建检出、不写库、不合并），能合的项答 `pending`。
+
+### 138.3 顺序与逐项判定
+
+顺序：按 `agent_dependencies` 的依赖拓扑（上游在前），同层按 `delivery.at` 升序再按工作项 id。已是 `merged` 的直接跳过（账本说合了、集成分支却不再包含它时退回 `pending` 重判，答复警告 `branch_rewritten`）。其余逐项：
+
+| 判定                                                                                          | 结果                                                 |
+| --------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `delivery.accepted` 不为真（或成员自己报了 `failed` / `blocked`；没声明交付要求的项也在此列） | `skipped`，`NOT_ACCEPTED`                            |
+| 没有自己的 worktree 分支                                                                      | `skipped`，`NO_BRANCH`                               |
+| 分支不存在                                                                                    | `skipped`，`BRANCH_MISSING`                          |
+| 分支顶端 ≠ `delivery.headOid`                                                                 | `skipped`，`CHANGED_SINCE_ACCEPT`（要成员再报一次）  |
+| 上游项（有自己分支的）不是 `merged`                                                           | `skipped`，`UPSTREAM_PENDING`                        |
+| 顶端已是集成分支的祖先                                                                        | `merged`，`reason: ALREADY_CONTAINED`，无 `mergeOid` |
+| 其余                                                                                          | 合并                                                 |
+
+`skipped` 的项下一次调用重新判定。合并由 Git 队列动作 `mergeBranch`（core 内部，不进 HTTP schema）在集成检出里一个动作做完：`merge --no-ff --no-edit -m "Merge <分支>"`；有冲突时收集冲突文件（最多 50 条）并 `merge --abort`，核对 HEAD 回到合并之前。进入时先自愈：残留的 `MERGE_HEAD` 就 abort，工作区不干净就 `reset --hard` 并清未跟踪文件（这条检出里没有人的东西）。Git 报错的项 `skipped`，`GIT_ERROR`，停。合并提交的作者是 `Armadra <armadra@localhost>`。
+
+### 138.4 冲突交回成员
+
+冲突时该项记 `conflicted`（写 `conflict_json`），**停**：后面的项保持 `pending`。然后：
+
+1. 解决者 = `--resolver`，否则该项的成员节点；节点已不在则不投，答复 `delivered: "no-resolver"`。
+2. 把该项交回：`delivery.accepted = false`（保留 `checks`）、清 `unreported`；已 `done` 的行放回 `running`（只动 `status` 与 `ended_at`）；写一条 `progress` 报告「汇合冲突，已交回成员解决。」，推 `workflow.task`。
+3. 往解决者的投递队列投一条说明（`origin: integrate-conflict`，来源是协调者，键 `integrate:<顶端前 8 位>:<工作项 id>`，所以同一顶端只投一次；正文固定英文：冲突文件、两边分支与提交、做法——在自己的检出里 `git merge <集成分支>`、解决、提交、`canvas report --state ready`，不要改集成分支）。答复 `delivered` 取 `queued` / `no-resolver` / `queue-full`。
+4. 成员重新交付通过后，协调者收到的事件卡片摘要末尾由 core 补「（可继续 canvas integrate --run <运行>）」（该项在 `integration_items` 里是 `conflicted` 时）。协调者再调 `integrate`：该项顶端已包含集成分支，合并无冲突，继续后面的项。**不自动续跑**；成员没解之前再调，原样答 `conflicted`，不重投。
+
+core 不读、不改冲突内容。
+
+### 138.5 答复、读接口与事件
+
+答复 `result`：`{ run, branch, worktree, base, head, status, items[], check, warnings[], carried, dryRun }`。`status`：全部 `merged` 为 `merged`，有 `conflicted` 为 `conflicted`，否则 `partial`。`items[]` 每项 `{ id, branch?, state, reason?, mergeOid?, files?, resolver?, delivered? }`。`carried` 为真表示派发时的未提交改动在快照提交里，集成分支也包含它：合回自己的分支之前先提交或暂存。
+
+- `GET /api/workflows/integrations?boardId=`（`coordinator.integrations`，`canvas:read`）：`{ integrations: [{ runId, branch, worktree, baseOid, headOid, status, check, updatedAt, items: [{ taskId, branch, state, reason, mergeOid, files }] }] }`，只含这块画板上协调者的运行。
+- `GET /api/workflows/tasks`（§15.7）的任务行多一个可选字段 `integration: { runId, branch, state, reason?, mergeOid? }`（该工作项在汇合里的那一行；没进过汇合就没有）。
+- 事件 `workflow.integration`（`{ runId, boardId, status, headOid }`，不带文件与正文）：每次汇合结束推一帧；页面据此重读上面的读接口。
+
+### 138.6 `notify --purpose result` 追加一行
+
+`notify` 多一个可选 `--run`。`--purpose result` 且给了 `--run`、或调用者只有一条 `status ∈ {merged, partial}` 的集成记录时，core 在 `--text` 后追加固定一行「集成分支：<分支> @ <提交前 7 位>（未推送）」；记录里有派发时的快照时再加「，含派发时的未提交改动」。去重键仍只看原文 `--text`（§101）。
+
+### 138.7 合并后的检查（`--check`）
+
+只在本次有项 `merged` 时跑。命令只取人写在设置里的值：`settings.collab.integrateChecks`，形如 `{ "<工作区 id>": "<一行命令>" }`（每条不超过 300 个字符，一行，最多 64 个工作区；不合格的条目被规范化丢掉；`collab` 段本来就接受额外键）。没配置：答复 `check: null` 并带警告 `check_unconfigured`，不报错。执行：在集成检出里经登录 shell 跑，超时 10 分钟，环境里没有 `ARMADRA_*` 与名字带 TOKEN / SECRET / PASSWORD / API_KEY / CREDENTIAL 的变量。只记 `{ exitCode, durationMs, timedOut, headOid, at }`，不存也不返回输出；失败不回滚、不改各项的 `merged`。超时 `timedOut: true`、`exitCode: null`。
+
+### 138.8 文本
+
+`SKILLS_REVISION` 33：协调者一节加 `integrate` 的用法、冲突后怎么续、`notify --purpose result` 带集成分支（主技能正文不加，受「比拆分前短 40%」的限制）；ama 协调者段加 `canvas_integrate` 一句；`armadra-hook canvas` 用法与 MCP 清单加 `integrate` / `canvas_integrate`（`execute` 类）。
