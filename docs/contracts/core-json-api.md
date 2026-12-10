@@ -7202,6 +7202,56 @@ integrateRun(collab, {
 - `confirmed` 与没有 `delivery` 的答复（普通审批、ACP、文件路径）不推；「版本未验证 / 模式不代答」没有审批记录，也不推。
 - 设备可以按种类开关（§27.1 / §74）：在 `PUSH_PREFERENCE_KINDS` 里；存成「全部」与没存过偏好的设备缺省收，已存具体子集的设备不会自动多收。
 - 原生 App 的信封校验（`PushEnvelope` 的种类表）同步认这一种。
+## 144. 配对通道上的 Worker 与机器登记（`#1104`，总 Issue `#1103`）
+
+跨机器 Agent 的第一批（W1）：Worker 不再只能经 `ssh … worker --stdio` 连接。控制端用已有的配对凭据，经局域网 Gateway 或端到端通道，连到对方 core；对方起本机的 `worker --stdio` 并转发字节。**Worker 协议不变**：帧、握手、能力、重放与 `unknown_outcome` 的判定都沿用 §21。实现：`core/remote/{transport,paired-transport,link-host,machines}.ts`、`core/sources/{service,source-client,index}.ts`（`workerEndpoint`、`capabilities`、`authed`、`sourceLinkClient`）。
+
+### 144.1 被控端：`GET /api/worker/link`（WebSocket 升级）
+
+- 查询参数 `language=1`：开语言连接（`worker --stdio --language-link`），否则是控制连接。
+- 认证与 §17 的原生传输相同：先 `POST /api/identity/ws-ticket`（Bearer），票放进 `Sec-WebSocket-Protocol: armadra-ticket.<票>`。
+- 准入四道，**都在升级之前**答 HTTP 状态，状态行的原因是稳定码：
+  1. 路由门：全局权限 `host:execute`（§144.5）；
+  2. 主体是 owner 且会话绑着配对设备：缺身份（回环上没有会话）、成员、浏览器 Cookie 会话一律 `403 host_forbidden`；
+  3. 这台电脑的「允许我的其他电脑在这里运行」开着，否则 `403 host_disabled`。缺省关闭；
+  4. 同一台控制端同一种连接（控制 / 语言）同时最多一条，后到的顶掉前一条（旧的以关闭码 `4409 replaced` 关）。
+- 一条 WebSocket 二进制消息承载字节流的一段，对端照旧交给帧解码器，消息边界与帧不必对齐；帧上限仍是 16 MiB，写端按 1 MiB 切片。文本消息以 `1003` 关闭。
+- 起子进程：`process.execPath` + `ELECTRON_RUN_AS_NODE=1` + `<core 入口> worker --stdio --state-dir <数据目录>/worker-state/<控制端设备>`（入口取 `ARMADRA_CORE_ENTRY`，缺省 `process.argv[1]`）。子进程环境去掉全部 `ARMADRA_*`，不开数据库、不碰本机自己的画布。套接字关了就关子进程 stdin，Worker 照旧退出；5 秒后还没退出才杀（只杀自己起的那个）。
+- 断开：开关关闭（`4403 host_disabled`）、撤销设备或会话失效（长连接复核，`4403 forbidden`）、访问令牌到期未续（`4401`）。
+- 审计：`worker.link.open` / `worker.link.close`（`deviceId`、`detail.language`）。令牌与票不进日志、审计或错误信息。
+- `GET /api/worker/link` 不带升级答 `426 upgrade_required`。
+
+### 144.2 `GET /api/worker/link/state`
+
+owner 的配对设备会话才答（否则 `403 host_forbidden`）：`{ enabled: boolean, capability: "remote.link.v1" }`。控制端连接前用它读开关，给出可读的原因，而不是一个不透明的升级失败。
+
+### 144.3 能力与设置
+
+- `GET /api/identity/hello`（§3）的 `capabilities` 多一项 `remote.link.v1`：这个 core 支持 `/api/worker/link`。它是 **core** 的能力，不进 `WORKER_CAPABILITIES`（那是 Worker 握手里的能力，舰队据此判过旧）。
+- 设置 `host.allowExecute`（布尔，缺省 `false`，不是布尔就删掉），存进 `worker-settings.json`（只属于这台电脑，`isLocal("host.allowExecute")` 为真）。写成 `false` 的那一刻断开所有现存链路。
+- `CONTRACT_VERSION`（Worker 握手的远端服务契约，§21）**不加一**：握手要求精确相等，加一会让所有还没升级的 SSH Worker 立刻被拒；新增的操作一律走能力声明，缺哪组答 501 并写明能力名。这是设计稿 §7 留给 W1 评审的一项，按「不加」定。
+
+### 144.4 控制端：配对传输
+
+- `WorkerTransport { kind: "ssh" | "paired"; open({ languageLink }); preflight() }` 与 `WorkerLink { input, output, close(), onClose() }`（`remote/transport.ts`）：`Connection` 只认 `WorkerLink`，SSH 子进程与套接字是两种实现，握手之后的一切相同。
+- 配对传输的拨号：`SourcesService.workerEndpoint(sourceId)`（只给我自己的、配对来的电脑：`origin = 'mine'` 且 `kind` 为 `direct` / `relayed`，否则 `409 conflict`）→ 对端 `hello` 的 `remote.link.v1` → `…/link/state` 的开关 → `ws-ticket` → 升级。局域网走 `wss://`，以源表里的指纹钉扎 CA；经中转走端到端通道里的 `ws` 流，**没有明文退路**（没有通道就失败，`unavailable`）。两条路线都可用时由 `sources.session` 的选路规则先局域网。
+- 失败原因码（`RemoteError`，snake_case）：`host_outdated`（409，对端没有 `remote.link.v1`）、`host_disabled`（403，开关关着）、`host_forbidden`（403，会话被拒、设备被撤销、不是 owner 的设备）、`host_offline`（503，对端不在线）、`unavailable`（503，其余连不上）。
+
+### 144.5 权限 `host:execute`
+
+新增进 `PERMISSIONS`（§60 的词汇表）。只在 owner 的全量授权里，**不进任何分享角色**（`viewer` … `driver`），整台与工作空间两种授予、分享链接与访客都兑换不到；成员的工作空间授权也不满足它（全局权限）。路由表声明在 `http/route-scopes.ts`：`/api/worker/link` 及 `…/state`。
+
+### 144.6 机器登记
+
+- 迁移 `0082_execution_links.sql`：`execution_links(host_id PK, source_id UNIQUE → client_sources ON DELETE CASCADE, enabled, added_at_ms)`。执行主机 id 是 `p-<sourceId>`（满足 `^[A-Za-z0-9_-]+$`），同一台电脑换路线不换 id。登记存在本机库里，不进 `settings.json`（设置文档跟着账号走，配对凭据只属于这台控制端）。
+- `GET /api/execution-hosts`（§21）：本机、SSH 主机之后追加配对电脑；每行新增可选字段 `transport: "local" | "ssh" | "paired"`，`kind` 多一个值 `paired`。配对行带 `sourceId`、`enabled`；有过握手的行（SSH 与配对）带 `platform`、`architecture`、`online`（控制连接是否活着）。`GET /api/execution-hosts/{id}` 同形。`worker.platform` 之类的握手事实仍在 `worker` 里（§21.2）。
+- `POST /api/execution-hosts/paired { sourceId }` → 该行（`404 not_found`；`409 not_pairable`：别人分享的源、本机行、云托管的源）；`PATCH /api/execution-hosts/paired/{hostId} { enabled }`；`DELETE /api/execution-hosts/paired/{hostId}`。有工作空间在这台上运行时关闭与删除都 `409 conflict`（与 §21 的 SSH 规则相同）。权限：`settings:write`。
+- `POST /api/execution-hosts/{id}/resync` 对已启用的配对电脑同样可用。
+- 事件 `host.status { hostId, online, outdated }`：控制连接起落时发出，与工作空间无关（`workspaceId` 为空串的广播，同 `ssh.prompt`），不进 outbox，**只发给 owner 的订阅**（`OWNER_ONLY_EVENTS`），`workspaces.events` 的迭代项多一个 `host.status`。
+
+### 144.7 留给后续批次的接口
+
+`WorkerTransport.open` 返回的 `WorkerLink` 是终端（W2 的 `term.*`）、进程（W4 的 `proc.*`）与 Windows 注入（W3）共用的那条流；`RemoteWorkers.get(undefined, "p-…")` 按登记表现建配对 Worker；`workerFleet().status(hostId)` 带 `platform`；`host_checkouts` 与 `nodeHostOf` 属于 W5，本批不建表。
 
 ## 147. 按驱动判能力：`nodeCapability` / `capabilityOn` / `stateChannelOn`（`#1010`、`#1016`，总 Issue `#1146`）
 
