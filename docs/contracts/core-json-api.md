@@ -1058,6 +1058,7 @@ G5-25 追加：`GET /api/usage` 与 `POST /api/usage/refresh` 里 Claude 那一�
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
 | `GET /api/workflows/tasks?boardId=`        | 协调者节点在这块画板上的任务行，新的在前，最多 200 行 → `{ tasks }`；缺 `boardId` 回 `400 bad_request` |
 | `POST /api/workflows/tasks/{taskId}/retry` | 把起任务时的正文从协调者节点再投给同一个成员节点 → `{ task }`（行回到 `running`、重新计时）            |
+| `GET /api/workflows/tasks/{taskId}/reports` | 一个任务的报告历史，编号大的在前（§146）                                                               |
 
 任务行：`{ taskId, coordinatorNodeId, runnerId, nodeId, status, startedAt, endedAt, reason, retryable }`。`status` 同 §15.5（`running` / `done` / `failed` / `stopped`）；`reason` 是失败时记下的理由（`turnFailed` 等），否则 `null`；`retryable` = 失败或停止、且库里记着任务正文。任务正文与成员的结果正文都不进答复。
 
@@ -7306,3 +7307,22 @@ owner 的配对设备会话才答（否则 `403 host_forbidden`）：`{ enabled:
 - **用到它的调用点**（原拒绝码不变，消息按原因区分，机读字段在 `detail.reason` / 拒绝体的 `reason`）：`send` 的来源与目标连线能力位（`DRIVE_DENIED`，`no_injection` 时消息写「终端里没有画布注入」）与运行投递的目标；收件箱 `mailbox` 的调用者与目标；`ask`、`model`、动词总入口（`custom:` 调用者）、`context-link`；交接来源（预览、批准、读取）；交接新开目标（`target_agent_unsupported` / `target_surface_unsupported` 的判据换成 `capabilityOn({ agentId, driver: 形态 })`）；浏览器动词的授权（裸终端照旧放行）；计划任务的探测与 `target-channels`（见 §120 的计划任务一条）；`newNodeView` 的「无注入时忽略终端偏好」。**不改**：`agent/launch.ts` 的启动行 `resume` 与选模型（这家 CLI 的事实）、`history/availability.ts`（按 Agent 的历史可用性）、`hook/ingest.ts`（hook 面）、`remote/worker.ts`。
 - **会话摘要**：`GET /api/workspaces/{id}/sessions` 的行在连线能力位对这个驱动不成立时多 `link: false` 与 `linkReason`（`CAPABILITY_DENIALS` 之一）；成立时两个字段都省略。页面据此禁用连线与交接菜单项，不在页面里重算判据。
 - **计划任务**：见 §120 的计划任务一条；`agentLaunch.driver`、`unsupported` 的 `reason`（`no_state_channel` / `driver_changed`，探测内部的答复，激活被拒时写进错误消息）。
+
+## 146. 分派抽屉读更早的报告：`coordinator.reports`（`#1141`，总 Issue `#1145`）
+
+> 状态：实施契约（会话界面改版 E1）。没有迁移；只读，只加不改，协议版本不变。
+
+任务行只带最近一条报告；报告历史在 `work_item_reports`（§137.1，每项最多 200 条）。分派抽屉的「更早」按钮读这一面。
+
+### 146.1 `coordinator.reports`
+
+- `coordinator.reports { taskId, before?, limit? } → { reports: [{ ref, n, state, summary, at }], hasMore }`；旧路径 `GET /api/workflows/tasks/{taskId}/reports?before=&limit=`，查询串同名。
+- `n` 是该工作项内的报告编号（从 1 自增），`ref` 是 `<taskId>:r<n>`（§137.1 的编号，可交给 `canvas items --id`）。`state` 同任务行的 `report.state`，`at` 是 RFC 3339。
+- 按 `n` 倒序。`before` 给定时只取 `n` 小于它的；`limit` 缺省 10、上限 20（给得更大按 20）。`hasMore` 为真表示还有更早的（再取时把末条的 `n` 当 `before`）。
+- 拒绝：没有这个任务 `404 not_found`；`before` 或 `limit` 不是正整数 `400 bad_request`。任务还没有报告答 `{ reports: [], hasMore: false }`。
+- 权限：`canvas:read`，按任务所在画布判（与 `coordinator.tasks` 同档，服务器壳的路由门在 `identity/route-access.ts`，认不出画布只有 owner）；写方法不接。不带摘要之外的正文。
+
+### 146.2 页面
+
+- 分派抽屉里点来源编号展开的区域，最近一条报告下方多一枚「更早」按钮；每点一次取 10 条（`before` = 已列出的最小 `n`），每条一行：编号、状态、时间，点开看摘要；`hasMore` 为真时末尾仍有「更早」。旧 core（没有这个 procedure，`not_found`）时不出按钮。
+- 同一批页面改动：任务行的 `modelChanges`（§135）进成员行徽标与弹层；`delivery.unreported` 有 `remindedAt`、没有 `escalatedAt` 时交付徽标显示「已提醒」。这两项不改契约。
