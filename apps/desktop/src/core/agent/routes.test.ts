@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { AGENT_CATALOG, type CatalogAgent } from "@armadra/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { rfc3339 } from "../workspaces/support";
 import { type AgentFixture, agentFixture } from "./fixture";
@@ -46,6 +47,52 @@ beforeEach(() => {
 
 afterEach(() => {
   fixture.close();
+});
+
+describe("GET /api/agents and the protocol minor", () => {
+  const ids = async (query: string): Promise<string[]> => {
+    const answer = await fixture.call("GET", `/api/agents${query}`);
+    expect(answer.status).toBe(200);
+    return (answer.body as { id: string }[]).map((row) => row.id);
+  };
+
+  it("never sends an acp: row to a page that did not report protocol 54", async () => {
+    const entry = {
+      id: "acp:fixture",
+      label: "Fixture",
+      mark: "Fx",
+      color: "#123456",
+      stage: "verified",
+      launch: { program: "sh", args: [] },
+      protocol: 1,
+      cli: { checked: ">=1.0.0 <2.0.0" },
+      install: [{ kind: "detect" }],
+      docs: { install: "https://example.com" },
+      modes: { default: {}, "auto-edit": null, "full-auto": null, plan: null },
+      verified: {
+        load: false,
+        mcp: false,
+        modes: false,
+        models: false,
+        login: false,
+        limits: false,
+        source: "fixture",
+      },
+    } as unknown as CatalogAgent;
+    (AGENT_CATALOG as CatalogAgent[]).push(entry);
+    try {
+      for (const query of ["", "?protocolMinor=53", "?protocolMinor=x"]) {
+        expect(await ids(query), query).not.toContain("acp:fixture");
+      }
+      expect(await ids("?protocolMinor=54")).toContain("acp:fixture");
+    } finally {
+      (AGENT_CATALOG as CatalogAgent[]).splice(AGENT_CATALOG.indexOf(entry), 1);
+    }
+  });
+
+  it("answers the same list to every page while the catalog is empty", async () => {
+    expect(await ids("?protocolMinor=54")).toEqual(await ids(""));
+  });
 });
 
 describe("GET /api/agent-status/{nodeId}/transcript", () => {

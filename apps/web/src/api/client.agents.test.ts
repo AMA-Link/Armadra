@@ -1,3 +1,4 @@
+import { CATALOG_PROTOCOL_MINOR } from "@armadra/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runtimeApi } from "./client";
 import { RuntimeRequestError } from "./request";
@@ -86,6 +87,14 @@ describe("目录与集成", () => {
     expect(procedure()).toBe("agents/list");
     expect(agents[0]).toMatchObject({ id: "codex", installed: false });
     expect(agents[0]?.resolvedPath).toBeNull();
+  });
+
+  it("Agent 列表报上页面认得到的协议 minor，core 才会发目录行", async () => {
+    ok([]);
+    await runtimeApi.agents();
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+      json: { protocolMinor: CATALOG_PROTOCOL_MINOR },
+    });
   });
 
   it("读、装、卸、修各是一条 procedure，入参只有 agentId", async () => {

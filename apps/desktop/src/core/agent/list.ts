@@ -10,11 +10,19 @@ import {
   availabilityOf,
 } from "../history/availability";
 import { state as integrationState } from "../hook/install/integration";
-import { type AgentProbe, storedProbe } from "./probe";
 import {
+  AGENT_CATALOG,
+  CATALOG_PROTOCOL_MINOR,
+  type CatalogAgent,
+  effectiveVerified,
+} from "@armadra/shared";
+import { type AgentProbe, storedDegraded, storedProbe } from "./probe";
+import {
+  type AgentCapability,
   type AgentInfo,
   type AgentSettings,
   agentDisabled,
+  catalogInfo,
   customInfo,
   detect,
   resolveCommand,
@@ -45,6 +53,12 @@ export interface ListAgentsOptions {
   readonly dataDir: string;
   readonly settings: AgentSettings;
   readonly env?: NodeJS.ProcessEnv;
+  /**
+   * 页面报上来的协议 minor。目录行（`acp:` id）只发给报到 {@link CATALOG_PROTOCOL_MINOR}
+   * 及以上的页面：旧页面的 `agentIdSchema` 不认这个前缀，一行解析失败会让整张
+   * 列表空掉（契约 §120 记过同样的事）。没报的当旧页面。
+   */
+  readonly protocolMinor?: number;
 }
 
 export interface AgentListRow extends AgentInfo {
@@ -96,8 +110,21 @@ export interface AgentAcpInfo {
 }
 
 export function listAgents(options: ListAgentsOptions): AgentListRow[] {
+  const sendsCatalog =
+    options.protocolMinor !== undefined &&
+    options.protocolMinor >= CATALOG_PROTOCOL_MINOR;
   const rows: AgentInfo[] = [
     ...detect(),
+    ...(sendsCatalog
+      ? AGENT_CATALOG.map((entry) =>
+          catalogInfo(
+            entry,
+            catalogCapabilities(entry),
+            options.settings,
+            options.env,
+          ),
+        )
+      : []),
     ...options.settings.customAgents().map((custom) => customInfo(custom)),
   ];
   return rows.map((row) => {
@@ -109,6 +136,23 @@ export function listAgents(options: ListAgentsOptions): AgentListRow[] {
       ...(agentDisabled(options.settings, row.id) ? { disabled: true } : {}),
     };
   });
+}
+
+/**
+ * 目录行的能力：定义里的上限按生效的 `verified` 位收窄（设计 §3.3）——画布工具看
+ * `mcp`，续接看 `load`，选模型看 `models`。读缓存，不起进程。
+ */
+function catalogCapabilities(entry: CatalogAgent): AgentCapability[] {
+  const effective = effectiveVerified(
+    entry,
+    storedProbe(entry.id),
+    storedDegraded(entry.id),
+  );
+  const capabilities: AgentCapability[] = [];
+  if (effective.mcp) capabilities.push("contextLink", "browser");
+  if (effective.load) capabilities.push("resume");
+  if (effective.models) capabilities.push("supportsModelSelection");
+  return capabilities;
 }
 
 /**

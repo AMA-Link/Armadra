@@ -1,6 +1,7 @@
 import { AGY_DIALECT } from "./agy";
 import { AMA_DIALECT } from "./ama";
 import { CLAUDE_DIALECT } from "./claude";
+import { catalogDialectFor } from "./catalog";
 import { CODEX_DIALECT } from "./codex";
 import { COPILOT_DIALECT } from "./copilot";
 import { GROK_DIALECT } from "./grok";
@@ -39,9 +40,12 @@ const BY_ID: ReadonlyMap<string, AgentDialect> = new Map(
   DIALECTS.map((dialect) => [dialect.id, dialect]),
 );
 
-/** 内置 Agent 的方言；未知 id（含 `custom:*` 本身）答 `undefined`。 */
+/**
+ * 内置 Agent 的方言，其次是目录家（`acp:*`，由条目派生，不进 `DIALECTS`——那张表的
+ * 顺序被派生表与用例引用）；未知 id（含 `custom:*` 本身）答 `undefined`。
+ */
 export function dialectFor(baseAgentId: string): AgentDialect | undefined {
-  return BY_ID.get(baseAgentId);
+  return BY_ID.get(baseAgentId) ?? catalogDialectFor(baseAgentId);
 }
 
 /**

@@ -24517,7 +24517,14 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "protocolMinor": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                }
               }
             }
           }
@@ -24561,6 +24568,15 @@
                       },
                       "baseAgent": {
                         "type": "string"
+                      },
+                      "kind": {
+                        "type": "string"
+                      },
+                      "stage": {
+                        "type": "string"
+                      },
+                      "catalogEnabled": {
+                        "type": "boolean"
                       },
                       "resolvedPath": {
                         "anyOf": [

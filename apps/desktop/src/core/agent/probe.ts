@@ -27,7 +27,16 @@ import { spawn } from "node:child_process";
 import { settingsDomain } from "../settings";
 import { parseCustomAgents } from "../settings/custom-agents";
 import { isJsonObject } from "../settings/local";
-import { AGENT_REGISTRY, resolveCommand } from "./registry";
+import {
+  AGENT_CATALOG,
+  type CatalogDegraded,
+  CATALOG_VERIFIED_BITS,
+} from "@armadra/shared";
+import {
+  AGENT_REGISTRY,
+  resolveCatalogProgram,
+  resolveCommand,
+} from "./registry";
 
 /** 一个 CLI 到这会儿还没答，就不会答了；`--version` 是一次打印。 */
 export const PROBE_TIMEOUT_MS = 8_000;
@@ -204,6 +213,80 @@ export function isFresh(
   return Number.isFinite(at) && now - at < PROBE_TTL_MS;
 }
 
+/* ------------------------ 目录家的失败记录与登录记忆 ------------------------ */
+
+/**
+ * `settings.agents.probes[<id>].degraded = { version, bits }`（设计 §2.3）：这一版
+ * CLI 上哪几位 `verified` 在实际运行里失败了。只收紧；版本变了记录作废（读的时候
+ * 比对版本，不另起清理）。与探测同在本机局部的 `agents.probes` 之下。
+ */
+export function storedDegraded(agentId: string): CatalogDegraded | undefined {
+  const probes = settingsDomain()?.settings.get("agents.probes");
+  if (!isJsonObject(probes)) return undefined;
+  const raw = probes[agentId];
+  if (!isJsonObject(raw)) return undefined;
+  const degraded = raw.degraded;
+  if (!isJsonObject(degraded)) return undefined;
+  if (typeof degraded.version !== "string" || !Array.isArray(degraded.bits)) {
+    return undefined;
+  }
+  const bits = degraded.bits.filter(
+    (bit): bit is string =>
+      typeof bit === "string" &&
+      (CATALOG_VERIFIED_BITS as readonly string[]).includes(bit),
+  );
+  return { version: degraded.version, bits };
+}
+
+/** 记下这一版上失败的位；同一版已记过的并起来，换了版本从头记。 */
+export function rememberDegraded(
+  agentId: string,
+  version: string,
+  bit: string,
+): void {
+  const known = storedDegraded(agentId);
+  const bits = new Set(known?.version === version ? known.bits : []);
+  bits.add(bit);
+  settingsDomain()?.settings.patch({
+    agents: {
+      probes: { [agentId]: { degraded: { version, bits: [...bits] } } },
+    },
+  });
+}
+
+/** `agents.probes[<id>].auth`：最近一次 `session/new` 要不要登录；只记布尔与时刻。 */
+export interface StoredAuth {
+  readonly required: boolean;
+  readonly at: string;
+}
+
+export function storedAuth(agentId: string): StoredAuth | undefined {
+  const probes = settingsDomain()?.settings.get("agents.probes");
+  if (!isJsonObject(probes)) return undefined;
+  const raw = probes[agentId];
+  if (!isJsonObject(raw)) return undefined;
+  const auth = raw.auth;
+  if (!isJsonObject(auth)) return undefined;
+  if (typeof auth.required !== "boolean" || typeof auth.at !== "string") {
+    return undefined;
+  }
+  return { required: auth.required, at: auth.at };
+}
+
+export function rememberAuth(
+  agentId: string,
+  required: boolean,
+  at: Date,
+): void {
+  settingsDomain()?.settings.patch({
+    agents: {
+      probes: {
+        [agentId]: { auth: { required, at: at.toISOString() } },
+      },
+    },
+  });
+}
+
 /* --------------------------------- 扫描 ----------------------------------- */
 
 export interface SweepTarget {
@@ -212,7 +295,7 @@ export interface SweepTarget {
 }
 
 /**
- * 这台机器上「已知的 CLI」：六个内置适配器，加上用户 `settings.agents.custom[]`
+ * 这台机器上「已知的 CLI」：内置适配器、目录条目，加上用户 `settings.agents.custom[]`
  * 里的条目。
  *
  * 自定义条目也探，而且探的是**它自己**的启动程序：借基础适配器的版本等于替一个
@@ -223,10 +306,16 @@ export function knownAgents(): SweepTarget[] {
     id: agent.id,
     launchCmd: agent.launchCmd,
   }));
+  // 目录条目只做「找程序」：PATH 上或 `locate` 里找到了才有可探的东西；没装的
+  // `launchCmd` 仍是裸程序名，`probeAgent` 解析不到就记 `failed`，不起任何进程。
+  const catalog = AGENT_CATALOG.map((entry) => ({
+    id: entry.id,
+    launchCmd: resolveCatalogProgram(entry) ?? entry.launch.program,
+  }));
   const custom = parseCustomAgents(
     settingsDomain()?.settings.snapshot() ?? {},
   ).map((entry) => ({ id: entry.id, launchCmd: entry.launchCmd }));
-  return [...builtins, ...custom];
+  return [...builtins, ...catalog, ...custom];
 }
 
 /**

@@ -176,6 +176,7 @@ export const CANVAS_AGENT_REASONS = [
   "mcp_not_wired",
   "client_without_mcp",
   "no_injection",
+  "no_terminal_driver",
 ] as const;
 export const canvasAgentsSchema = lazySchema(() =>
   z.looseObject({

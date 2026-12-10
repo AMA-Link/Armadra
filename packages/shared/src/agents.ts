@@ -12,6 +12,8 @@ import {
   type ShellDialect,
 } from "./shell.js";
 import { lazySchema } from "./lazy-schema.js";
+import { catalogAgent } from "./agent-catalog/table.js";
+import type { CatalogAgent, CatalogAgentId } from "./agent-catalog/types.js";
 
 /**
  * Agent registry — see docs/contracts/v3-agent-terminal-plan.md §5.1.
@@ -33,6 +35,12 @@ export const AGENT_IDS = [
   "grok",
 ] as const;
 export type BuiltinAgentId = (typeof AGENT_IDS)[number];
+
+/**
+ * 节点上能出现的 Agent id：内置闭集，或目录里的 `acp:<名>`（`agent-catalog/`）。
+ * 所有 `Record<BuiltinAgentId, …>` 的表仍只管内置；目录家查它们一律答「没有」。
+ */
+export type AgentId = BuiltinAgentId | CatalogAgentId;
 
 /**
  * 内置 Agent 里**没有**画布注入的那几家（契约 §120）：没有单次生效的 hook /
@@ -113,7 +121,7 @@ export const AGENT_ROLES = ["coordinator"] as const;
 export type AgentRole = (typeof AGENT_ROLES)[number];
 
 export interface AgentDefinition {
-  readonly id: BuiltinAgentId;
+  readonly id: AgentId;
   readonly label: string;
   /**
    * Two-character type mark drawn in the node header (Armadra#969). Initials
@@ -497,8 +505,45 @@ export function isAgentId(value: unknown): value is BuiltinAgentId {
   );
 }
 
+const CATALOG_DEFINITIONS = new Map<CatalogAgent, AgentDefinition>();
+
+/**
+ * 目录家的定义（设计 §2.2）：由条目派生，不手写。没有权限旗标、模型旗标、续接、
+ * 分叉；能力只列上限，是否成立由按驱动判能力的那一层按 `verified` 位算。
+ */
+function catalogDefinition(entry: CatalogAgent): AgentDefinition {
+  let definition = CATALOG_DEFINITIONS.get(entry);
+  if (definition === undefined) {
+    definition = {
+      id: entry.id,
+      label: entry.label,
+      mark: entry.mark,
+      color: entry.color,
+      launchCmd: entry.launch.program,
+      promptMode: "argv",
+      permissionFlag: {
+        default: [],
+        "auto-edit": [],
+        "full-auto": [],
+        plan: [],
+      },
+      capabilities: [
+        "contextLink",
+        "browser",
+        "resume",
+        "supportsModelSelection",
+      ],
+      expectedProcess: entry.launch.expectedProcess ?? [entry.launch.program],
+    };
+    CATALOG_DEFINITIONS.set(entry, definition);
+  }
+  return definition;
+}
+
 export function agentDefinition(id: string): AgentDefinition | undefined {
-  return isAgentId(id) ? AGENT_REGISTRY[id] : undefined;
+  if (isAgentId(id)) return AGENT_REGISTRY[id];
+  const entry = catalogAgent(id);
+  return entry === undefined ? undefined : catalogDefinition(entry);
 }
 
 /** Only expose permission modes backed by a real CLI argument. */

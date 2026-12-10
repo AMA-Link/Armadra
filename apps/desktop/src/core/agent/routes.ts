@@ -125,7 +125,8 @@ export function installRoutes(deps: AgentRouteDeps): void {
    */
   const operations = agentOperations(collab);
   registerProcedures(server, "agents", {
-    list: () => operations.list(),
+    list: (input?: { protocolMinor?: number }) =>
+      operations.list(input?.protocolMinor),
     markRead: ({ nodeId }: { nodeId: string }) => operations.markRead(nodeId),
     transcript: ({
       nodeId,
@@ -304,7 +305,16 @@ export function installRoutes(deps: AgentRouteDeps): void {
   server.router.handle(
     "GET",
     "/api/agents",
-    answered(() => ({ status: 200, body: operations.list() })),
+    answered((_match, request) => {
+      const minor = Number.parseInt(
+        request.query.get("protocolMinor") ?? "",
+        10,
+      );
+      return {
+        status: 200,
+        body: operations.list(Number.isFinite(minor) ? minor : undefined),
+      };
+    }),
   );
 
   /* ------------------------------ launch gate ----------------------------- */
@@ -549,8 +559,12 @@ function integer(value: number | string | null | undefined): number {
 function agentOperations(collab: CollabContext) {
   const database = collab.database;
   return {
-    list: () =>
-      listAgents({ dataDir: collab.dataDir, settings: collab.settings }),
+    list: (protocolMinor?: number) =>
+      listAgents({
+        dataDir: collab.dataDir,
+        settings: collab.settings,
+        ...(protocolMinor === undefined ? {} : { protocolMinor }),
+      }),
 
     markRead: (nodeId: string) => {
       const receipt = markAgentStatusRead(database, nodeId);

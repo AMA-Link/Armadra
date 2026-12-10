@@ -1,11 +1,13 @@
 import { z } from "zod";
 
 import { AGENT_IDS, AGENT_ROLES } from "../agents.js";
+import { CATALOG_AGENT_ID_PATTERN } from "../agent-catalog/types.js";
 import { permissionModeSchema } from "./primitives.js";
 import { lazySchema } from "../lazy-schema.js";
 
 /**
- * Built-in agent ids plus `custom:<id>` for user-defined CLIs. The built-ins
+ * Built-in agent ids, `acp:<名>` for the catalog's ACP-only agents
+ * (`agent-catalog/`), plus `custom:<id>` for user-defined CLIs. The built-ins
  * come from the registry's id list, so a new built-in cannot be accepted by
  * one schema and refused by another (docs/design/coordinator-agent.md §2.1).
  */
@@ -17,6 +19,7 @@ export const agentIdSchema = lazySchema(() =>
     .refine(
       (value) =>
         (AGENT_IDS as readonly string[]).includes(value) ||
+        CATALOG_AGENT_ID_PATTERN.test(value) ||
         /^custom:[A-Za-z0-9._:-]{1,64}$/.test(value),
       { message: "Unknown agent id" },
     ),

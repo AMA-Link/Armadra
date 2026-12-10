@@ -40,7 +40,12 @@ import {
 import { SKILLS_ROOT, revisionOf } from "./skills";
 import { type AcpCanvasTools, acpAdapter } from "../../acp/adapters";
 import { acpClientFeatures } from "../../acp/client";
-import { definition, resolveCommand } from "../../agent/registry";
+import { catalogAgent } from "@armadra/shared";
+import {
+  definition,
+  resolveCatalogProgram,
+  resolveCommand,
+} from "../../agent/registry";
 import type { OutdatedHost } from "../../remote/fleet";
 
 /**
@@ -189,7 +194,8 @@ export type CanvasAgentReason =
   | "acp_missing"
   | "mcp_not_wired"
   | "client_without_mcp"
-  | "no_injection";
+  | "no_injection"
+  | "no_terminal_driver";
 
 export interface CanvasAgents {
   readonly terminal: CanvasAgentState;
@@ -207,6 +213,11 @@ export interface CanvasAgentsInput {
    * Hook 可言，原因只有 `no_injection`，不再列「技能 / Hook 未生成」。
    */
   readonly injected?: boolean;
+  /**
+   * 这家没有终端驱动（目录 Agent，契约 §145）：终端一侧恒为 `unavailable`，原因
+   * 只有 `no_terminal_driver`（装没装另记 `cli_missing`）。缺席 = 有。
+   */
+  readonly terminalDriver?: boolean;
   /** 这家没有 ACP 入口时缺席。 */
   readonly acp?: {
     readonly installed: boolean;
@@ -224,7 +235,11 @@ export interface CanvasAgentsInput {
 export function canvasAgentsOf(input: CanvasAgentsInput): CanvasAgents {
   const reasons: CanvasAgentReason[] = [];
   let terminal: CanvasAgentState;
-  if (input.injected === false) {
+  if (input.terminalDriver === false) {
+    if (!input.cliInstalled) reasons.push("cli_missing");
+    reasons.push("no_terminal_driver");
+    terminal = "unavailable";
+  } else if (input.injected === false) {
     if (!input.cliInstalled) reasons.push("cli_missing");
     reasons.push("no_injection");
     terminal = "unavailable";
@@ -340,8 +355,9 @@ function isPresent(path: string | undefined): boolean {
 /* --------------------------------- reading -------------------------------- */
 
 /**
- * The state of a built-in CLI that has no canvas injection (contract §120):
- * `mode: "none"`, both halves absent, nothing stale, no launcher, no legacy
+ * The state of a CLI that has no canvas injection: a built-in one (contract
+ * §120) or a catalog agent (`acp:`, contract §145), which is ACP-only. The
+ * answer is `mode: "none"`, both halves absent, nothing stale, no launcher, no legacy
  * scan (it never had a global install). What the settings page can still say
  * about it is whether the ACP entry can create agents.
  */
@@ -351,12 +367,18 @@ export function noInjectionState(
   warning?: string,
 ): IntegrationState {
   const env = options.env ?? process.env;
+  const entry = catalogAgent(agentId);
   const launchCmd = definition(agentId)?.launchCmd;
   const adapter = acpAdapter(agentId);
   const canvasAgents = canvasAgentsOf({
     injected: false,
+    // 目录家没有终端驱动，也没有注入可言（契约 §145）。
+    ...(entry === undefined ? {} : { terminalDriver: false }),
     cliInstalled:
-      launchCmd !== undefined && resolveCommand(launchCmd, env) !== undefined,
+      entry !== undefined
+        ? resolveCatalogProgram(entry, env) !== undefined
+        : launchCmd !== undefined &&
+          resolveCommand(launchCmd, env) !== undefined,
     hookInstalled: false,
     skillInstalled: false,
     launcherLimited: false,
