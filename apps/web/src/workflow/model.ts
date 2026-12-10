@@ -1,8 +1,12 @@
-import type {
-  WorkflowDraft,
-  WorkflowRunJson,
-  WorkflowRunStepJson,
-  WorkflowTemplateJson,
+import {
+  WORKFLOW_LIMITS,
+  workflowIntegrateSchema,
+  workflowStepExpectSchema,
+  type WorkflowDraft,
+  type WorkflowRunJson,
+  type WorkflowRunStepJson,
+  type WorkflowStep,
+  type WorkflowTemplateJson,
 } from "@armadra/shared";
 
 import type { StatusTone } from "@/ui/status-pill";
@@ -301,18 +305,86 @@ export function updateRole(
   };
 }
 
+/** 交付要求的三态：字段不写 / `null` 关闭 / 对象自定义（契约 §133）。 */
+export type ExpectMode = "inherit" | "off" | "custom";
+
+export function expectMode(step: WorkflowStep): ExpectMode {
+  if (step.kind !== "prompt" || step.expect === undefined) return "inherit";
+  return step.expect === null ? "off" : "custom";
+}
+
+export type FilesError = "absolute" | "parent" | "tooLong" | "tooMany";
+
+/** `expect.files` 的一行：绝对路径与 `..` 当场标错（与共享层同口径）。 */
+export function fileLineError(line: string): FilesError | null {
+  if (line.length > WORKFLOW_LIMITS.expectFile) return "tooLong";
+  if (line.startsWith("/") || /^[A-Za-z]:/.test(line)) return "absolute";
+  if (line.replace(/\\/g, "/").split("/").includes("..")) return "parent";
+  return null;
+}
+
+/** 整组路径的第一个问题；没有问题答 `null`。 */
+export function filesError(files: readonly string[]): FilesError | null {
+  if (files.length > WORKFLOW_LIMITS.expectFiles) return "tooMany";
+  for (const line of files) {
+    const error = fileLineError(line);
+    if (error) return error;
+  }
+  return null;
+}
+
+/** 自定义的三项全空：core 拒绝，要关掉应选「关闭」。 */
+export function expectEmpty(step: WorkflowStep): boolean {
+  if (step.kind !== "prompt" || !step.expect) return false;
+  return (
+    step.expect.commit !== true &&
+    step.expect.note !== true &&
+    (step.expect.files?.length ?? 0) === 0
+  );
+}
+
+/** 分支名是否合格（共享层 `workflowIntegrateSchema` 同一条规则）。 */
+export function intoValid(into: string): boolean {
+  return workflowIntegrateSchema.safeParse({ into }).success;
+}
+
+/** 模板里第一个带 `integrate` 的汇总步骤；各步的 `into` 以它为准（§142.4）。 */
+export function leadIntegrateStep(draft: WorkflowDraft): string | null {
+  return (
+    draft.steps.find((step) => step.kind === "collect" && step.integrate)?.id ??
+    null
+  );
+}
+
 /**
  * 保存前页面能看出来的问题（core 会再按契约 §15.1 校验一遍）：每一步的正文
- * 不空、汇总至少有一个来源、步骤与角色都至少一个。答出有问题的步骤 id。
+ * 不空、汇总至少有一个来源、交付要求与汇合字段合格、步骤与角色都至少一个。
+ * 答出有问题的步骤 id。
  */
 export function incompleteSteps(draft: WorkflowDraft): string[] {
+  const lead = leadIntegrateStep(draft);
+  const leadInto =
+    draft.steps.find((step) => step.id === lead && step.kind === "collect") ??
+    null;
   return draft.steps
-    .filter((step) =>
-      step.kind === "gate"
-        ? step.label.trim() === ""
-        : step.prompt.trim() === "" ||
-          (step.kind === "collect" && step.from.length === 0),
-    )
+    .filter((step) => {
+      if (step.kind === "gate") return step.label.trim() === "";
+      if (step.prompt.trim() === "") return true;
+      if (step.kind === "prompt") {
+        return (
+          !!step.expect &&
+          !workflowStepExpectSchema.safeParse(step.expect).success
+        );
+      }
+      if (step.from.length === 0) return true;
+      if (!step.integrate) return false;
+      if (!workflowIntegrateSchema.safeParse(step.integrate).success)
+        return true;
+      return (
+        leadInto?.kind === "collect" &&
+        (leadInto.integrate?.into ?? null) !== (step.integrate.into ?? null)
+      );
+    })
     .map((step) => step.id);
 }
 

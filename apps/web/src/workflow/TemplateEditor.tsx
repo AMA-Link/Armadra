@@ -26,7 +26,7 @@ import {
   type WorkflowTemplateJson,
 } from "@armadra/shared";
 
-import { useT } from "@/app/preferences-store";
+import { usePreferencesStore, useT } from "@/app/preferences-store";
 import {
   ResponsiveDialog,
   ResponsiveDialogContent,
@@ -64,6 +64,9 @@ import {
 } from "@/ui/select";
 import { Textarea } from "@/ui/textarea";
 import { useCanvasStore } from "@/store/canvas-store";
+import { useAccess } from "@/app/use-access";
+import { useRuntimeSettings } from "@/panels/settings/use-runtime-settings";
+import { StepDeliveryFields } from "./StepDeliveryFields";
 import { workflowErrorKey, workflowsApi } from "./api";
 import {
   addRole,
@@ -202,7 +205,30 @@ export function TemplateEditor({
 }) {
   const t = useT();
   const client = useQueryClient();
-  const workspaceId = useCanvasStore((state) => state.workspace?.id ?? null);
+  const workspace = useCanvasStore((state) => state.workspace);
+  const workspaceId = workspace?.id ?? null;
+  const setPanel = useCanvasStore((state) => state.setPanel);
+  const rememberSection = usePreferencesStore(
+    (state) => state.setLastSettingsSection,
+  );
+  const member = useAccess().member;
+  const runtime = useRuntimeSettings({
+    enabled: !member && workspaceId !== null,
+  });
+  // 汇合只在本机、有写入与执行权限的工作区（契约 §142.3）；是不是 Git 仓库由 core 起跑时判。
+  const integrateSupported =
+    workspace !== null &&
+    (workspace.executionHostId ?? "") === "" &&
+    workspace.permissions.write &&
+    workspace.permissions.execute;
+  const checkConfigured =
+    member || !runtime.settings.data || workspaceId === null
+      ? null
+      : Boolean(runtime.settings.data.collab?.integrateChecks?.[workspaceId]);
+  const openSettings = () => {
+    rememberSection("workspace");
+    setPanel("settings", true);
+  };
   const [draft, setDraft] = React.useState<WorkflowDraft | null>(null);
   const [name, setName] = React.useState("");
   const [selected, setSelected] = React.useState<string | null>(null);
@@ -468,6 +494,15 @@ export function TemplateEditor({
                       </div>
                     </FieldSet>
                   ) : null}
+                  <StepDeliveryFields
+                    draft={draft}
+                    step={step}
+                    patch={patch}
+                    setDraft={setDraft}
+                    integrateSupported={integrateSupported}
+                    checkConfigured={checkConfigured}
+                    onOpenSettings={openSettings}
+                  />
                   {draft.steps.length > 1 ? (
                     <FieldSet data-slot="workflow-editor-after">
                       <FieldLegend variant="label">
