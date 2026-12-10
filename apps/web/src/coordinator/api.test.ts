@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { intakeCandidateSchema, intakeSourceSchema } from "./api";
+import {
+  intakeCandidateSchema,
+  intakeSourceSchema,
+  reportsSchema,
+} from "./api";
 import { dispatchTaskSchema } from "./api";
 
 /**
@@ -48,6 +52,44 @@ describe("dispatchTaskSchema", () => {
       dispatchTaskSchema.parse({ ...ROW, reply: { ...reply, purpose: "chat" } })
         .reply,
     ).toBeNull();
+  });
+});
+
+describe("换模型记录与报告历史的解析（#1141）", () => {
+  it("旧 core 不答 modelChanges 与坏的元素时取空数组", () => {
+    expect(dispatchTaskSchema.parse(ROW).modelChanges).toEqual([]);
+    expect(
+      dispatchTaskSchema.parse({ ...ROW, modelChanges: [{ to: 1 }] })
+        .modelChanges,
+    ).toEqual([]);
+  });
+
+  it("读出换模型记录，旧的在前", () => {
+    const change = {
+      by: "person",
+      from: null,
+      to: "m2",
+      reason: null,
+      at: "2026-11-02T08:01:00.000Z",
+    };
+    expect(
+      dispatchTaskSchema.parse({ ...ROW, modelChanges: [change] }).modelChanges,
+    ).toEqual([change]);
+  });
+
+  it("报告里将来多出的状态当作进展", () => {
+    const page = {
+      reports: [
+        { ref: "t:r2", n: 2, state: "later", summary: "s", at: "a" },
+        { ref: "t:r1", n: 1, state: "ready", summary: "s", at: "a" },
+      ],
+      hasMore: false,
+    };
+    const parsed = reportsSchema.parse(page);
+    expect(parsed.reports.map((row) => row.state)).toEqual([
+      "progress",
+      "ready",
+    ]);
   });
 });
 

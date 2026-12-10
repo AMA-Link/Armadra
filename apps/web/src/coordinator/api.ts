@@ -77,6 +77,19 @@ export const dispatchTaskSchema = z.object({
     })
     .optional()
     .catch(undefined),
+  // 就地换模型的记录（契约 §135），旧的在前：旧 core 没有这个字段。
+  modelChanges: z
+    .array(
+      z.object({
+        by: z.string(),
+        from: z.string().nullable(),
+        to: z.string(),
+        reason: z.string().nullable(),
+        at: z.string(),
+      }),
+    )
+    .default([])
+    .catch([]),
   // 帮手行（契约 §140）：旧 core 没有这个字段。
   helper: z
     .object({
@@ -89,6 +102,25 @@ export const dispatchTaskSchema = z.object({
 });
 
 export type DispatchTask = z.infer<typeof dispatchTaskSchema>;
+export type ModelChange = DispatchTask["modelChanges"][number];
+
+/** 报告历史一页的条数（契约 §143）。 */
+export const REPORTS_PAGE_SIZE = 10;
+
+/** 一条带编号的报告（契约 §143）；将来多出的状态当作进展，不让整页解析失败。 */
+export const numberedReportSchema = z.object({
+  ref: z.string(),
+  n: z.number(),
+  state: workItemReportSchema.shape.state.catch("progress"),
+  summary: z.string(),
+  at: z.string(),
+});
+export type NumberedReport = z.infer<typeof numberedReportSchema>;
+export const reportsSchema = z.object({
+  reports: z.array(numberedReportSchema),
+  hasMore: z.boolean(),
+});
+export type ReportsPage = z.infer<typeof reportsSchema>;
 
 const tasksSchema = z.object({ tasks: z.array(dispatchTaskSchema) });
 const taskSchema = z.object({ task: dispatchTaskSchema });
@@ -213,6 +245,9 @@ export const coordinatorKeys = {
   /** 挂在 `workflow` 之下：`workflow.*` 帧整组重读时它跟着重读。 */
   tasks: (boardId: string) =>
     [...srcPrefix(), "workflow", "tasks", boardId] as const,
+  /** 一个任务的报告历史：不挂 `workflow` 前缀，只在点「更早」时按需取。 */
+  reports: (taskId: string) =>
+    [...srcPrefix(), "workflow", "reports", taskId] as const,
   /** 汇合记录与 `tasks` 同前缀；`workflow.integration` 帧重读这一组（契约 §138.5）。 */
   integrations: (boardId: string) =>
     [...srcPrefix(), "workflow", "integrations", boardId] as const,
@@ -242,6 +277,18 @@ export const coordinatorApi = {
         { integrations: [] as IntegrationRun[] },
       )
     ).integrations,
+  /**
+   * 一个任务更早的报告，编号大的在前（契约 §143）。旧 core 没有这条 procedure：
+   * 答 `not_found`，这里不吞掉，由调用方据此收起「更早」按钮。
+   */
+  reports: async (
+    taskId: string,
+    page: { before?: number; limit?: number } = {},
+    source = activeSource(),
+  ): Promise<ReportsPage> =>
+    reportsSchema.parse(
+      await clientFor(source).coordinator.reports({ taskId, ...page }),
+    ),
   /** 打开抽屉：这块画板上协调者的回复标为已读（契约 §101.2）。 */
   readReplies: async (boardId: string, source = activeSource()) =>
     readSchema.parse(

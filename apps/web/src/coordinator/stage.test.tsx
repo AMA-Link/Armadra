@@ -31,6 +31,7 @@ function task(nodeId: string, patch: Partial<DispatchTask>): DispatchTask {
     attention: null,
     reply: null,
     pulls: [],
+    modelChanges: [],
     ...patch,
   };
 }
