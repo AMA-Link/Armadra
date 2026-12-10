@@ -21,7 +21,7 @@ afterEach(() => database.close());
 describe("0076 agent status block reason", () => {
   it("adds three nullable columns and keeps existing rows NULL", () => {
     for (const migration of migrations) {
-      if (migration.version === 75) break;
+      if (migration.version === 76) break;
       database.exec(migration.sql);
     }
     database.exec("PRAGMA foreign_keys = OFF");
@@ -31,7 +31,7 @@ describe("0076 agent status block reason", () => {
           "VALUES('n', 'w', 'claude', 0, 0, 0, 't')",
       )
       .run();
-    database.exec(migrations.find((m) => m.version === 75)?.sql ?? "");
+    database.exec(migrations.find((m) => m.version === 76)?.sql ?? "");
     for (const name of ["block_reason", "block_source", "block_resets_at"]) {
       const column = database
         .prepare(
