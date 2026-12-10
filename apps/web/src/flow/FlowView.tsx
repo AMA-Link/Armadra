@@ -5,7 +5,12 @@ import { useT } from "@/app/preferences-store";
 import { useCompactLayout } from "@/platform/layout";
 import { cn } from "@/lib/cn";
 import { Button } from "@/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/ui/sheet";
+import {
+  ResponsiveDialog,
+  ResponsiveDialogContent,
+  ResponsiveDialogDescription,
+  ResponsiveDialogTitle,
+} from "@/panels/ResponsiveDialog";
 import { FlowChart, type FlowChartProps } from "./FlowChart";
 import { FlowDialog } from "./FlowDialog";
 import { FlowInspector } from "./FlowInspector";
@@ -104,18 +109,17 @@ export function FlowView({
         {phone ? null : panel}
       </div>
       {phone && node ? (
-        <Sheet open onOpenChange={(next) => !next && select(null)}>
-          <SheetContent
-            side="bottom"
-            className="max-h-[80dvh] overflow-y-auto p-3"
-          >
-            <SheetTitle className="sr-only">{nodeTitle(node, t)}</SheetTitle>
-            <SheetDescription className="sr-only">
+        <ResponsiveDialog open onOpenChange={(next) => !next && select(null)}>
+          <ResponsiveDialogContent showCloseButton={false} className="p-3">
+            <ResponsiveDialogTitle className="sr-only">
+              {nodeTitle(node, t)}
+            </ResponsiveDialogTitle>
+            <ResponsiveDialogDescription className="sr-only">
               {t("flow.inspector")}
-            </SheetDescription>
+            </ResponsiveDialogDescription>
             {panel}
-          </SheetContent>
-        </Sheet>
+          </ResponsiveDialogContent>
+        </ResponsiveDialog>
       ) : null}
       {!bare ? (
         <FlowDialog open={open} onOpenChange={setOpen}>

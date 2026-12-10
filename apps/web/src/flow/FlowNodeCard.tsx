@@ -15,6 +15,7 @@ import { cn } from "@/lib/cn";
 import { formatDuration } from "@/lib/format";
 import { AgentAvatar } from "@/ui/agent-avatar";
 import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
 import { Spinner } from "@/ui/spinner";
 import { STATUS_PILL_TEXT } from "@/ui/status-pill";
 import type { FlowBadge, FlowMark, FlowNode } from "./model";
@@ -112,8 +113,9 @@ export function FlowNodeCard({
   const shown = compact ? [] : node.badges.slice(0, 2);
   const rest = node.badges.length - shown.length;
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
       data-slot="flow-node"
       data-flow-node={node.id}
       data-tone={node.tone}
@@ -127,7 +129,7 @@ export function FlowNodeCard({
       onDoubleClick={onOpen}
       style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
       className={cn(
-        "absolute flex min-w-0 flex-col justify-center gap-0.5 rounded-card bg-card text-left shadow-card outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "absolute h-auto min-w-0 flex-col items-stretch justify-center gap-0.5 rounded-card bg-card text-left font-normal whitespace-normal shadow-card hover:bg-card focus-visible:ring-2 focus-visible:ring-ring",
         compact ? "px-2 py-1" : "px-3 py-2",
         RING[node.tone],
         node.tone === "queued" && "flow-node-queued",
@@ -186,6 +188,6 @@ export function FlowNodeCard({
           </span>
         ) : null}
       </span>
-    </button>
+    </Button>
   );
 }
