@@ -43,6 +43,7 @@ const ALL = [
   "workflowGate",
   "result",
   "attention",
+  "cardUnconfirmed",
 ] as const;
 
 const device = (patch: Partial<PushDevice>): PushDevice => ({

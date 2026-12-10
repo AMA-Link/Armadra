@@ -18,6 +18,7 @@ const PUSH_KIND_LIST = [
   "workflowGate",
   "result",
   "attention",
+  "cardUnconfirmed",
   "deviceEndorsed",
   "test",
 ] as const satisfies readonly PushKind[];
