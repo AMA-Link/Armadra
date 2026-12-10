@@ -49,6 +49,7 @@ export type JsonObject = { [key: string]: JsonValue };
  * | `push.fcm.serviceAccountFile` | Path of the FCM service-account JSON, same reason                         |
  * | `cloud.relay`            | Whether *this* machine opens its outbound relay tunnel, and to which node      |
  * | `host.name`              | The name this machine advertises to other devices (contract §61)               |
+ * | `host.allowExecute`      | Whether this machine accepts Workers from the owner's other computers (§143)   |
  *
  * `agents.custom[]` is deliberately **not** here: a custom agent definition is
  * what the user configured, and it is meant to follow them. Only the probe
@@ -70,6 +71,8 @@ export const LOCAL_PATHS: readonly (readonly string[])[] = [
   ["ui", "locale"],
   // 这台主机报给别的设备的名字（契约 §61）。
   ["host", "name"],
+  // 允许我的其他电脑在这里运行 Worker（契约 §143）；缺省关闭。
+  ["host", "allowExecute"],
 ];
 
 /** The same paths as dotted strings, for the settings page and for tests. */

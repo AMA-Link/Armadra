@@ -77,6 +77,9 @@ export const PERMISSIONS = [
   "updates:read",
   "identity:read",
   "identity:manage",
+  // 在这台电脑上替另一台控制端运行 Worker（契约 §143）。只在 owner 的全量授权里，
+  // 不进任何分享角色，也不能被分享链接与访客兑换。
+  "host:execute",
 ] as const;
 
 export function scope(
