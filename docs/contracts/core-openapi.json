@@ -78256,6 +78256,33 @@
                             "enum": ["quota", "rate_limited", "auth"],
                             "type": "string"
                           },
+                          "triage": {
+                            "type": "object",
+                            "properties": {
+                              "class": {
+                                "enum": [
+                                  "decision",
+                                  "failure",
+                                  "review",
+                                  "stuck",
+                                  "limit",
+                                  "other"
+                                ],
+                                "type": "string"
+                              },
+                              "sourceRef": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": ["class", "sourceRef"]
+                          },
                           "report": {
                             "anyOf": [
                               {
@@ -78841,6 +78868,33 @@
                         "blockReason": {
                           "enum": ["quota", "rate_limited", "auth"],
                           "type": "string"
+                        },
+                        "triage": {
+                          "type": "object",
+                          "properties": {
+                            "class": {
+                              "enum": [
+                                "decision",
+                                "failure",
+                                "review",
+                                "stuck",
+                                "limit",
+                                "other"
+                              ],
+                              "type": "string"
+                            },
+                            "sourceRef": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": ["class", "sourceRef"]
                         },
                         "report": {
                           "anyOf": [
