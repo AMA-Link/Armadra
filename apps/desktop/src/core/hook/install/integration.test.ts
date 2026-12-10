@@ -1,4 +1,8 @@
-import { NON_INJECTED_AGENT_IDS } from "@armadra/shared";
+import {
+  AGENT_CATALOG,
+  type CatalogAgent,
+  NON_INJECTED_AGENT_IDS,
+} from "@armadra/shared";
 import {
   chmodSync,
   existsSync,
@@ -226,6 +230,73 @@ describe("the canvas integration", () => {
       expect(shape.canvasAgents.reasons).toContain("no_injection");
       expect(shape.canvasAgents.reasons).not.toContain("skill_missing");
       expect(shape.canvasAgents.reasons).not.toContain("hook_missing");
+    });
+
+    it("a catalog agent's ACP half is read through the same adapter row (contract §145)", () => {
+      const catalog = AGENT_CATALOG as CatalogAgent[];
+      const entry: CatalogAgent = {
+        id: "acp:int-fixture",
+        label: "Fixture",
+        mark: "Fx",
+        color: "#123456",
+        stage: "verified",
+        launch: { program: "armadra-int-fixture", args: [] },
+        protocol: 1,
+        cli: { checked: ">=1.0.0 <2.0.0" },
+        install: [{ kind: "detect" }],
+        docs: { install: "https://example.com/install" },
+        modes: {
+          default: {},
+          "auto-edit": null,
+          "full-auto": null,
+          plan: null,
+        },
+        verified: {
+          load: true,
+          mcp: true,
+          modes: false,
+          models: false,
+          login: false,
+          limits: false,
+          source: "fixture 1.0.0",
+        },
+      };
+      catalog.push(entry);
+      try {
+        rememberProbe({
+          agentId: entry.id,
+          launchCmd: "armadra-int-fixture",
+          version: "1.0.0",
+          status: "ok",
+          probedAt: new Date().toISOString(),
+        });
+        const bin = join(root, "catalog-bin");
+        mkdirSync(bin, { recursive: true });
+        const program = join(bin, "armadra-int-fixture");
+        writeFileSync(program, "#!/bin/sh\n", "utf8");
+        chmodSync(program, 0o755);
+        const withBin = {
+          ...options(entry.id),
+          env: env({ PATH: bin }),
+          clientMcp: () => true,
+        };
+        expect(noInjectionState(entry.id, withBin).canvasAgents.acp).toBe(
+          "available",
+        );
+        // Without a verified MCP bit the adapter row carries no canvas tools.
+        rememberProbe({
+          agentId: entry.id,
+          launchCmd: "armadra-int-fixture",
+          version: "9.0.0",
+          status: "ok",
+          probedAt: new Date().toISOString(),
+        });
+        expect(noInjectionState(entry.id, withBin).canvasAgents.acp).toBe(
+          "limited",
+        );
+      } finally {
+        catalog.splice(catalog.indexOf(entry), 1);
+      }
     });
 
     it("is what `state` answers once a built-in is not in the injected list", () => {

@@ -400,8 +400,10 @@ describe("the integration of a catalog agent", () => {
         globalWrites: [],
         canvasAgents: {
           terminal: "unavailable",
-          acp: "none",
-          reasons: ["no_terminal_driver"],
+          // 目录家的 ACP 半边按 `adapterFor` 的适配器行读（契约 §145）：
+          // 条目没核实 mcp，所以是 limited。
+          acp: "limited",
+          reasons: ["no_terminal_driver", "mcp_not_wired"],
         },
       });
     }
@@ -412,6 +414,7 @@ describe("the integration of a catalog agent", () => {
     expect(state("acp:fixture", options()).canvasAgents.reasons).toEqual([
       "cli_missing",
       "no_terminal_driver",
+      "acp_missing",
     ]);
   });
 

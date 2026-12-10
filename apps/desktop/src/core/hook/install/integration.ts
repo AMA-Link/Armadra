@@ -38,10 +38,11 @@ import {
   describe,
 } from "./shared";
 import { SKILLS_ROOT, revisionOf } from "./skills";
-import { type AcpCanvasTools, acpAdapter } from "../../acp/adapters";
+import { type AcpCanvasTools, adapterFor } from "../../acp/adapters";
 import { acpClientFeatures } from "../../acp/client";
 import { catalogAgent } from "@armadra/shared";
 import {
+  NO_CUSTOM_AGENTS,
   definition,
   resolveCatalogProgram,
   resolveCommand,
@@ -369,7 +370,7 @@ export function noInjectionState(
   const env = options.env ?? process.env;
   const entry = catalogAgent(agentId);
   const launchCmd = definition(agentId)?.launchCmd;
-  const adapter = acpAdapter(agentId);
+  const adapter = adapterFor(NO_CUSTOM_AGENTS, agentId);
   const canvasAgents = canvasAgentsOf({
     injected: false,
     // 目录家没有终端驱动，也没有注入可言（契约 §145）。
@@ -444,7 +445,7 @@ export function state(
     readLauncherMarker(options.dataDir)?.warning ??
     (agentId === "codex" ? codexHooksWarning() : undefined);
   const launchCmd = definition(agentId)?.launchCmd;
-  const adapter = acpAdapter(agentId);
+  const adapter = adapterFor(NO_CUSTOM_AGENTS, agentId);
   const canvasAgents = canvasAgentsOf({
     cliInstalled:
       launchCmd !== undefined && resolveCommand(launchCmd, env) !== undefined,
