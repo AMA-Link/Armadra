@@ -235,6 +235,56 @@ describe("the batched card", () => {
     expect(cardsDelivered()[1]).toContain("note 22");
   });
 
+  it("orders card rows by attention class, then by time, and ends rows with the source ref (§139)", async () => {
+    const add = (
+      id: string,
+      kind: "inbox" | "limited" | "stalled" | "task-done" | "attention",
+      itemId: string | null,
+    ) =>
+      recordRouterEvent(fixture.collab, {
+        id,
+        coordinatorNodeId: lead,
+        kind,
+        itemId,
+        summary: id,
+      });
+    add("inbox:o1", "inbox", null);
+    add("limited:t1:quota:aa", "limited", "t1");
+    add("stalled:t2:stalled:bb", "stalled", "t2");
+    add("task-done:t3:failed", "task-done", "t3");
+    add("attention:t4:1", "attention", "t4");
+    add("task-done:t5:done", "task-done", "t5");
+    const events = cardEvents(fixture.database, lead);
+    expect(events.map((event) => event.attention.class)).toEqual([
+      "decision",
+      "failure",
+      "stuck",
+      "limit",
+      "other",
+      "other",
+    ]);
+    // 同类（other）保持时间先后。
+    expect(events.slice(4).map((event) => event.id)).toEqual([
+      "inbox:o1",
+      "task-done:t5:done",
+    ]);
+    await pump.drain(lead);
+    const card = cardsDelivered()[0] ?? "";
+    expect(card).toContain(
+      "attention:t4:1 · t4 · attention · attention:t4:1 · #t4",
+    );
+    expect(card).toContain(
+      "limited:t1:quota:aa · t1 · limited · limited:t1:quota:aa · #t1",
+    );
+    expect(card).not.toContain("inbox:o1 · - · inbox · inbox:o1 · #");
+    expect(card.indexOf("attention:t4:1")).toBeLessThan(
+      card.indexOf("task-done:t3:failed"),
+    );
+    expect(card.indexOf("task-done:t3:failed")).toBeLessThan(
+      card.indexOf("limited:t1"),
+    );
+  });
+
   it("does not deliver when nothing is new, and waits behind queued deliveries", async () => {
     await pump.drain(lead);
     expect(cardsDelivered()).toHaveLength(0);

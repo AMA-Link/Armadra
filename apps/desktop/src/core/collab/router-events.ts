@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { loadNode } from "./nodes";
+import { type CardEvent, eventAttention } from "./router-attention";
+import { attentionRank } from "@armadra/shared";
 import { stripControl } from "./refusals";
 import { type CollabContext, nowDate } from "./service";
 
@@ -231,12 +233,13 @@ export function coordinatorsWithFresh(database: DatabaseSync): string[] {
 
 /**
  * 下一张卡片要列的事件：没提醒过的优先，不够再补提醒过但没确认的；一共不超过
- * {@link MAX_CARD_ROWS}。列出来按时间顺序。
+ * {@link MAX_CARD_ROWS}。列出来先按注意事项的类（决定 > 失败 > 审阅 > 卡住 >
+ * 额度 > 其他，契约 §139），同类按时间顺序。
  */
 export function cardEvents(
   database: DatabaseSync,
   coordinatorNodeId: string,
-): RouterEvent[] {
+): CardEvent[] {
   const rows = database
     .prepare(
       `SELECT ${COLUMNS} FROM router_events WHERE coordinator_node_id = ? AND acked_at IS NULL ` +
@@ -245,7 +248,13 @@ export function cardEvents(
     .all(coordinatorNodeId, MAX_CARD_ROWS) as unknown as Row[];
   return rows
     .map(eventOf)
-    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+    .map((event) => ({ ...event, attention: eventAttention(database, event) }))
+    .sort(
+      (a, b) =>
+        attentionRank(a.attention.class) - attentionRank(b.attention.class) ||
+        a.createdAt - b.createdAt ||
+        a.id.localeCompare(b.id),
+    );
 }
 
 /** 这些事件进了一张投出去的卡片。 */
@@ -328,8 +337,15 @@ export function pruneOpen(database: DatabaseSync, nowMs: number): number {
 /* --------------------------------- 文字 ---------------------------------- */
 
 /** 「事件 id · 工作项 id · 种类 · 一行内容」。 */
-export function eventLine(event: RouterEvent): string {
-  return [event.id, event.itemId ?? "-", event.kind, event.summary].join(" · ");
+export function eventLine(event: RouterEvent | CardEvent): string {
+  const line = [event.id, event.itemId ?? "-", event.kind, event.summary].join(
+    " · ",
+  );
+  // 卡片上的行末尾带来源编号（§139）；一行内容里已经写了的不重复。
+  const ref = "attention" in event ? event.attention.sourceRef : null;
+  return ref === null || event.summary.includes(`#${ref}`)
+    ? line
+    : `${line} · #${ref}`;
 }
 
 /** 节点的名字（用户给的标题），折成一行、限长。 */
