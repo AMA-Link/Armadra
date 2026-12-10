@@ -59,6 +59,7 @@ import {
 } from "../collab/router-replies";
 import { tierHints } from "./tier";
 import { stageOf } from "./work-items";
+import { type Triage, triageOf } from "./triage";
 import { deepLink } from "../push/triggers";
 import { forgeService } from "../forge/registry";
 import type { ForgeService } from "../forge/service";
@@ -532,6 +533,11 @@ export class WorkflowService {
   blockReasonOf(run: TaskRun): AgentBlockReason | null {
     const status = getAgentStatus(this.database, run.nodeId);
     return status?.state === "blocked" ? (status.blockReason ?? null) : null;
+  }
+
+  /** 一行的注意事项分类与来源编号（契约 §139）。 */
+  triageOf(run: TaskRun): Triage {
+    return triageOf(this.database, run, this.stageOf(run));
   }
 
   /** 一个协调者名下每个工作项的最新一条回复（契约 §101.2）。 */

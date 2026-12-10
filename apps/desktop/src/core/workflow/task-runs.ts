@@ -555,6 +555,8 @@ export function taskRowJson(
   reply: RouterReply | null = null,
   /** 成员此刻停在额度 / 限流 / 未登录上（§134）；没有就不带这个字段。 */
   blockReason: AgentBlockReason | null = null,
+  /** 注意事项分类与来源编号（§139）；不带就没有 `triage` 字段。 */
+  triage: { class: string; sourceRef: string | null } | null = null,
 ): Record<string, unknown> {
   const result = run.result as { reason?: unknown } | null;
   const reason =
@@ -578,6 +580,7 @@ export function taskRowJson(
     title: run.title,
     stage,
     ...(blockReason === null ? {} : { blockReason }),
+    ...(triage === null ? {} : { triage }),
     report: run.report,
     attention: run.attention,
     pulls: run.threads
