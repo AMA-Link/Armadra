@@ -830,7 +830,7 @@ function normalizeHost(document: JsonObject): void {
   const name = asString(next.name)?.trim();
   if (name === undefined || name.length > MAX_HOST_NAME) delete next.name;
   else next.name = name;
-  // 缺省关闭：不是布尔就删掉，不替人打开（契约 §143）。
+  // 缺省关闭：不是布尔就删掉，不替人打开（契约 §144）。
   const allow = asBool(next.allowExecute);
   if (allow === undefined) delete next.allowExecute;
   else next.allowExecute = allow;

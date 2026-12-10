@@ -228,7 +228,7 @@ Agent 在另一台执行主机的 SSH 终端里时，只有它的转录到那台
 （`core/remote/integration.ts`，见[远端画布注入](../design/remote-canvas-injection.md)）。
 
 Worker 的字节流有两种传输（`core/remote/transport.ts` 的 `WorkerTransport`，`Connection`
-只认 `WorkerLink`）：`ssh … worker --stdio`，以及**配对通道**（契约 §143）。配对通道不
+只认 `WorkerLink`）：`ssh … worker --stdio`，以及**配对通道**（契约 §144）。配对通道不
 需要 sshd：控制端用已有的配对凭据，经局域网 Gateway（钉扎 CA 的 `wss`）或端到端通道，
 升级 `GET /api/worker/link` 到对方 core；对方（`core/remote/link-host.ts`）起本机的
 `worker --stdio` 子进程并转发字节，Worker 协议不变。被控端开关 `host.allowExecute`

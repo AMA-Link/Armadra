@@ -1,5 +1,5 @@
 /**
- * 两个真 core、一条真的 Gateway TLS 链路（契约 §143）：B 是被控端（隔离数据目录，
+ * 两个真 core、一条真的 Gateway TLS 链路（契约 §144）：B 是被控端（隔离数据目录，
  * Gateway 开在回环，本地 CA），A 一侧是真的 `SourceClient` 配对出来的 owner 设备
  * 会话与真的 `PairedTransport`。走完整条路：配对 → hello 能力 → 状态（开关缺省
  * 关）→ 开关打开 → ws-ticket → `wss` 升级（钉扎 CA）→ B 起真的 Worker 子进程 →

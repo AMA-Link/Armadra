@@ -330,7 +330,7 @@ export const executionHostSchema = lazySchema(() =>
     executionHostId: z.string(),
     name: z.string(),
     kind: z.enum(["local", "ssh", "paired"]),
-    /** How the Worker is reached (contract §143); absent on rows from older cores. */
+    /** How the Worker is reached (contract §144); absent on rows from older cores. */
     transport: z.enum(["local", "ssh", "paired"]).optional(),
     /** `paired`: the client source this machine is (`p-<sourceId>` is the host id). */
     sourceId: z.string().optional(),

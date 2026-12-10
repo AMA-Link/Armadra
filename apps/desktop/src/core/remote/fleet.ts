@@ -38,7 +38,7 @@ export interface WorkerStatus {
   readonly connected: boolean;
   /** 最近一次握手成功的时间（RFC 3339）。 */
   readonly checkedAt: string;
-  /** 对方握手时报的 `process.platform` 与架构（契约 §143）；没报不出现。 */
+  /** 对方握手时报的 `process.platform` 与架构（契约 §144）；没报不出现。 */
   readonly platform?: string;
   readonly architecture?: string;
 }

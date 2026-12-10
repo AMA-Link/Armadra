@@ -1,4 +1,4 @@
--- 跨机器 Agent W1（Armadra#1104，契约 §143）：配对电脑可以开为执行主机。
+-- 跨机器 Agent W1（Armadra#1104，契约 §144）：配对电脑可以开为执行主机。
 --   host_id    执行主机 id，'p-' || source_id（满足 ssh-hosts 的 id 规则）
 --   source_id  客户端源表里那台配对电脑；源删了，这一行随之删除
 --   enabled    用作执行主机的开关；关了不删行（保留登记）

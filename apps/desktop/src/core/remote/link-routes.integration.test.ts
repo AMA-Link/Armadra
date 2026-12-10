@@ -2,7 +2,7 @@
  * 机器登记 API 与被控端路由，对着一个真的 core（隔离数据目录，回环 owner）。
  *
  * 回环上的请求没有设备身份，所以 `/api/worker/link` 在这里一律被拒：配对通道
- * 只接 owner 的配对设备会话（契约 §143）。拨号成功的那一半在 `link.test.ts`。
+ * 只接 owner 的配对设备会话（契约 §144）。拨号成功的那一半在 `link.test.ts`。
  */
 
 import { mkdtempSync, rmSync } from "node:fs";

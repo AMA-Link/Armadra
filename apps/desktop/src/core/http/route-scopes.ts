@@ -547,7 +547,7 @@ export const ROUTE_SCOPE_RULES: readonly RouteScopeRule[] = [
     read: "settings:read",
     write: "settings:write",
   },
-  // 配对通道上的 Worker（契约 §143）：全局权限 `host:execute`，owner 专有。
+  // 配对通道上的 Worker（契约 §144）：全局权限 `host:execute`，owner 专有。
   {
     pattern: /^\/api\/worker\/link(\/|$)/,
     read: "host:execute",

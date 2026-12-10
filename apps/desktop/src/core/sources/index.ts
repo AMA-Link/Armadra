@@ -76,7 +76,7 @@ export function outboundChannels(): OutboundChannels | undefined {
 
 let linkSupport: LinkSupport | undefined;
 
-/** 配对通道拨号要用的端点、对端调用与中转通道（契约 §143）；没装是 `undefined`。 */
+/** 配对通道拨号要用的端点、对端调用与中转通道（契约 §144）；没装是 `undefined`。 */
 export function sourceLinkClient(): LinkSupport | undefined {
   return linkSupport;
 }

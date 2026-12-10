@@ -277,7 +277,7 @@ describe("§60 路由门：整台 / 工作空间 / 会话", () => {
   });
 });
 
-describe("host:execute（契约 §143）", () => {
+describe("host:execute（契约 §144）", () => {
   it("不进任何分享角色，整台与工作空间两种授予都没有它", () => {
     for (const role of ["viewer", "editor", "operator", "driver"] as const) {
       for (const targetKind of ["host", "workspace"] as const) {

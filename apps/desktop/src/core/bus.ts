@@ -419,7 +419,7 @@ export interface WorkspaceEventPayloads {
     readonly endorserPrincipalId: string;
   };
   /**
-   * 一台执行主机的控制连接起落（契约 §143）；与工作空间无关，不进 outbox。
+   * 一台执行主机的控制连接起落（契约 §144）；与工作空间无关，不进 outbox。
    * `outdated` 是握手时判的「过旧」。
    */
   "host.status": {

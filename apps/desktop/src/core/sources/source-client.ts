@@ -258,7 +258,7 @@ export class SourceClient {
       : [];
   }
 
-  /** 带访问令牌的一次调用（配对通道的状态与 WS 票，契约 §143）。 */
+  /** 带访问令牌的一次调用（配对通道的状态与 WS 票，契约 §144）。 */
   async authed(
     address: SourceAddress,
     method: "GET" | "POST",

@@ -54,7 +54,7 @@ export const EPHEMERAL_EVENTS: ReadonlySet<string> = new Set([
   "devices.endorsed",
   // 契约 §99.4：二维码被兑换的通知，一次性的瞬时事件。
   "connect.used",
-  // 契约 §143：主机起落的瞬时事件，重连从机器列表补。
+  // 契约 §144：主机起落的瞬时事件，重连从机器列表补。
   "host.status",
   // 契约 §53：程序自报的状态在内存里，重连从会话列表补；进度一秒几帧，补发
   // 过去的进度只会让节点头倒着跑。

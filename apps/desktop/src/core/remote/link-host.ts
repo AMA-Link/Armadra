@@ -1,5 +1,5 @@
 /**
- * 被控端：`GET /api/worker/link`（契约 §143）。
+ * 被控端：`GET /api/worker/link`（契约 §144）。
  *
  * 控制端用已有的配对凭据升级一条 WebSocket 到这里；准入之后本机起一个
  * `worker --stdio` 子进程，把套接字与子进程的 stdio 接在一起。Worker 协议不

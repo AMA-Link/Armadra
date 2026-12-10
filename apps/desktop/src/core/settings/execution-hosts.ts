@@ -112,7 +112,7 @@ function view(
   };
 }
 
-/** 一台配对电脑，机器列表里的一行（契约 §143）。 */
+/** 一台配对电脑，机器列表里的一行（契约 §144）。 */
 function pairedView(
   entry: PairedEntry,
   counts: ReadonlyMap<string, number>,

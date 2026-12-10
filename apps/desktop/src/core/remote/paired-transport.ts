@@ -1,5 +1,5 @@
 /**
- * 配对传输：用已有的配对凭据拨一条到对方 core 的 WebSocket（契约 §143）。
+ * 配对传输：用已有的配对凭据拨一条到对方 core 的 WebSocket（契约 §144）。
  *
  *  1. 端点：`SourcesService.workerEndpoint` 给地址与会话（直连的 Gateway 地址
  *     或中转的端到端通道，信任锚指纹跟着那条路）；

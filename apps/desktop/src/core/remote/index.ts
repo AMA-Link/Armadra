@@ -174,7 +174,7 @@ export function install(context: CoreContext): RemoteDomain {
   // 每台主机两条连接：控制连接（文件、Git、资源、监听）与语言连接。两者的推送
   // 与起落都交给同一个事件口，各域按 `channel` 取自己的那部分。
   const hostStatus = (hostId: string, online: boolean): void => {
-    // 工作空间无关的广播（契约 §143）：节点头据此刷新机器标识。
+    // 工作空间无关的广播（契约 §144）：节点头据此刷新机器标识。
     context.bus.emit("workspace.event", {
       workspaceId: "",
       event: {

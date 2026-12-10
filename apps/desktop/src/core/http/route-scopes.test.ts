@@ -309,7 +309,7 @@ describe("补全计划新面的 scope", () => {
   });
 });
 
-describe("配对通道上的 Worker（契约 §143）", () => {
+describe("配对通道上的 Worker（契约 §144）", () => {
   it("链路与状态都要全局权限 host:execute", () => {
     const router = new Router();
     for (const path of ["/api/worker/link", "/api/worker/link/state"]) {

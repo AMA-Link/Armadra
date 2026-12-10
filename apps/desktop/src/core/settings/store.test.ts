@@ -131,7 +131,7 @@ describe("the local split", () => {
     expect(isLocal("ui.locale")).toBe(true);
     // 这台主机报给别的设备的名字（契约 §61）。
     expect(isLocal("host.name")).toBe(true);
-    // 允许我的其他电脑在这里运行 Worker（契约 §143）：只对这台机器成立。
+    // 允许我的其他电脑在这里运行 Worker（契约 §144）：只对这台机器成立。
     expect(isLocal("host.allowExecute")).toBe(true);
     expect(localPaths()).toHaveLength(14);
   });

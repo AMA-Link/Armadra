@@ -1092,7 +1092,7 @@ export const ROUTES: readonly RouteEntry[] = [
     surface: "runtime",
     implemented: true,
   },
-  // 配对电脑开为执行主机（契约 §143）。必须排在 `{hostId}` 之前：表是按顺序
+  // 配对电脑开为执行主机（契约 §144）。必须排在 `{hostId}` 之前：表是按顺序
   // 匹配的，`paired` 不是一个主机 id。
   {
     path: "/api/execution-hosts/paired",
@@ -1106,7 +1106,7 @@ export const ROUTES: readonly RouteEntry[] = [
     surface: "runtime",
     implemented: true,
   },
-  // 被控端：配对通道上的 Worker（契约 §143）。`/link` 是 WebSocket 升级。
+  // 被控端：配对通道上的 Worker（契约 §144）。`/link` 是 WebSocket 升级。
   {
     path: "/api/worker/link",
     methods: ["GET"],
