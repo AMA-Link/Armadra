@@ -16,7 +16,9 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { type IncomingHttpHeaders, request as httpRequest } from "node:http";
+import type { DatabaseSync } from "node:sqlite";
 import { hostname } from "node:os";
+import { posix, win32 } from "node:path";
 import { parse as parseEndpoint } from "../hook/endpoint";
 import { issueNodeToken } from "../hook/tokens";
 import {
@@ -26,7 +28,9 @@ import {
   remoteClientBin,
   remoteIntegrationFiles,
   remoteInjectionReady,
+  remoteMaterialization,
   shimDirectory,
+  targetOf,
 } from "../hook/install/remote";
 import {
   agentHostBundle,
@@ -34,7 +38,11 @@ import {
 } from "../hook/install/shared";
 import { hookEndpointFile } from "../paths";
 import type { RemoteChannel, RemoteListener, RemotePushEvent } from "./execute";
-import { INTEGRATION_V2_CAPABILITY } from "./operations";
+import {
+  INTEGRATION_V2_CAPABILITY,
+  INTEGRATION_V3_CAPABILITY,
+} from "./operations";
+import { sshHostOfNode } from "../terminal/ssh-host";
 
 type EnvPairs = readonly (readonly [string, string])[];
 
@@ -73,6 +81,12 @@ export interface RemoteIntegrationOptions {
     hostId: string,
     capability: string,
   ) => boolean | undefined;
+  /**
+   * 这个节点分派在哪台执行主机上（`undefined`：不在任何执行主机上）。远端的
+   * Hook 中继请求只能作用于分派到**这条链路的主机**的节点：目标机被攻破，也不能
+   * 冒充本机或别的主机上的节点（设计 §3.9）。
+   */
+  readonly nodeHost: (nodeId: string) => string | undefined;
   /** 断线后隔多久自己重连；测试调短。 */
   readonly reconnectMs?: number;
   readonly log?: (message: string, fields: Record<string, unknown>) => void;
@@ -163,7 +177,7 @@ export class RemoteIntegration implements RemoteListener {
     const prepared = await this.node(hostId, env);
     if (prepared === undefined) return undefined;
     return {
-      client: remoteClientBin(prepared.site.root),
+      client: remoteClientBin(prepared.site.root, targetOf(prepared.site)),
       env: prepared.env,
       root: prepared.site.root,
     };
@@ -210,14 +224,18 @@ export class RemoteIntegration implements RemoteListener {
     bundle: string,
   ): Promise<RemoteIntegrationSite> {
     const site = await this.site(hostId, state);
-    const files = remoteIntegrationFiles(
-      site,
-      bundle,
-      (this.options.amaHostBundle ?? readAmaHostBundle)(),
-    );
+    const ama = (this.options.amaHostBundle ?? readAmaHostBundle)();
+    const files = remoteIntegrationFiles(site, bundle, ama);
     const print = fingerprint(files);
     if (state.synced !== print) {
       await this.sync(hostId, files);
+      // win32：`.exe` 副本、启动器与垫片由 Worker 在本机做（二进制不跨机同步）。
+      const materialization = remoteMaterialization(site, bundle, ama);
+      if (materialization !== undefined) {
+        await this.options.call(hostId, "integration.materialize", {
+          ...materialization,
+        });
+      }
       state.synced = print;
     }
     state.outdated =
@@ -253,16 +271,31 @@ export class RemoteIntegration implements RemoteListener {
     const answer = (await this.options.call(hostId, "integration.locate", {
       controlId: this.controlId,
       version: this.options.version.replace(/[^A-Za-z0-9._-]/gu, "_"),
-    })) as RemoteIntegrationSite & { platform?: string };
-    if (answer.platform === "win32") {
-      throw new Error("The execution host is not POSIX");
+    })) as RemoteIntegrationSite;
+    const windows = answer.platform === "win32";
+    if (
+      windows &&
+      (answer.pipe === undefined ||
+        this.options.capability?.(hostId, INTEGRATION_V3_CAPABILITY) === false)
+    ) {
+      // 旧 Worker 不认 win32：没有管道、没有 `integration.materialize`。
+      throw new Error(
+        "The Worker on this Windows host is too old for canvas injection",
+      );
     }
     const site: RemoteIntegrationSite = {
       root: answer.root,
       node: answer.node,
-      socket: answer.socket,
       endpointFile: answer.endpointFile,
       tokenDir: answer.tokenDir,
+      ...(windows ? { platform: "win32" } : {}),
+      ...(answer.socket === undefined ? {} : { socket: answer.socket }),
+      ...(answer.pipe === undefined ? {} : { pipe: answer.pipe }),
+      ...(answer.launchExe === undefined
+        ? {}
+        : { launchExe: answer.launchExe }),
+      ...(answer.hookExe === undefined ? {} : { hookExe: answer.hookExe }),
+      ...(answer.electron === true ? { electron: true } : {}),
     };
     state.site = site;
     return site;
@@ -317,7 +350,18 @@ export class RemoteIntegration implements RemoteListener {
   private async listen(hostId: string, state: HostState): Promise<void> {
     state.listening ??= (async () => {
       const site = await this.site(hostId, state);
-      await this.options.call(hostId, "hook.listen", { socket: site.socket });
+      await this.options.call(
+        hostId,
+        "hook.listen",
+        site.pipe !== undefined
+          ? // win32：管道名与端点文件的位置；relayKey 由 Worker 生成，不经过这里。
+            {
+              pipe: site.pipe,
+              endpointFile: site.endpointFile,
+              tokenDir: site.tokenDir,
+            }
+          : { socket: site.socket },
+      );
     })().catch((failure: unknown) => {
       state.listening = undefined;
       throw failure;
@@ -375,6 +419,30 @@ export class RemoteIntegration implements RemoteListener {
     }
   }
 
+  /**
+   * 这条中继请求能不能交给本机 Hook 服务：它作用的节点必须正好分派在这条链路的
+   * 主机上。执行主机只是替控制端跑进程——令牌与节点 id 都由它那边的进程带来，
+   * 一台被攻破的主机可以编出任何 `nodeId`，所以归属由控制端按自己的库判定，不信
+   * 请求里的任何声明。不作用于节点的请求只放行 `GET /verify`。拒绝时答原因（不含
+   * 令牌），并记一条日志。
+   */
+  private refusal(hostId: string, event: RemotePushEvent): string | undefined {
+    const nodeId = relayedNodeId(event);
+    if (nodeId === "verify") return undefined;
+    const owner =
+      nodeId === undefined ? undefined : this.options.nodeHost(nodeId);
+    if (nodeId !== undefined && owner === hostId) return undefined;
+    this.options.log?.(
+      "refused a relayed hook request for a node that is not on this host",
+      {
+        hostId,
+        ...(nodeId === undefined ? {} : { nodeId }),
+        ...(owner === undefined ? {} : { ownerHostId: owner }),
+      },
+    );
+    return "The node is not placed on this execution host";
+  }
+
   /** 把一条中继请求交给本机 Hook 服务，再把答复送回 Worker。 */
   private async forward(hostId: string, event: RemotePushEvent): Promise<void> {
     const relayId = event.relayId;
@@ -382,11 +450,19 @@ export class RemoteIntegration implements RemoteListener {
     let status = 502;
     let headers: [string, string][] = [];
     let body: Buffer = Buffer.alloc(0);
+    const refusal = this.refusal(hostId, event);
     const endpoint = (
       this.options.hookEndpoint ??
       (() => readLocalEndpoint(this.options.dataDir))
     )();
-    if (endpoint !== undefined) {
+    if (refusal !== undefined) {
+      status = 403;
+      headers = [["content-type", "application/json"]];
+      body = Buffer.from(
+        JSON.stringify({ code: "forbidden", message: refusal }),
+        "utf8",
+      );
+    } else if (endpoint !== undefined) {
       try {
         ({ status, headers, body } = await forwardTo(endpoint, event));
       } catch {
@@ -409,13 +485,63 @@ export class RemoteIntegration implements RemoteListener {
   }
 }
 
+/**
+ * 一条中继请求声称作用于哪个节点：JSON 体里的 `nodeId`（Hook 上报、协作动词、
+ * 模组问候、凭据）或查询串里的 `nodeId`（节点概览）。`"verify"` 是不作用于节点的
+ * 健康探测；认不出来答 `undefined`。
+ */
+function relayedNodeId(event: RemotePushEvent): string | undefined {
+  const target = typeof event.path === "string" ? event.path : "/";
+  const method = typeof event.method === "string" ? event.method : "GET";
+  const [path = "/", query = ""] = target.split("?", 2);
+  if (method === "GET" && path === "/verify") return "verify";
+  const fromQuery = new URLSearchParams(query).get("nodeId");
+  if (fromQuery !== null && fromQuery !== "") return fromQuery;
+  if (typeof event.body !== "string" || event.body === "") return undefined;
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(event.body, "base64").toString("utf8"),
+    ) as { nodeId?: unknown } | null;
+    const nodeId = parsed?.nodeId;
+    return typeof nodeId === "string" && nodeId !== "" ? nodeId : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 节点分派在哪台执行主机上：节点数据里的 `ssh.hostId`，或配对主机的
+ * `host.hostId`（设计 §3.4）。节点不存在、库读不了都答 `undefined`。
+ */
+export function nodeHostOfNode(
+  database: DatabaseSync,
+  nodeId: string,
+): string | undefined {
+  const ssh = sshHostOfNode(database, nodeId);
+  if (ssh !== undefined) return ssh;
+  try {
+    const row = database
+      .prepare(
+        "SELECT json_extract(data_json, '$.host.hostId') AS host_id FROM nodes WHERE id = ?",
+      )
+      .get(nodeId) as { host_id?: unknown } | undefined;
+    const hostId = row?.host_id;
+    return typeof hostId === "string" && hostId !== "" ? hostId : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function tokenFile(
   site: RemoteIntegrationSite,
   nodeId: string,
   token: string,
 ): RemoteFile {
   return {
-    path: `${site.tokenDir}/${nodeId}`,
+    path: (site.platform === "win32" ? win32 : posix).join(
+      site.tokenDir,
+      nodeId,
+    ),
     content: token,
     mode: 0o600,
     sha256: createHash("sha256").update(token, "utf8").digest("hex"),
@@ -436,7 +562,7 @@ export function remoteEnvironment(
   forwarded.push(
     ["ARMADRA_ENDPOINT_FILE", site.endpointFile],
     ["ARMADRA_HOOK_TIMEOUT_MS", REMOTE_HOOK_TIMEOUT_MS],
-    ["ARMADRA_SHIMS", shimDirectory(site.root)],
+    ["ARMADRA_SHIMS", shimDirectory(site.root, targetOf(site))],
   );
   return forwarded;
 }
