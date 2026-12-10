@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  type WorkItemDelivery,
   WORK_ITEM_REPORT_STATES,
   WORK_ITEM_STAGES,
   type WorkItemReportState,
@@ -14,6 +15,14 @@ import {
   stageOf,
   stageRank,
 } from "../../workflow/work-items";
+import {
+  accepted,
+  checkDelivery,
+  declaresDelivery,
+  recordDelivery,
+  rejected,
+  rejection,
+} from "../delivery/checks";
 import { type Caller, loadNode } from "../nodes";
 import {
   nodeName,
@@ -146,12 +155,12 @@ function defaultItem(database: DatabaseSync, caller: Caller): TaskRun {
 }
 
 /** `canvas report` */
-export function report(
+export async function report(
   context: CollabContext,
   caller: Caller,
   args: Args,
   pull?: ResolvedPull,
-): Outcome {
+): Promise<Outcome> {
   const state = args.text("state");
   if (
     state === undefined ||
@@ -173,6 +182,22 @@ export function report(
     wanted === undefined
       ? defaultItem(context.database, caller)
       : ownItem(context.database, caller, wanted);
+  // 交付校验（契约 §135）：只有声明了要求的工作项报 `ready` 时才核对；不过就拒收，
+  // 报告与绑定都不写，只把这次的结果记进 `delivery_json`。
+  let delivery: WorkItemDelivery | undefined;
+  if (state === "ready" && declaresDelivery(item)) {
+    const checked = await checkDelivery(context, item, {
+      via: "report",
+      text: summary,
+    });
+    if (!checked.accepted) {
+      const refused = rejected(item, checked);
+      recordDelivery(context.database, item.taskId, refused);
+      publishTask(context.database, context.publish, item.taskId);
+      throw rejection(item, refused);
+    }
+    delivery = accepted(item, checked);
+  }
   // `--pr`：这个工作项自己开的 PR，绑上之后 core 去读它的评审、评论、CI 与合并
   // （契约 §103）。先绑后记：绑不上（线程满了）整条报告拒绝，不留下半件事。
   let bound = false;
@@ -201,6 +226,9 @@ export function report(
     attention,
     nowMs: nowDate(context).getTime(),
   });
+  if (delivery !== undefined) {
+    recordDelivery(context.database, item.taskId, delivery);
+  }
   const stage = stageOf(context.database, updated, nowSeconds(context));
   const loud =
     LOUD_STATES.has(state as WorkItemReportState) || action !== undefined;
@@ -235,6 +263,15 @@ export function report(
       stage,
       attention: updated.attention,
       notified,
+      ...(delivery === undefined
+        ? {}
+        : {
+            delivery: {
+              accepted: true,
+              checks: delivery.checks,
+              warnings: delivery.warnings,
+            },
+          }),
       ...(pull === undefined
         ? {}
         : { pull: { repo: pull.repo, number: pull.number, bound } }),
