@@ -6860,3 +6860,50 @@ HTTP 409，`code: "delivery_rejected"`，`detail`：`{ item, accepted: false, ch
 ### 136.7 文本
 
 `SKILLS_REVISION` 加一：主技能「工作项与报告」加「先提交，再报告；被拒后按逐项结果修好再报；`STATUS: failed` 不核对」，「成员怎么结束的」加 `unreported` 的新含义；`wait`、`report` 的动词说明各加一句。
+
+## 137. 按编号引用：报告编号、引用校验、读取许可与读取指针（`#1125`，总 Issue `#1126`）
+
+迁移 `0078_work_item_references.sql`：新表 `work_item_reports(task_id, n, state, summary, at)`（主键 `(task_id, n)`，随工作项删除）与 `collab_ref_grants(ref, grantee_node_id, granted_by_node_id, created_at, expires_at)`（主键 `(ref, grantee_node_id)`，随接收方节点删除）。拒绝码 snake_case：`ref_not_found`（404）、`ref_gone`（410）、`too_many_refs`（400）。事件没有引用编号（事件 id 只用于 `ack --event`）；注意事项排序归后续批次。
+
+### 137.1 编号
+
+| 实体     | 写法                | 存放                                                                              |
+| -------- | ------------------- | --------------------------------------------------------------------------------- |
+| 工作项   | `#<工作项 id>`      | `workflow_task_runs.task_id`                                                      |
+| 报告     | `#<工作项 id>:r<n>` | `work_item_reports`，`n` 每项从 1 自增，每项最多留 200 条（旧的先删，`n` 不回收） |
+| 交回     | `#<工作项 id>:h`    | `handback_json`（每项一次）                                                       |
+| 信箱消息 | `#m<序号>`          | `agent_mailbox.sequence`（24 小时过期；回执与 `ask` 记录不可引用）                |
+
+解析次序：整个词是存在的工作项 id → 工作项；否则末尾 `:r<数字>` / `:h` → 报告 / 交回；否则 `m<数字>` → 信箱消息。词末的句读（`.` `_` `:` `-`）从长到短逐个剥。工作项 id 里本来就可以有 `:`。
+
+`report` 在记下报告（交付校验通过之后；被拒的 409 `delivery_rejected` 不落库）的同一次调用里给它编号：答复 `result` 多 `ref`（`<工作项 id>:r<n>`），句子写「编号 #…」，给协调者的 `report` / `attention` 事件一行末尾带 ` #<ref>`。`post` 的答复多 `ref`（`m<序号>`），`inbox` 每条消息多 `ref`。任务行里的 `reports_json`（最近 20 条）不变。
+
+### 137.2 校验
+
+入口（都在入队 / 落库之前）：`send`、`open-agent --task`、`team` 各成员任务、`post --body`、`reply --body`。
+
+- 带类型的形状（`:r<n>`、`:h`、`m<n>`）：不存在、已过期、或调用者看不到 → 404 `ref_not_found`，三种同一个答复（不泄露存在与否），整条拒绝，什么都不入队、不建节点；`detail.refs` 列出认不出的词。
+- 裸词：是调用者看得到的工作项 → 当引用；否则当普通文字放行（GitHub 的 `#123`）。
+- 严格参数 `--ref <编号>`（可重复，可带 `#`；`send`、`post`、`reply`、`open-agent`）：任何认不出或看不到的都 `ref_not_found`；不在正文里的会补在正文末尾（`#<编号>`），所以仍受 2000 字上限。
+- 一条正文（含 `--ref`）最多 8 个引用，多了 400 `too_many_refs`。
+- **看得到**：工作项 / 报告 / 交回——调用者是那一行的 `coordinator_node_id` 或 `node_id`；信箱消息——调用者是来源或收件人。靠许可读到的**不算**看得到（许可不可再转）。
+- 点名转发（§93.4）：人对协调者说 `#<id>:r<n>` / `#<id>:h` 算点名了工作项 `<id>`；`#m<序号>` 不触发点名。
+
+### 137.3 许可与读取
+
+- 校验通过后给**接收方节点**写 `collab_ref_grants`（已存在就延长），有效期 7 天；`send`（入队前，整件事失败时撤回这一次新建的）、`post`（落库后）、`reply`、`open-agent` / `team`（节点建好后）各自写。出队泵每 60 秒清扫过期许可。
+- `canvas items --id <编号>`：工作项 → 与 `--item` 同一份单项详情；报告 → `{ ref, item, title, node, nodeTitle, state, summary, at }`；交回 → `{ ref, item, title, node, nodeTitle, reason, at }`。
+- `canvas inbox --id <m序号 | 消息 id>`：`{ ref, sequence, id, from, key, body, createdAt, trust }`，**不确认**、不受未读过滤。
+- 判定：自己看得到，或有未过期的许可；否则 404 `ref_not_found`。消息已过期 / 被清而读取者持有许可：410 `ref_gone`，提示请转交者重发原文。
+
+### 137.4 读取指针
+
+投递时（`collab/worker-brief.ts::briefedBody`，在 worker 前缀之后、组装信封之前）在正文末尾附一行固定英文，只列**目标节点持有许可**的、正文里写到的引用：
+
+`Refs (read on demand, do not ask the sender to paste): #m412 → armadra-hook canvas inbox --id m412 · #t7f3:r2 → armadra-hook canvas items --id t7f3:r2`
+
+不展开任何正文。库里与队列里存的仍是原文，重试不重复，指针行不占 2000 字上限。`post` 没有投递：`inbox` 列出的消息在正文引用了读者有许可的编号时多 `refs: [...]` 与 `pointer`（同一行）。工作流便签的投递（来源是控制器）不解析引用。
+
+### 137.5 文本
+
+`SKILLS_REVISION` 加一（32）：`worker` 参考加「引用编号」一节，主技能一行指向它；ama 指令加一句；MCP 动词表给 `post` / `send` / `reply` / `open-agent` 加 `ref`，给 `items` / `inbox` 加 `id`。
