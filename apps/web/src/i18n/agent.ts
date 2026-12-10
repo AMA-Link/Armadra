@@ -21,6 +21,9 @@ const zh = {
   "agent.recycle": "回收会话",
   "agent.model": "模型",
   "agent.modelDefault": "CLI 默认",
+  "agent.modelSwitchNow": "立即切换",
+  "agent.modelSwitched": "已切换到 {model}",
+  "agent.modelSwitchFailed": "切换模型失败",
   "agent.modelQueued": "下一次启动使用 {model}；当前会话不受影响。",
 
   /* 程序自报（契约 §53）：进度跟在胶囊后面。胶囊文案在 `status.*`。 */
@@ -61,6 +64,9 @@ const en: Record<keyof typeof zh, string> = {
   "agent.recycle": "Recycle session",
   "agent.model": "Model",
   "agent.modelDefault": "CLI default",
+  "agent.modelSwitchNow": "Switch now",
+  "agent.modelSwitched": "Switched to {model}",
+  "agent.modelSwitchFailed": "Could not switch the model",
   "agent.modelQueued":
     "The next session will use {model}. The running one is unaffected.",
 

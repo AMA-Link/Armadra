@@ -10,6 +10,7 @@ import {
 import { requestGitUncommitted } from "@/panels/git/focus";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "@/ui/toast";
+import { errorCode, runtimeApi } from "@/api/client";
 
 import { Badge } from "@/ui/badge";
 import { IconButton } from "@/ui/icon-button";
@@ -220,6 +221,22 @@ export function TerminalNode({ id, node, selected, collapsed }: NodeBodyProps) {
       );
     },
     [agent, id, t],
+  );
+
+  // 立即换：同一个会话退出后带新模型接回（契约 §135），只在有会话时给。
+  const switchNow = React.useCallback(
+    (model: string) => {
+      if (!workspaceId) return;
+      void runtimeApi
+        .switchModel(workspaceId, id, model)
+        .then(() => toast.info(t("agent.modelSwitched", { model })))
+        .catch((error: unknown) =>
+          toast.error(t("agent.modelSwitchFailed"), {
+            description: errorCode(error) ?? undefined,
+          }),
+        );
+    },
+    [workspaceId, id, t],
   );
 
   /*
@@ -749,6 +766,27 @@ export function TerminalNode({ id, node, selected, collapsed }: NodeBodyProps) {
                 )}
               </DropdownMenuItem>
             ))}
+            {sessionId !== null && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    {t("agent.modelSwitchNow")}
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="w-60 max-w-[calc(100vw-24px)]">
+                    {models.map((model) => (
+                      <DropdownMenuItem
+                        key={model.id}
+                        disabled={agent.model === model.id}
+                        onSelect={() => switchNow(model.id)}
+                      >
+                        {model.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              </>
+            )}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
       )}

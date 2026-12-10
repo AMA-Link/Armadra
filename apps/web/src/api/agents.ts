@@ -138,6 +138,13 @@ export const agentsApiFor = (rpc: (source?: Source) => ArmadraClient) => ({
     boardId: string,
   ): Promise<{ fromBoardId: string; toBoardId: string; nodeIds: string[] }> =>
     rpc().agents.pinSession({ workspaceId, nodeId, boardId }),
+  /** 就地换模型：同一个会话接回，不重发任务（契约 §135.1）。 */
+  switchModel: async (
+    workspaceId: string,
+    nodeId: string,
+    model: string,
+  ): Promise<{ from: string | null; to: string; unchanged?: boolean }> =>
+    rpc().agents.switchModel({ workspaceId, nodeId, model }),
   /** 画布上的会话连同它那一组收回会话板。 */
   unpinSession: async (
     workspaceId: string,
