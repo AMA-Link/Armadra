@@ -1,11 +1,14 @@
-import type {
-  AgentBlockReason,
-  AgentStallKind,
-  AgentState,
-  CanvasEdge,
-  CanvasNode,
-  WorkItemDelivery,
-  WorkItemStage,
+import {
+  type AgentBlockReason,
+  type AgentStallKind,
+  type AgentState,
+  type AttentionClass,
+  type CanvasEdge,
+  type CanvasNode,
+  type WorkItemDelivery,
+  type WorkItemStage,
+  attentionClass,
+  attentionRank,
 } from "@armadra/shared";
 
 import type { StatusTone } from "@/ui/status-pill";
@@ -51,6 +54,12 @@ export interface MemberDelivery {
 }
 
 export interface DispatchMember {
+  /** 注意事项的类（契约 §139）与来源编号；抽屉按类排序。 */
+  readonly attention: AttentionClass;
+  readonly sourceRef: string | null;
+  /** 最近一条报告与待决问题：点来源编号展开的内容。 */
+  readonly report: DispatchTask["report"];
+  readonly question: string | null;
   readonly nodeId: string;
   readonly title: string;
   readonly agentId: string;
@@ -269,7 +278,19 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
     const node = byId.get(task.nodeId);
     if (!node) continue;
     const status = memberStatus(task, states[node.id]);
+    const mark = markOf(node.id, status);
+    const limit = limitOf(task.blockReason ?? limits[node.id], status);
     members.push({
+      attention: attentionClass({
+        stage: task.stage,
+        blockReason: limit.blockReason,
+        stalled: mark.stalled,
+        handback: task.triage?.sourceRef?.endsWith(":h") === true,
+        taskStatus: task.status,
+      }),
+      sourceRef: task.triage?.sourceRef ?? null,
+      report: task.report,
+      question: task.attention?.question ?? null,
       nodeId: node.id,
       title: node.title,
       agentId: agentOf(node) || task.runnerId,
@@ -292,7 +313,16 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
     if (!node || node.type !== "terminal") continue;
     seen.add(node.id);
     const status = liveStatus(states[node.id]);
+    const mark = markOf(node.id, status);
+    const limit = limitOf(limits[node.id], status);
     members.push({
+      attention: attentionClass({
+        blockReason: limit.blockReason,
+        stalled: mark.stalled,
+      }),
+      sourceRef: null,
+      report: null,
+      question: null,
       nodeId: node.id,
       title: node.title,
       agentId: agentOf(node),
@@ -309,9 +339,10 @@ export function buildDispatch(input: DispatchInput): DispatchModel {
     });
   }
 
-  // 要人处理的排在前面；其余保持分派的先后（排序是稳定的）。
+  // 先看哪一个（契约 §139）：决定 > 失败 > 审阅 > 卡住 > 额度 > 其他；同类保持
+  // 分派的先后（排序是稳定的）。
   members.sort(
-    (a, b) => Number(isPersonStage(b.stage)) - Number(isPersonStage(a.stage)),
+    (a, b) => attentionRank(a.attention) - attentionRank(b.attention),
   );
 
   const linked = new Set<string>();

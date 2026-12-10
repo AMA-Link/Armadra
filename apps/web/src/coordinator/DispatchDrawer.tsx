@@ -297,6 +297,9 @@ function MemberRow({
           }
           spinning={member.status.tone === "working"}
         />
+        {member.attention !== "other" ? (
+          <AttentionLine member={member} />
+        ) : null}
         {member.pulls.length > 0 ? (
           <div className="flex flex-wrap gap-x-2" data-slot="dispatch-pulls">
             {member.pulls.map((pull) =>
@@ -380,6 +383,69 @@ function MemberRow({
         </ItemActions>
       ) : null}
     </Item>
+  );
+}
+
+/** 注意事项的类与来源编号；点编号展开那一条报告（交回没有正文，只显示编号）。 */
+function AttentionLine({ member }: { member: DispatchMember }) {
+  const t = useT();
+  const [open, setOpen] = React.useState(false);
+  const { sourceRef, report, question } = member;
+  const text =
+    sourceRef !== null && sourceRef.includes(":r")
+      ? [report?.summary, question].filter(Boolean).join(" · ")
+      : "";
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      data-slot="dispatch-attention"
+      data-attention={member.attention}
+    >
+      <div className="flex flex-wrap items-center gap-1">
+        <Badge
+          variant="secondary"
+          size="sm"
+          data-slot="dispatch-attention-class"
+        >
+          {t(`coordinator.attention.${member.attention}`)}
+        </Badge>
+        {sourceRef !== null ? (
+          text !== "" ? (
+            <CollapsibleTrigger asChild>
+              <Button
+                variant="link"
+                size="xs"
+                className="h-auto p-0 text-meta"
+                aria-label={t("coordinator.attention.source", {
+                  ref: `#${sourceRef}`,
+                })}
+                data-slot="dispatch-attention-ref"
+              >
+                #{sourceRef}
+              </Button>
+            </CollapsibleTrigger>
+          ) : (
+            <span
+              className="text-meta text-muted-foreground"
+              data-slot="dispatch-attention-ref"
+            >
+              #{sourceRef}
+            </span>
+          )
+        ) : null}
+      </div>
+      {text !== "" ? (
+        <CollapsibleContent>
+          <p
+            className="mt-1 min-w-0 break-words text-meta text-muted-foreground"
+            data-slot="dispatch-attention-text"
+          >
+            {text}
+          </p>
+        </CollapsibleContent>
+      ) : null}
+    </Collapsible>
   );
 }
 

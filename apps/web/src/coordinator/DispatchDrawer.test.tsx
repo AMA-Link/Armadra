@@ -232,9 +232,10 @@ describe("buildDispatch", () => {
         member.retryable,
       ]),
     ).toEqual([
+      // 失败的行先看（契约 §139），其余保持分派的先后。
+      ["文档", "failed", 60_000, true],
       ["src/x", "done", 12 * 60_000, false],
       ["src/y", "attention", 4 * 60_000, false],
-      ["文档", "failed", 60_000, true],
     ]);
     expect(model.summaries).toEqual([{ nodeId: ID.sticky, title: "审查结论" }]);
     expect(memberCount(ID.lead, NODES, EDGES)).toBe(3);
@@ -286,10 +287,84 @@ describe("工作项阶段（契约 §90）", () => {
     expect(
       built.members.map((member) => [member.title, member.status.label]),
     ).toEqual([
-      ["src/y", "coordinator.stage.review"],
       ["文档", "coordinator.stage.answer"],
+      ["src/y", "coordinator.stage.review"],
       ["src/x", "coordinator.status.working"],
     ]);
+  });
+
+  it("六类注意事项按决定 > 失败 > 审阅 > 卡住 > 额度 > 其他排，同类保持分派先后（契约 §139）", () => {
+    const ids = Array.from(
+      { length: 7 },
+      (_, index) => `00000000-0000-4000-8000-0000000002${index}0`,
+    );
+    const nodes = [
+      NODES[0]!,
+      ...ids.map((id, index) => terminal(id, `m${index}`, "codex")),
+    ];
+    const edges = ids.map(supervises);
+    const at = (index: number) =>
+      new Date(Date.parse(AT) + index * 1000).toISOString();
+    const row = (index: number, patch: Partial<DispatchTask>) =>
+      task(ids[index]!, "codex", {
+        taskId: `t${index}`,
+        startedAt: at(index),
+        ...patch,
+      });
+    const built = buildDispatch({
+      coordinatorId: ID.lead,
+      nodes,
+      edges,
+      tasks: [
+        row(0, { stage: "working" }),
+        row(1, { stage: "person/blocked", blockReason: "quota" }),
+        row(2, { stage: "person/blocked" }),
+        row(3, { stage: "person/review" }),
+        row(4, { stage: "person/failed", status: "failed" }),
+        row(5, { stage: "person/answer" }),
+        row(6, { stage: "person/review" }),
+      ],
+      states: {},
+      now: NOW,
+    });
+    expect(
+      built.members.map((member) => [member.title, member.attention]),
+    ).toEqual([
+      ["m5", "decision"],
+      ["m4", "failure"],
+      ["m3", "review"],
+      ["m6", "review"],
+      ["m2", "stuck"],
+      ["m1", "limit"],
+      ["m0", "other"],
+    ]);
+  });
+
+  it("点来源编号展开那一条报告", () => {
+    const built = buildDispatch({
+      coordinatorId: ID.lead,
+      nodes: NODES,
+      edges: EDGES,
+      tasks: [
+        task(ID.codex, "codex", {
+          stage: "person/review",
+          triage: { class: "review", sourceRef: "sess:codex:r3" },
+          report: { state: "ready", summary: "改完了", at: AT },
+        }),
+      ],
+      states: {},
+      now: NOW,
+    });
+    render(
+      <TestProviders>
+        <DispatchView model={built} />
+      </TestProviders>,
+    );
+    expect(screen.queryByText("改完了")).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "展开 #sess:codex:r3" }),
+    );
+    expect(screen.getByText("改完了")).toBeTruthy();
   });
 
   it("运行中的行按阶段细分，已结束的行只让位给 person/*", () => {
@@ -328,8 +403,8 @@ describe("工作项阶段（契约 §90）", () => {
       </TestProviders>,
     );
     const rows = document.querySelectorAll("[data-slot='dispatch-member']");
-    expect(rows[0]?.textContent).toContain("待验收");
-    expect(rows[1]?.textContent).toContain("待回答");
+    expect(rows[0]?.textContent).toContain("待回答");
+    expect(rows[1]?.textContent).toContain("待验收");
   });
 });
 
@@ -705,27 +780,27 @@ describe("DispatchView 五态", () => {
     const rows = container.querySelectorAll('[data-slot="dispatch-member"]');
     expect(rows).toHaveLength(3);
     expect((rows[0] as HTMLElement).style.borderLeftColor).toBe(
-      "var(--agent-claude)",
+      "var(--agent-pi)",
     );
     // 成员行是 StatusLine：阶段 · 耗时，tone 与任务状态一致
     const lines = [...rows].map((row) =>
       row.querySelector("[data-slot=status-line]"),
     );
     expect(lines.map((line) => line?.getAttribute("data-tone"))).toEqual([
+      "failed",
       "done",
       "working",
-      "failed",
     ]);
     expect(rows[0]!.querySelector("[data-slot=status-pill]")).toBeNull();
     // 运行中的行转圈，别的不转
-    expect(lines[1]!.querySelector("[data-slot=spinner]")).toBeTruthy();
-    expect(lines[0]!.querySelector("[data-slot=spinner]")).toBeNull();
-    expect(within(rows[0] as HTMLElement).getByText("已完成")).toBeTruthy();
+    expect(lines[2]!.querySelector("[data-slot=spinner]")).toBeTruthy();
+    expect(lines[1]!.querySelector("[data-slot=spinner]")).toBeNull();
+    expect(within(rows[1] as HTMLElement).getByText("已完成")).toBeTruthy();
     expect(
-      within(rows[0] as HTMLElement).getByText("12 分 00 秒"),
+      within(rows[1] as HTMLElement).getByText("12 分 00 秒"),
     ).toBeTruthy();
-    expect(within(rows[1] as HTMLElement).getByText("运行中")).toBeTruthy();
-    expect(within(rows[2] as HTMLElement).getByText("本轮失败")).toBeTruthy();
+    expect(within(rows[2] as HTMLElement).getByText("运行中")).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).getByText("本轮失败")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "重试" })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     expect(onRetry).toHaveBeenCalledWith("sess:pi");
