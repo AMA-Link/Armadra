@@ -63,6 +63,7 @@ import { updates } from "./updates";
 import { usage } from "./usage";
 import { acp } from "./acp";
 import { timeline } from "./timeline";
+import { flow } from "./flow";
 import { workflow } from "./workflow";
 import { realtime } from "./realtime";
 import { gateway } from "./gateway";
@@ -155,6 +156,7 @@ export const MESSAGE_MODULES = {
   errors,
   acp,
   timeline,
+  flow,
   workflow,
   realtime,
   gateway,
