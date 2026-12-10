@@ -602,7 +602,9 @@ export class WorkflowService {
       branch: found.item.branch ?? found.run.branch,
       state: found.item.state,
       ...(found.item.reason === null ? {} : { reason: found.item.reason }),
-      ...(found.item.mergeOid === null ? {} : { mergeOid: found.item.mergeOid }),
+      ...(found.item.mergeOid === null
+        ? {}
+        : { mergeOid: found.item.mergeOid }),
     };
   }
 

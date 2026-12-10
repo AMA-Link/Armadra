@@ -45,7 +45,8 @@ async function run(
 }
 
 function result(outcome: ControlOutcome): Record<string, unknown> {
-  if (!outcome.ok) throw new Error(`refused: ${outcome.code} ${outcome.message}`);
+  if (!outcome.ok)
+    throw new Error(`refused: ${outcome.code} ${outcome.message}`);
   return outcome.body.result as Record<string, unknown>;
 }
 
@@ -65,7 +66,10 @@ interface Member {
 async function team(count = 3): Promise<{ runId: string; members: Member[] }> {
   const body = result(
     await run(lead, "team", {
-      member: Array.from({ length: count }, (_, index) => `claude|写 ${index}|t${index}`),
+      member: Array.from(
+        { length: count },
+        (_, index) => `claude|写 ${index}|t${index}`,
+      ),
     }),
   ) as { run: string; members: { id: string; item: string }[] };
   const members = body.members.map((row) => {
@@ -96,7 +100,9 @@ async function deliver(member: Member, order: number): Promise<void> {
   // 交付时刻在同一毫秒时顺序取决于 id：让它按 `order` 固定。
   const row = taskRun(fixture.database, member.item)!;
   fixture.database
-    .prepare("UPDATE workflow_task_runs SET delivery_json = ? WHERE task_id = ?")
+    .prepare(
+      "UPDATE workflow_task_runs SET delivery_json = ? WHERE task_id = ?",
+    )
     .run(
       JSON.stringify({
         ...row.delivery,
@@ -153,15 +159,29 @@ describe("integrate", () => {
 
     expect(answer.status).toBe("merged");
     expect(answer.branch).toBe(`armadra/${runId}`);
-    expect((answer.items as { id: string; state: string }[]).map((i) => [i.id, i.state])).toEqual([
+    expect(
+      (answer.items as { id: string; state: string }[]).map((i) => [
+        i.id,
+        i.state,
+      ]),
+    ).toEqual([
       [c.item, "merged"],
       [a.item, "merged"],
       [b.item, "merged"],
     ]);
-    const checkout = join(fixture.directory, ".worktrees", `_integrate-${runId}`);
+    const checkout = join(
+      fixture.directory,
+      ".worktrees",
+      `_integrate-${runId}`,
+    );
     expect(git(checkout, "branch", "--show-current")).toBe(`armadra/${runId}`);
-    const subjects = git(checkout, "log", "--first-parent", "--format=%s", "-3")
-      .split("\n");
+    const subjects = git(
+      checkout,
+      "log",
+      "--first-parent",
+      "--format=%s",
+      "-3",
+    ).split("\n");
     expect(subjects).toEqual([
       `Merge ${b.branch}`,
       `Merge ${a.branch}`,
@@ -174,13 +194,14 @@ describe("integrate", () => {
     expect(mainFingerprint()).toBe(before);
     expect(existsSync(join(fixture.directory, "a.txt"))).toBe(false);
     const record = integrationRun(fixture.database, runId)!;
-    expect(record).toMatchObject({ status: "merged", branch: `armadra/${runId}` });
+    expect(record).toMatchObject({
+      status: "merged",
+      branch: `armadra/${runId}`,
+    });
     expect(record.headOid).toBe(git(checkout, "rev-parse", "HEAD"));
-    expect(integrationItems(fixture.database, runId).map((i) => i.state)).toEqual([
-      "merged",
-      "merged",
-      "merged",
-    ]);
+    expect(
+      integrationItems(fixture.database, runId).map((i) => i.state),
+    ).toEqual(["merged", "merged", "merged"]);
 
     // 幂等：再调一次什么都不变。
     const again = result(await run(lead, "integrate", { run: runId }));
@@ -207,12 +228,25 @@ describe("integrate", () => {
       files?: string[];
       delivered?: string;
     }[];
-    expect(rows.map((row) => row.state)).toEqual(["merged", "merged", "conflicted"]);
-    expect(rows[2]).toMatchObject({ files: ["shared.txt"], delivered: "queued" });
-    const checkout = join(fixture.directory, ".worktrees", `_integrate-${runId}`);
+    expect(rows.map((row) => row.state)).toEqual([
+      "merged",
+      "merged",
+      "conflicted",
+    ]);
+    expect(rows[2]).toMatchObject({
+      files: ["shared.txt"],
+      delivered: "queued",
+    });
+    const checkout = join(
+      fixture.directory,
+      ".worktrees",
+      `_integrate-${runId}`,
+    );
     // 集成分支停在上一步：干净，没有半个合并。
     expect(git(checkout, "status", "--porcelain")).toBe("");
-    expect(existsSync(join(checkout, "..", "..", ".git", "worktrees"))).toBe(true);
+    expect(existsSync(join(checkout, "..", "..", ".git", "worktrees"))).toBe(
+      true,
+    );
     const stopped = git(checkout, "rev-parse", "HEAD");
     expect(mainFingerprint()).toBe(before);
 
@@ -253,7 +287,9 @@ describe("integrate", () => {
 
     const third = result(await run(lead, "integrate", { run: runId }));
     expect(third.status).toBe("merged");
-    expect(readFileSync(join(checkout, "shared.txt"), "utf8")).toBe("resolved\n");
+    expect(readFileSync(join(checkout, "shared.txt"), "utf8")).toBe(
+      "resolved\n",
+    );
     expect(git(checkout, "log", "--first-parent", "--format=%s", "-1")).toBe(
       `Merge ${c.branch}`,
     );
@@ -298,10 +334,12 @@ describe("integrate", () => {
       "run_not_found",
     );
     expect(
-      refused(await run(lead, "integrate", { run: runId, items: "ghost" })).code,
+      refused(await run(lead, "integrate", { run: runId, items: "ghost" }))
+        .code,
     ).toBe("item_not_in_run");
     expect(
-      refused(await run(lead, "integrate", { run: runId, resolver: other })).code,
+      refused(await run(lead, "integrate", { run: runId, resolver: other }))
+        .code,
     ).toBe("item_not_in_run");
     // 主检出正签出 main：不能拿它当集成分支。
     expect(
@@ -314,7 +352,9 @@ describe("integrate", () => {
       refused(await run(lead, "integrate", { run: runId, into: "other" })),
     ).toEqual({ status: 409, code: "integrate_branch_mismatch" });
     // 只合了 a；b 还没动。
-    expect(integrationItems(fixture.database, runId).map((i) => i.unitId)).toEqual([a.item]);
+    expect(
+      integrationItems(fixture.database, runId).map((i) => i.unitId),
+    ).toEqual([a.item]);
     expect(b.item).toBeDefined();
   });
 
@@ -332,11 +372,15 @@ describe("integrate", () => {
     const { runId, members } = await team(2);
     commitIn(members[0]!, "a.txt", "a\n");
     await deliver(members[0]!, 1);
-    const answer = result(await run(lead, "integrate", { run: runId, "dry-run": true }));
+    const answer = result(
+      await run(lead, "integrate", { run: runId, "dry-run": true }),
+    );
     expect(answer.dryRun).toBe(true);
     expect((answer.items as { state: string }[])[0]!.state).toBe("pending");
     expect(integrationRun(fixture.database, runId)).toBeUndefined();
-    expect(existsSync(join(fixture.directory, ".worktrees", `_integrate-${runId}`))).toBe(false);
+    expect(
+      existsSync(join(fixture.directory, ".worktrees", `_integrate-${runId}`)),
+    ).toBe(false);
   });
 
   it("appends the integration branch to a result notice", async () => {
@@ -347,7 +391,11 @@ describe("integrate", () => {
     await deliver(a, 1);
     await deliver(b, 2);
     const before = result(
-      await run(lead, "notify", { purpose: "result", item: a.item, text: "第一条" }),
+      await run(lead, "notify", {
+        purpose: "result",
+        item: a.item,
+        text: "第一条",
+      }),
     );
     expect(before.id).toBeDefined();
     const text = (id: string): string =>
@@ -359,7 +407,11 @@ describe("integrate", () => {
     expect(text(before.id as string)).toBe("第一条");
     result(await run(lead, "integrate", { run: runId }));
     const after = result(
-      await run(lead, "notify", { purpose: "result", item: b.item, text: "第二条" }),
+      await run(lead, "notify", {
+        purpose: "result",
+        item: b.item,
+        text: "第二条",
+      }),
     );
     const head = integrationRun(fixture.database, runId)!.headOid.slice(0, 7);
     expect(text(after.id as string)).toBe(
@@ -381,16 +433,23 @@ describe("integrate", () => {
       const { runId, members } = await team(2);
       commitIn(members[0]!, "a.txt", "a\n");
       await deliver(members[0]!, 1);
-      const answer = result(await run(lead, "integrate", { run: runId, check: true }));
+      const answer = result(
+        await run(lead, "integrate", { run: runId, check: true }),
+      );
       expect(answer.check).toMatchObject({ exitCode: 3, timedOut: false });
       const record = integrationRun(fixture.database, runId)!;
-      expect(record.check).toMatchObject({ exitCode: 3, headOid: record.headOid });
+      expect(record.check).toMatchObject({
+        exitCode: 3,
+        headOid: record.headOid,
+      });
       const stored = fixture.database
         .prepare("SELECT check_json FROM integration_runs WHERE run_id = ?")
         .get(runId) as { check_json: string };
       expect(stored.check_json).not.toContain("secret-output");
       // 失败不回滚：已合入的还是合入的。
-      expect(integrationItems(fixture.database, runId)[0]!.state).toBe("merged");
+      expect(integrationItems(fixture.database, runId)[0]!.state).toBe(
+        "merged",
+      );
     });
 
     it("answers check null when nothing is configured", async () => {
@@ -398,7 +457,9 @@ describe("integrate", () => {
       const { runId, members } = await team(2);
       commitIn(members[0]!, "a.txt", "a\n");
       await deliver(members[0]!, 1);
-      const answer = result(await run(lead, "integrate", { run: runId, check: true }));
+      const answer = result(
+        await run(lead, "integrate", { run: runId, check: true }),
+      );
       expect(answer.check).toBeNull();
       expect(answer.warnings).toMatchObject([{ code: "check_unconfigured" }]);
     });
@@ -438,6 +499,9 @@ describe("integrate", () => {
       coordinatorNodeId: lead,
       runId,
     });
-    expect(answer.items[0]).toMatchObject({ id: members[0]!.item, state: "merged" });
+    expect(answer.items[0]).toMatchObject({
+      id: members[0]!.item,
+      state: "merged",
+    });
   });
 });

@@ -613,7 +613,9 @@ const CANVAS: Record<ControlVerb, Row> = {
       into: str(
         "integration branch name; only read the first time, default armadra/<run>",
       ),
-      items: str("comma-separated work item ids to merge; default all of the run"),
+      items: str(
+        "comma-separated work item ids to merge; default all of the run",
+      ),
       resolver: str(
         "on a conflict, hand it to this member instead of the item's own",
       ),

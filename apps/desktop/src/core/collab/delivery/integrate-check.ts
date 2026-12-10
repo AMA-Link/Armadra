@@ -33,8 +33,12 @@ export function runIntegrationCheck(input: {
 }): Promise<IntegrationCheck> {
   const started = Date.now();
   const windows = process.platform === "win32";
-  const shell = windows ? (process.env.ComSpec ?? "cmd.exe") : (process.env.SHELL ?? "/bin/sh");
-  const args = windows ? ["/d", "/s", "/c", input.command] : ["-lc", input.command];
+  const shell = windows
+    ? (process.env.ComSpec ?? "cmd.exe")
+    : (process.env.SHELL ?? "/bin/sh");
+  const args = windows
+    ? ["/d", "/s", "/c", input.command]
+    : ["-lc", input.command];
   return new Promise((resolve) => {
     let timedOut = false;
     let settled = false;
@@ -59,7 +63,8 @@ export function runIntegrationCheck(input: {
     const timer = setTimeout(() => {
       timedOut = true;
       try {
-        if (!windows && child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+        if (!windows && child.pid !== undefined)
+          process.kill(-child.pid, "SIGKILL");
         else child.kill("SIGKILL");
       } catch {
         // 已经退出了

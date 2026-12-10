@@ -142,7 +142,9 @@ async function settled(
     const state = entry?.snapshot;
     if (entry !== undefined && state !== undefined && isTerminal(state.state)) {
       if (state.state !== "succeeded") {
-        throw new GitFailure(`${what}没有成功：${state.message ?? state.state}`);
+        throw new GitFailure(
+          `${what}没有成功：${state.message ?? state.state}`,
+        );
       }
       return entry;
     }
@@ -722,7 +724,8 @@ async function integrateLocked(
     }
 
     const delivery: WorkItemDelivery | null = item.delivery;
-    const accepted = delivery?.accepted === true && delivery.declared === undefined;
+    const accepted =
+      delivery?.accepted === true && delivery.declared === undefined;
 
     // 冲突已交回、成员还没重新交付：原样答，不重投，后面的保持 pending。
     if (
@@ -764,8 +767,16 @@ async function integrateLocked(
       continue;
     }
     if (delivery?.headOid !== tip) {
-      write(item, position, { tipOid: tip, state: "skipped", reason: "CHANGED_SINCE_ACCEPT" });
-      answers.push({ ...base, state: "skipped", reason: "CHANGED_SINCE_ACCEPT" });
+      write(item, position, {
+        tipOid: tip,
+        state: "skipped",
+        reason: "CHANGED_SINCE_ACCEPT",
+      });
+      answers.push({
+        ...base,
+        state: "skipped",
+        reason: "CHANGED_SINCE_ACCEPT",
+      });
       continue;
     }
     // 上游项还没合：不合（没有自己分支的上游不拦）。
@@ -778,7 +789,11 @@ async function integrateLocked(
       ),
     );
     if (blocked) {
-      write(item, position, { tipOid: tip, state: "skipped", reason: "UPSTREAM_PENDING" });
+      write(item, position, {
+        tipOid: tip,
+        state: "skipped",
+        reason: "UPSTREAM_PENDING",
+      });
       answers.push({ ...base, state: "skipped", reason: "UPSTREAM_PENDING" });
       continue;
     }
@@ -848,7 +863,9 @@ async function integrateLocked(
 
   // 结果与账本。
   const rows = answers;
-  const status: IntegrationStatus = rows.some((row) => row.state === "conflicted")
+  const status: IntegrationStatus = rows.some(
+    (row) => row.state === "conflicted",
+  )
     ? "conflicted"
     : rows.length > 0 && rows.every((row) => row.state === "merged")
       ? "merged"
@@ -902,9 +919,7 @@ async function integrateLocked(
 
 /* --------------------------------- 冲突交回 --------------------------------- */
 
-function conflictBody(input: {
-  readonly conflict: ConflictInfo;
-}): string {
+function conflictBody(input: { readonly conflict: ConflictInfo }): string {
   const { conflict } = input;
   const files = conflict.files.map((file) => `- ${file}`).join("\n");
   return [
@@ -954,10 +969,11 @@ function handBack(
     sourceNodeId: coordinator.id,
     targetNodeId: resolver.id,
     origin: "integrate-conflict",
-    messageKey: `integrate:${input.conflict.theirs.oid.slice(0, 8)}:${fresh.taskId}`.slice(
-      0,
-      128,
-    ),
+    messageKey:
+      `integrate:${input.conflict.theirs.oid.slice(0, 8)}:${fresh.taskId}`.slice(
+        0,
+        128,
+      ),
     body: conflictBody(input),
     hops: 0,
     trail: [],
@@ -1013,5 +1029,10 @@ export function integrateMessage(answer: IntegrateAnswer): string {
   const carried = answer.carried
     ? "集成分支已包含派发时的未提交改动（快照提交），合回自己的分支之前先提交或暂存。"
     : "";
-  return [head, ...lines, ...(check === "" ? [] : [check]), ...(carried === "" ? [] : [carried])].join("\n");
+  return [
+    head,
+    ...lines,
+    ...(check === "" ? [] : [check]),
+    ...(carried === "" ? [] : [carried]),
+  ].join("\n");
 }

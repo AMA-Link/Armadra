@@ -118,7 +118,12 @@ export async function mergeBranch(
   if (existsSync(join(gitDir, "MERGE_HEAD"))) {
     await run(["merge", "--abort"], true);
   }
-  const dirty = await run(["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+  const dirty = await run([
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=all",
+  ]);
   if (dirty.length > 0) {
     await run(["reset", "--hard", "HEAD"], true);
     await run(["clean", "-fdq"], true);
@@ -127,8 +132,12 @@ export async function mergeBranch(
   const before = await headOid();
   // 顶端早已在集成分支里：什么都不用合。
   if (
-    (await status(["merge-base", "--is-ancestor", action.targetOid, before])) ===
-    0
+    (await status([
+      "merge-base",
+      "--is-ancestor",
+      action.targetOid,
+      before,
+    ])) === 0
   ) {
     finish({
       state: "merged",
@@ -167,7 +176,9 @@ export async function mergeBranch(
   if (merge.status === 0) {
     const mergeOid = await headOid();
     // 两个父提交，第二个就是那个顶端；否则不是我们要的合并。
-    const parents = oneLine(await run(["rev-list", "--parents", "-n", "1", "HEAD"]))
+    const parents = oneLine(
+      await run(["rev-list", "--parents", "-n", "1", "HEAD"]),
+    )
       .split(" ")
       .slice(1);
     if (parents.length !== 2 || parents[1] !== action.targetOid) {

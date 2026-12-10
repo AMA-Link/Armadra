@@ -264,8 +264,7 @@ export function integrationOfItem(
   database: DatabaseSync,
   unitId: string,
 ):
-  | { readonly run: IntegrationRun; readonly item: IntegrationItem }
-  | undefined {
+  { readonly run: IntegrationRun; readonly item: IntegrationItem } | undefined {
   const row = database
     .prepare(
       `SELECT ${ITEM_COLUMNS} FROM integration_items WHERE unit_id = ? ORDER BY updated_at DESC LIMIT 1`,

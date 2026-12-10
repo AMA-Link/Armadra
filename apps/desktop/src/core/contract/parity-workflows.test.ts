@@ -1434,8 +1434,7 @@ describe("入参形状错：procedure 与旧路径由契约先答 bad_request", 
   });
 });
 
-/* ------------------------------- 两张表 ------------------------------- */
-
+/* 两张表 */
 describe("契约与 core 的两张表（workflows、coordinator）", () => {
   const entries = contractEntries().filter(
     (entry) =>

@@ -58,7 +58,8 @@ describe("mergeBranch", () => {
     expect(outcome).toMatchObject({ state: "merged", contained: false });
     const merged = repo.head();
     expect(outcome).toMatchObject({ mergeOid: merged, headOid: merged });
-    const parents = repo.git("rev-list", "--parents", "-n", "1", "HEAD")
+    const parents = repo
+      .git("rev-list", "--parents", "-n", "1", "HEAD")
       .trim()
       .split(" ");
     expect(parents.slice(1)).toEqual([base, tip1]);
