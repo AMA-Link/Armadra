@@ -107,7 +107,7 @@ export function useWorkflowEvents(): void {
             queryKey: [...workflowKeys.all, "tasks"],
           }),
       ),
-      // 汇合记录（契约 §137.5）：只重读这一组。
+      // 汇合记录（契约 §138.5）：只重读这一组。
       onWorkspaceEvent(
         "workflow.integration",
         () =>

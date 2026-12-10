@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import type { IntegrationCheck } from "./integration-store";
 
 /**
- * 汇合后的检查命令（设计稿 §4.6，契约 §137.7）：命令只取人写在设置里的值，在集成
+ * 汇合后的检查命令（设计稿 §4.6，契约 §138.7）：命令只取人写在设置里的值，在集成
  * 检出里经登录 shell 跑，超时 10 分钟，环境里没有任何节点令牌与密钥。只记退出码、
  * 耗时与当时的提交，不存也不返回输出；失败不回滚。
  */

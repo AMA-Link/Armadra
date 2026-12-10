@@ -619,7 +619,7 @@ export const workflowTaskEventSchema = lazySchema(() =>
   }),
 );
 
-/** 一次运行的汇合状态变了（§137）；不带文件与正文。 */
+/** 一次运行的汇合状态变了（§138）；不带文件与正文。 */
 export const INTEGRATION_STATUSES = [
   "idle",
   "merged",
@@ -643,7 +643,7 @@ export const workflowIntegrationEventSchema = lazySchema(() =>
   }),
 );
 
-/** 汇合里的一个工作项（§137.5）。 */
+/** 汇合里的一个工作项（§138.5）。 */
 export const integrationItemSchema = lazySchema(() =>
   z.object({
     taskId: z.string(),
@@ -655,7 +655,7 @@ export const integrationItemSchema = lazySchema(() =>
   }),
 );
 
-/** 一次运行的汇合记录（§137.5）：集成分支、当前提交、检查结果与各项。 */
+/** 一次运行的汇合记录（§138.5）：集成分支、当前提交、检查结果与各项。 */
 export const integrationRunSchema = lazySchema(() =>
   z.object({
     runId: z.string(),

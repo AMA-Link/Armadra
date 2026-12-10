@@ -1,7 +1,7 @@
 import { type JsonObject, type JsonValue, isJsonObject } from "./local";
 
 /**
- * `settings.collab.integrateChecks`（契约 §137.7）：`{ [工作区 id]: 命令 }`。汇合后
+ * `settings.collab.integrateChecks`（契约 §138.7）：`{ [工作区 id]: 命令 }`。汇合后
  * 的检查命令只取人写在这里的值，Agent 不能让 core 替它执行任意命令。每条命令一行、
  * 不超过 {@link MAX_CHECK_CHARS} 个字符；最多 {@link MAX_CHECK_ENTRIES} 个工作区。
  */

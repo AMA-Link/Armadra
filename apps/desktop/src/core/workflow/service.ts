@@ -583,7 +583,7 @@ export class WorkflowService {
     return taskRunsForBoard(this.database, boardId);
   }
 
-  /** 一块画板上各次运行的汇合记录（契约 §137.5）。 */
+  /** 一块画板上各次运行的汇合记录（契约 §138.5）。 */
   integrations(boardId: unknown): IntegrationWire[] {
     if (typeof boardId !== "string" || boardId === "") {
       throw new DomainError(400, "bad_request", "boardId 不能缺。");

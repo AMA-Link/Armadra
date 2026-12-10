@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { IntegrationRunWire } from "@armadra/shared";
 
 /**
- * 汇合的两张表（迁移 0078，设计稿 §1.2）：`integration_runs` 一次运行一行，
+ * 汇合的两张表（迁移 0079，设计稿 §1.2）：`integration_runs` 一次运行一行，
  * `integration_items` 每个工作项一行。这里只有存取；合并本身在 `integrate.ts`。
  * 每合一项落一次库，进程死在两项之间时下一次调用从第一个没合的项继续。
  */
@@ -307,7 +307,7 @@ export function integrationsOfCoordinator(
   return rows.map(runOf);
 }
 
-/** 页面看到的一次运行的汇合记录（契约 §137.5）：不带冲突详情之外的任何正文。 */
+/** 页面看到的一次运行的汇合记录（契约 §138.5）：不带冲突详情之外的任何正文。 */
 export function integrationWire(
   run: IntegrationRun,
   items: readonly IntegrationItem[],

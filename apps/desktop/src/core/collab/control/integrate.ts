@@ -7,7 +7,7 @@ import { integrateMessage, integrateRun } from "../delivery/integrate";
 import { type Outcome, result } from "./outcome";
 
 /**
- * `canvas integrate`（契约 §137）：协调者把一次运行里各成员分支汇合进一条集成分支。
+ * `canvas integrate`（契约 §138）：协调者把一次运行里各成员分支汇合进一条集成分支。
  * 冲突不是错误：动词答 200，`status: "conflicted"`，冲突已交回成员。
  */
 export async function integrate(

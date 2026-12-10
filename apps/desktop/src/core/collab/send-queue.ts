@@ -34,7 +34,7 @@ export type QueueOrigin =
   | "ask-reply"
   // 声明了交付要求的成员一轮干净结束却没有报告：core 提醒一次（`delivery/unreported.ts`）。
   | "delivery-nudge"
-  // 汇合冲突交回成员（`delivery/integrate.ts`，契约 §137）。
+  // 汇合冲突交回成员（`delivery/integrate.ts`，契约 §138）。
   | "integrate-conflict";
 
 export type QueueState =

@@ -1130,7 +1130,7 @@ const WORK_EXPECT_X: WorkItemExpect = {
   worktree: { relative: ".worktrees/a", own: true, carried: false },
 };
 
-describe("汇合摘要与成员汇合状态（契约 §137）", () => {
+describe("汇合摘要与成员汇合状态（契约 §138）", () => {
   const RUN = {
     runId: "run1",
     branch: "armadra/run1",

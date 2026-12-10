@@ -295,7 +295,7 @@ export interface WorkspaceEventPayloads {
       readonly needsYou: number;
     };
   };
-  /** 一次运行的汇合状态变了（契约 §137）；页面据此重读 `/api/workflows/integrations`。 */
+  /** 一次运行的汇合状态变了（契约 §138）；页面据此重读 `/api/workflows/integrations`。 */
   "workflow.integration": {
     readonly runId: string;
     readonly boardId: string;

@@ -66,7 +66,7 @@ export const dispatchTaskSchema = z.object({
   runId: z.string().nullish().catch(undefined),
   expect: workItemExpectSchema.nullish().catch(undefined),
   delivery: workItemDeliverySchema.nullish().catch(undefined),
-  // 该工作项在汇合里的那一行（契约 §137）：旧 core 没有这个字段。
+  // 该工作项在汇合里的那一行（契约 §138）：旧 core 没有这个字段。
   integration: z
     .object({
       runId: z.string(),
@@ -204,7 +204,7 @@ export const coordinatorKeys = {
   /** 挂在 `workflow` 之下：`workflow.*` 帧整组重读时它跟着重读。 */
   tasks: (boardId: string) =>
     [...srcPrefix(), "workflow", "tasks", boardId] as const,
-  /** 汇合记录与 `tasks` 同前缀；`workflow.integration` 帧重读这一组（契约 §137.5）。 */
+  /** 汇合记录与 `tasks` 同前缀；`workflow.integration` 帧重读这一组（契约 §138.5）。 */
   integrations: (boardId: string) =>
     [...srcPrefix(), "workflow", "integrations", boardId] as const,
   /** 来源与候选与 `tasks` 同前缀；`workflow.intake` 帧重读这两组。 */

@@ -545,7 +545,7 @@ export function taskRunsForBoard(
   return rows.map(taskRunOf);
 }
 
-/** 任务行里的汇合状态（契约 §137）：该工作项在 `integration_items` 里的那一行。 */
+/** 任务行里的汇合状态（契约 §138）：该工作项在 `integration_items` 里的那一行。 */
 export interface TaskIntegration {
   readonly runId: string;
   readonly branch: string;

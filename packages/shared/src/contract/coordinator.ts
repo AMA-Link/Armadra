@@ -68,7 +68,7 @@ const taskRowWire = lazySchema(() =>
     runId: z.string().nullable().optional(),
     expect: workItemExpectSchema.nullable().optional(),
     delivery: workItemDeliverySchema.nullable().optional(),
-    /** 这个工作项在汇合里的那一行（§137）；没进过汇合就没有这个字段。 */
+    /** 这个工作项在汇合里的那一行（§138）；没进过汇合就没有这个字段。 */
     integration: z
       .object({
         runId: z.string(),
@@ -170,7 +170,7 @@ export const coordinator = {
         legacy: { method: "GET", path: "/api/workflows/tasks" },
       }),
     ),
-  /** 一块画板上各次运行的汇合记录（契约 §137.5）。 */
+  /** 一块画板上各次运行的汇合记录（契约 §138.5）。 */
   integrations: oc
     .input(lazySchema(() => z.object({ boardId: z.string().optional() })))
     .output(

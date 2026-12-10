@@ -42,7 +42,7 @@ import { recordDelivery } from "./checks";
 import { runIntegrationCheck } from "./integrate-check";
 
 /**
- * 汇合（Armadra#1122，设计稿 §4，契约 §137）：把一次运行里各成员分支按依赖顺序
+ * 汇合（Armadra#1122，设计稿 §4，契约 §138）：把一次运行里各成员分支按依赖顺序
  * 合进一条集成分支，合并发生在 core 自己的检出 `.worktrees/_integrate-<运行>`
  * 里。主检出的 HEAD、分支与工作区都不碰，也不推送、不开 PR。
  *

@@ -256,7 +256,7 @@ ACP 是同一个 Agent 节点的另一种驱动方式，不是第二条 Agent �
 
 ### 汇合
 
-并行的写者各自在自己的 worktree 里交付通过后，协调者用 `armadra-hook canvas integrate --run <运行>`（`team` 的答复里有 `run`）把它们的分支按依赖顺序合进集成分支 `armadra/<运行>`（契约 §137）。
+并行的写者各自在自己的 worktree 里交付通过后，协调者用 `armadra-hook canvas integrate --run <运行>`（`team` 的答复里有 `run`）把它们的分支按依赖顺序合进集成分支 `armadra/<运行>`（契约 §138）。
 
 - 合并发生在 core 自己的检出 `.worktrees/_integrate-<运行>` 里：协调者的检出、分支与工作区不会被碰，也不推送、不开 PR。要把结果带回自己的分支，由人决定。
 - 只合交付通过、有自己分支、通过之后没再变的项；其余跳过并写明原因：`NOT_ACCEPTED`、`NO_BRANCH`、`CHANGED_SINCE_ACCEPT`（让成员再报一次）、`UPSTREAM_PENDING`。动词可以重复调，已合的跳过，跳过的重新判定。

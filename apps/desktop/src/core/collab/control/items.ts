@@ -158,7 +158,7 @@ function defaultItem(database: DatabaseSync, caller: Caller): TaskRun {
   );
 }
 
-/** 该项在汇合里正停在冲突上、成员重新报 ready：提示协调者可以续（契约 §137.4）。 */
+/** 该项在汇合里正停在冲突上、成员重新报 ready：提示协调者可以续（契约 §138.4）。 */
 function conflictHint(
   database: DatabaseSync,
   taskId: string,

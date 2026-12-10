@@ -52,7 +52,7 @@ export interface MemberDelivery {
   readonly attempts: number;
   readonly checks: WorkItemDelivery["checks"];
   readonly warnings: WorkItemDelivery["warnings"];
-  /** 在汇合里的状态（契约 §137）；没进过汇合为 `null`。 */
+  /** 在汇合里的状态（契约 §138）；没进过汇合为 `null`。 */
   readonly integration: {
     readonly state: "pending" | "merged" | "conflicted" | "skipped";
     readonly reason?: string;
@@ -102,7 +102,7 @@ export interface DispatchModel {
   } | null;
   readonly members: readonly DispatchMember[];
   readonly summaries: readonly DispatchSummary[];
-  /** 这个协调者派出的各次运行的汇合记录（契约 §137.5）。 */
+  /** 这个协调者派出的各次运行的汇合记录（契约 §138.5）。 */
   readonly integrations: readonly DispatchIntegration[];
 }
 

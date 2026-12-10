@@ -18,7 +18,7 @@
 export const HOOK_CLIENT_REVISION = 7;
 
 /** The revision of the skill half, mirroring `collab::skills::SKILLS_REVISION`. */
-export const SKILLS_REVISION = 34;
+export const SKILLS_REVISION = 35;
 
 /**
  * The revision of the Claude Code mod (`<data>/integration/claude/mod/`,

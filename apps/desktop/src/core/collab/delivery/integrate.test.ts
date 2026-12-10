@@ -17,7 +17,7 @@ import { checkEnvironment } from "./integrate-check";
 import { integrationItems, integrationRun } from "./integration-store";
 
 /**
- * 汇合（契约 §137，Armadra#1122）：真 Git，真的 `team` 派发出各自的 worktree，
+ * 汇合（契约 §138，Armadra#1122）：真 Git，真的 `team` 派发出各自的 worktree，
  * 成员在里面提交、`report ready`，协调者 `integrate`。
  */
 
