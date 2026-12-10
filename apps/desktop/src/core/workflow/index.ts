@@ -247,6 +247,7 @@ export function install(context: CoreContext): WorkflowDomain | undefined {
     database,
     bus: context.bus,
     publish: () => collab()?.publish,
+    collab: () => collab(),
     log: (message, fields) => context.log.info(message, fields),
     onTick: () => {
       watchdog.scan();

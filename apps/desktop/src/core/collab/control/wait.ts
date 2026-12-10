@@ -14,6 +14,13 @@ import { type CollabContext, nowDate } from "../service";
 import { type Outcome, result } from "./outcome";
 import { LAUNCH_FAILED_REASON } from "../send-queue";
 import { type EndReason, classifyEnd, endNote } from "../end-reason";
+import {
+  type UnreportedStep,
+  UNREPORTED_REASON,
+  escalateUnreported,
+  remindUnreported,
+  unreportedStep,
+} from "../delivery/unreported";
 
 /**
  * `wait` — 协调者的 runner 等一个画布成员把任务做完（补全架构 §5.3，契约
@@ -130,6 +137,11 @@ export interface WaitAnswer {
    * `exited`、`lost`、`start_failed`、`stopped`。`lost` 不能自动重试。
    */
   readonly endReason?: EndReason;
+  /**
+   * 内部：声明了交付要求的成员干净结束却没有报告，调用方要先动一步再答
+   * （`applyPending`）。`observe` 本身不写库；这个字段不进答复。
+   */
+  readonly pending?: UnreportedStep;
 }
 
 /** 「投递之后这一轮」的基准，每个任务一份。 */
@@ -258,6 +270,9 @@ export function observe(
   book: WaitTrackers = trackers,
 ): WaitAnswer {
   const answer = observeState(database, run, cursor, book);
+  if (answer.pending === "remind") {
+    return { ...answer, endReason: "unreported" };
+  }
   if (answer.status !== "done" && answer.status !== "failed") return answer;
   const agent = getAgentStatus(database, run.nodeId);
   return {
@@ -364,8 +379,15 @@ function observeState(
     case "busy":
       tracker.observedBusy = true;
       return waiting(answer, status);
-    case "satisfied":
+    case "satisfied": {
+      // 声明了交付要求、干净结束却没有报告：提醒一次，再结束转人（契约 §136）。
+      const step = unreportedStep(database, run);
+      if (step === "remind") return answer("running", { pending: step });
+      if (step === "escalate") {
+        return answer("failed", { reason: UNREPORTED_REASON, pending: step });
+      }
       return answer("done");
+    }
     case "failed":
       return answer("failed", {
         reason:
@@ -376,6 +398,36 @@ function observeState(
     default:
       return waiting(answer, status);
   }
+}
+
+/**
+ * 执行 `observe` 留下的那一步：提醒投一条（协调者已不在就直接升级），升级写
+ * 代写的 `blocked` 报告。答最终该答的东西（`pending` 已去掉）。提醒之后基准要
+ * 重取，免得提醒还没被成员看见就把旧的结束又算一次。
+ */
+export function applyPending(
+  context: CollabContext,
+  run: TaskRun,
+  answer: WaitAnswer,
+  book: WaitTrackers = trackers,
+): WaitAnswer {
+  const { pending, ...rest } = answer;
+  if (pending === undefined) return answer;
+  if (pending === "remind") {
+    const outcome = remindUnreported(context, run);
+    if (outcome !== "no-coordinator") {
+      book.delete(run.taskId);
+      return rest;
+    }
+  }
+  escalateUnreported(context, run);
+  book.delete(run.taskId);
+  return {
+    ...rest,
+    status: "failed",
+    reason: UNREPORTED_REASON,
+    endReason: "unreported",
+  };
 }
 
 /** 库里已经结束的行怎么答：`done` 带记下的正文，`failed` / `stopped` 带理由。 */
@@ -557,12 +609,23 @@ export async function wait(
   let answer: WaitAnswer;
   try {
     answer = observe(context.database, run, cursor);
+    let current = run;
     for (;;) {
+      const reminded = answer.pending === "remind";
+      answer = applyPending(context, current, answer);
       const final = answer.status === "done" || answer.status === "failed";
       const left = deadline - Date.now();
-      if (final || answer.events.length > 0 || left <= 0) break;
+      // 刚提醒过就答 `running` + `unreported`，让协调者知道发生了什么。
+      if (
+        final ||
+        (reminded && answer.endReason === "unreported") ||
+        answer.events.length > 0 ||
+        left <= 0
+      ) {
+        break;
+      }
       await sleep(Math.min(WAIT_POLL_MS, left));
-      const current = taskRun(context.database, taskId) ?? run;
+      current = taskRun(context.database, taskId) ?? run;
       answer = observe(context.database, current, cursor);
     }
   } finally {
@@ -596,6 +659,9 @@ function sentence(answer: WaitAnswer): string {
       if (answer.reason === LAUNCH_FAILED_REASON) {
         return "成员没能启动（已自动重试一次），任务没有投进去。";
       }
+      if (answer.reason === UNREPORTED_REASON) {
+        return "成员两次结束都没有报告，已转给人。";
+      }
       return `任务没有做完（${answer.reason ?? "failed"}）。`;
     case "blocked":
       return answer.blockReason === undefined
@@ -604,6 +670,8 @@ function sentence(answer: WaitAnswer): string {
     case "needsInput":
       return "成员在等人回一个问题。";
     default:
-      return "成员还在做。";
+      return answer.endReason === "unreported"
+        ? "成员这一轮结束了但没有报告，已提醒一次。"
+        : "成员还在做。";
   }
 }

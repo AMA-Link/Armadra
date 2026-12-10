@@ -53,6 +53,8 @@ function startFailed(reason: string | undefined): boolean {
 
 export function classifyEnd(facts: EndFacts): EndReason {
   if (facts.reported) return "reported";
+  // 声明了交付要求的成员两次结束都没有报告（`delivery/unreported.ts`）。
+  if (facts.reason === "unreported") return "unreported";
   if (startFailed(facts.reason)) return "start_failed";
   const agent = facts.agent;
   if (agent?.endedBy === "stale") return "lost";

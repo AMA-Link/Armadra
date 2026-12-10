@@ -471,7 +471,7 @@ const CANVAS: Record<ControlVerb, Row> = {
   },
   wait: {
     description:
-      "Long-poll a task opened with open-agent --task-id: answers {status, since, events}; status is running, done, failed, blocked or needsInput. Once ended it also has endReason: reported, unreported, error, exited, lost, start_failed or stopped (error and exited may be retried once; lost must not be retried automatically). Never answer the member's approvals for it.",
+      "Long-poll a task opened with open-agent --task-id: answers {status, since, events}; status is running, done, failed, blocked or needsInput. Once ended it also has endReason: reported, unreported, error, exited, lost, start_failed or stopped (error and exited may be retried once; lost must not be retried automatically). A member with declared expect requirements that ends a turn without reporting first answers running + endReason unreported (core nudged it once); a second quiet end answers failed + unreported and the item goes to a person. Never answer the member's approvals for it.",
     properties: {
       task: str("the task id given to open-agent --task-id"),
       node: str("the task's node id (optional check)"),
@@ -482,7 +482,7 @@ const CANVAS: Record<ControlVerb, Row> = {
   },
   report: {
     description:
-      "Report on your work item: state progress, waiting, ready (awaiting review), blocked or failed. human-action sets the one question a person must answer (omit to keep it, clear-action to remove it). Not for progress chatter to the coordinator.",
+      "Report on your work item: state progress, waiting, ready (awaiting review), blocked or failed. human-action sets the one question a person must answer (omit to keep it, clear-action to remove it). If the dispatch declared delivery requirements, commit first: ready is checked and refused with delivery_rejected (nothing recorded) until they hold. Not for progress chatter to the coordinator.",
     properties: {
       state: oneOf(ENUMS.reportStates, "where the work stands"),
       summary: str("what happened, at most 300 characters"),

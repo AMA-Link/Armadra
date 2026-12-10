@@ -1,0 +1,8 @@
+{
+  "id": "agent-delivery-checks-e2e",
+  "tier": "a",
+  "script": "tools/probes/agent-e2e.mjs",
+  "args": ["{out}", "--only", "23"],
+  "requires": ["tmux"],
+  "timeoutMinutes": 15
+}

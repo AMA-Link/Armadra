@@ -11,7 +11,18 @@ import { type Caller, type NodeRef, loadNode, requireVerified } from "./nodes";
 import { type Args, Refused, stripControl } from "./refusals";
 import { ackInboxEvent } from "./router-events";
 import { noteInboxPost } from "./router-sources";
-import { type CollabContext, nowSeconds } from "./service";
+import {
+  accepted,
+  checkDelivery,
+  declaredStatus,
+  declaresDelivery,
+  recordDelivery,
+  rejected,
+  rejection,
+  resultKeyTask,
+} from "./delivery/checks";
+import { type CollabContext, nowDate, nowSeconds } from "./service";
+import { publishTask, taskRun } from "../workflow/task-runs";
 
 /**
  * `armadra.mailbox.v1` — pull-only cooperation between two linked agents.
@@ -91,8 +102,13 @@ export async function runMailbox(
     .prepare("DELETE FROM agent_mailbox WHERE expires_at <= ?")
     .run(now);
   switch (verb) {
-    case "post":
-      return post(context, caller, args, now);
+    case "post": {
+      // 结果 `post` 的交付校验（契约 §136）：不过就拒收，什么也不落库。
+      const gate = await gateResult(context, caller, args);
+      const posted = post(context, caller, args, now);
+      gate?.(posted);
+      return posted;
+    }
     case "inbox":
       return inbox(context, caller, args, now);
     case "ack":
@@ -175,6 +191,66 @@ function resolveRecipient(
     );
   }
   return target;
+}
+
+/**
+ * 键为 `task:<id>:result[:n]`、发自这个工作项的成员、且工作项声明了交付要求的
+ * `post`：先核对再落库。末行 `STATUS: failed|blocked` 不核对（成员自己报了没做
+ * 成），只记「已报告、未通过交付」；同键同正文的重试不再核对。返回的函数在
+ * `post` 真的成功之后把校验结果记下。
+ */
+async function gateResult(
+  context: CollabContext,
+  caller: Caller,
+  args: Args,
+): Promise<((posted: Record<string, unknown>) => void) | undefined> {
+  const key = args.text("key");
+  const raw = args.text("body");
+  if (key === undefined || raw === undefined) return undefined;
+  const taskId = resultKeyTask(key);
+  if (taskId === undefined) return undefined;
+  const run = taskRun(context.database, taskId);
+  if (
+    run === undefined ||
+    run.nodeId !== caller.node.id ||
+    !declaresDelivery(run)
+  ) {
+    return undefined;
+  }
+  const body = stripControl(raw);
+  const existing = context.database
+    .prepare(
+      "SELECT body FROM agent_mailbox WHERE source_node_id = ? AND message_key = ? LIMIT 1",
+    )
+    .get(caller.node.id, key) as { body: string } | undefined;
+  if (existing?.body === body) return undefined;
+  const declared = declaredStatus(body);
+  if (declared !== undefined) {
+    return () => {
+      recordDelivery(context.database, taskId, {
+        ...(run.delivery ?? { checks: [], warnings: [], headOid: null }),
+        accepted: false,
+        at: nowDate(context).toISOString(),
+        via: "post",
+        attempts: run.delivery?.attempts ?? 0,
+        declared,
+      });
+    };
+  }
+  const checked = await checkDelivery(context, run, {
+    via: "post",
+    text: body,
+  });
+  if (!checked.accepted) {
+    const refused = rejected(run, checked);
+    recordDelivery(context.database, taskId, refused);
+    publishTask(context.database, context.publish, taskId);
+    throw rejection(run, refused);
+  }
+  return () => {
+    recordDelivery(context.database, taskId, accepted(run, checked));
+    publishTask(context.database, context.publish, taskId);
+  };
 }
 
 function post(

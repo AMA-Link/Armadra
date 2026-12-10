@@ -707,3 +707,83 @@ describe("周期扫描", () => {
     }
   });
 });
+
+describe("上游声明了交付要求", () => {
+  function declare(): void {
+    fixture.database
+      .prepare(
+        "INSERT INTO workflow_task_runs (task_id, coordinator_node_id, runner_id, node_id, status, started_at, expect_json) " +
+          "VALUES ('dep:t', ?, 'codex', ?, 'running', ?, ?)",
+      )
+      .run(
+        me,
+        upstream,
+        clock,
+        JSON.stringify({
+          commit: false,
+          files: [],
+          note: true,
+          owns: [],
+          access: "write",
+          cwd: null,
+          baseline: null,
+          branch: null,
+          worktree: null,
+        }),
+      );
+  }
+
+  function delivery(patch: Record<string, unknown>): void {
+    fixture.database
+      .prepare(
+        "UPDATE workflow_task_runs SET delivery_json = ? WHERE task_id = 'dep:t'",
+      )
+      .run(
+        JSON.stringify({
+          accepted: false,
+          at: new Date().toISOString(),
+          via: "report",
+          headOid: null,
+          attempts: 0,
+          checks: [],
+          warnings: [],
+          ...patch,
+        }),
+      );
+  }
+
+  it("干净结束但交付没通过：继续等；通过后放行", async () => {
+    declare();
+    report(upstream, "working");
+    const created = await openAfter();
+    report(upstream, "done");
+    await settled(created);
+    expect(dependenciesOf(fixture.database, created)[0]?.state).toBe("waiting");
+    expect(spawned).toHaveLength(0);
+
+    delivery({ accepted: true });
+    service.upstreamReported(upstream);
+    await settled(created);
+    expect(dependenciesOf(fixture.database, created)[0]?.state).toBe(
+      "satisfied",
+    );
+  });
+
+  it("升级转人后 current 条件按失败落", async () => {
+    declare();
+    report(upstream, "working");
+    const created = await openAfter();
+    delivery({
+      unreported: {
+        remindedAt: new Date().toISOString(),
+        escalatedAt: new Date().toISOString(),
+      },
+    });
+    report(upstream, "done");
+    await settled(created);
+    expect(dependenciesOf(fixture.database, created)[0]).toMatchObject({
+      state: "failed",
+      reason: "upstreamUndelivered",
+    });
+  });
+});

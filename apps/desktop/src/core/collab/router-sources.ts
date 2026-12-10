@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { AgentBlockReason } from "@armadra/shared";
-import type { TaskRun } from "../workflow/task-runs";
+import { type TaskRun, taskRun } from "../workflow/task-runs";
 import { loadNode } from "./nodes";
 import { uuidV7 } from "../workspaces/support";
 import {
@@ -215,7 +215,11 @@ export function recordTaskDone(
     sourceNodeId: run.nodeId,
     summary:
       prResult === undefined
-        ? `${who}的任务${status === "done" ? "已结束" : "失败了"}`
+        ? status === "failed" &&
+          taskRun(context.database, run.taskId)?.delivery?.unreported
+            ?.escalatedAt !== undefined
+          ? `${who}的任务失败了（未报告：两次结束都没有交付报告）`
+          : `${who}的任务${status === "done" ? "已结束" : "失败了"}`
         : `${who}的任务已结束：它开的 PR ${prResult === "merged" ? "已合并" : "已关闭"}`,
   });
 }
