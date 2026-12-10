@@ -5,6 +5,7 @@ export const timeline: MessageModule = {
   "zh-CN": {
     "timeline.label": "会话内容",
     "timeline.toBottom": "回到底部",
+    "timeline.toBottomUnseen": "回到底部，有新消息",
     "timeline.changes.files": "{count} 个文件",
     "timeline.plan": "计划",
     "timeline.plan.priority.high": "高优先级",
@@ -93,6 +94,7 @@ export const timeline: MessageModule = {
   en: {
     "timeline.label": "Conversation",
     "timeline.toBottom": "Back to bottom",
+    "timeline.toBottomUnseen": "Back to bottom, new messages",
     "timeline.changes.files": "{count} files",
     "timeline.plan": "Plan",
     "timeline.plan.priority.high": "High priority",

@@ -87,6 +87,36 @@ describe("virtualization", () => {
     expect(screen.queryByRole("button", { name: "回到底部" })).toBeNull();
   });
 
+  it("离开底部后来了新内容：回到底部按钮上出未读点，回到底部后清掉", () => {
+    const items = longSession(200);
+    const view = render(<TimelineView items={items} initialRect={RECT} />);
+    const scroller = document.querySelector(
+      "[data-slot=timeline-scroller]",
+    ) as HTMLElement;
+    Object.defineProperty(scroller, "scrollHeight", {
+      configurable: true,
+      value: 36_000,
+    });
+    scroller.scrollTop = 10_000;
+    fireEvent.scroll(scroller);
+    const button = screen.getByRole("button", { name: "回到底部" });
+    expect(button.querySelector("[data-slot=status-dot]")).toBeNull();
+    view.rerender(
+      <TimelineView
+        items={[...items, assistantItem(200, "more")]}
+        initialRect={RECT}
+      />,
+    );
+    const unseen = screen.getByRole("button", {
+      name: "回到底部，有新消息",
+    });
+    expect(
+      unseen.querySelector("[data-slot=status-dot][data-tone=unread]"),
+    ).not.toBeNull();
+    fireEvent.click(unseen);
+    expect(screen.queryByRole("button", { name: /回到底部/ })).toBeNull();
+  });
+
   it("asks for older turns once when scrolled near the top", () => {
     const onLoadOlder = vi.fn();
     render(

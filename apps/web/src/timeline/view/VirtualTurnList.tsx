@@ -5,6 +5,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useT } from "@/app/preferences-store";
 import { cn } from "@/lib/cn";
 import { Button } from "@/ui/button";
+import { StatusDot } from "@/ui/status-pill";
 
 /** 距底部不超过这个距离算「贴底」，新内容进来时跟随。 */
 export const FOLLOW_DISTANCE_PX = 24;
@@ -51,6 +52,22 @@ export function VirtualTurnList<T>({
   const scroller = React.useRef<HTMLDivElement>(null);
   const following = React.useRef(true);
   const [away, setAway] = React.useState(false);
+  // 离开底部之后有新内容进来：按钮上出一枚未读点；回到底部就清掉。
+  const [unseen, setUnseen] = React.useState(false);
+  const awayRef = React.useRef(false);
+  awayRef.current = away;
+  const latest = turns.length > 0 ? turns[turns.length - 1] : undefined;
+  const firstLatest = React.useRef(true);
+  React.useEffect(() => {
+    if (firstLatest.current) {
+      firstLatest.current = false;
+      return;
+    }
+    if (awayRef.current) setUnseen(true);
+  }, [latest]);
+  React.useEffect(() => {
+    if (!away) setUnseen(false);
+  }, [away]);
 
   const virtualizer = useVirtualizer({
     count: turns.length,
@@ -167,12 +184,16 @@ export function VirtualTurnList<T>({
           <Button
             variant="outline"
             size="icon-sm"
-            aria-label={t("timeline.toBottom")}
+            aria-label={
+              unseen ? t("timeline.toBottomUnseen") : t("timeline.toBottom")
+            }
             data-slot="timeline-to-bottom"
-            className="pointer-events-auto rounded-pill shadow-overlay"
+            data-unseen={unseen || undefined}
+            className="pointer-events-auto relative rounded-pill shadow-overlay"
             onClick={toBottom}
           >
             <ArrowDown />
+            {unseen && <StatusDot tone="unread" size={6} corner />}
           </Button>
         </div>
       )}
