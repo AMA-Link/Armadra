@@ -721,7 +721,7 @@ export function TemplateEditor({
         data-slot="workflow-editor"
         role="region"
         aria-label={title}
-        className="min-w-0 gap-3 overflow-visible rounded-panel border border-border p-4 py-4 ring-0 sm:h-[560px]"
+        className="min-w-0 gap-3 overflow-visible rounded-panel border border-border p-4 py-4 ring-0 sm:h-[760px]"
       >
         <h3 className="text-section font-semibold">{title}</h3>
         {content}
