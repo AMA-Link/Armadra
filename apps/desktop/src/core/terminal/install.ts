@@ -65,6 +65,7 @@ import { launchInSession } from "./node-launch";
 import { releaseDriveAtTurnEnd } from "./turn-end";
 import { terminalBridge } from "./bridge";
 import { SshBackend } from "./ssh/backend";
+import { createWorkerBackend } from "./worker-backend";
 import { permissionWaitEnvironment } from "../hook/approvals";
 import { issueNodeToken } from "../hook/tokens";
 import { TerminalManager } from "./manager";
@@ -189,9 +190,8 @@ export function install(
   // 第一版只在本机起（§5.3 最后一条）。从不是 effective：只有点名它的请求拿到。
   const acpBackend = createAcpBackend(context);
   backends.set("acp", acpBackend);
-  // A selection this build cannot honour falls back rather than throwing at
-  // assembly time: an unusable effective backend would take the whole core
-  // down over a preference.
+  backends.set("worker", createWorkerBackend(context.db.database)); // §148
+  // An unusable selection falls back: throwing here would take the core down.
   const effective: BackendKind = backends.has(selection.effective)
     ? selection.effective
     : "direct";
