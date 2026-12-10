@@ -293,6 +293,11 @@ function coordinatorReference(): string {
 \`wait\` 的结果与下级回流的正文带 \`endReason\`：\`reported\` 回报了、\`unreported\` 正常结束但没回报、\`error\` 出错、\`exited\` 进程退出、\`lost\` 失联、\`start_failed\` 没能启动、\`stopped\` 被停下。\`error\` / \`exited\` 可以重试一次；\`lost\` **不要自动重试**（没有证据说明它已经退出），先看输出或问用户。
 The \`wait\` result and a sub-agent's completion note carry \`endReason\` (reported, unreported, error, exited, lost, start_failed, stopped). error / exited may be retried once; never retry \`lost\` automatically — check its output or ask the user.
 
+## 拆分与交付 / Splitting and delivery
+
+- 几个成员要同时改代码时，按文件或目标拆开，不要让两个成员改同一个文件。并行的写者不用自己建 worktree：\`team\`（非 \`--chain\`）里有两个以上会改文件的成员，或 \`open-agent\` 带 \`--run <运行 id>\`，每个写者缺省在自己的 \`.worktrees/<工作项>\`（分支 \`armadra/<工作项>\`）里，从带着你当前未提交改动的快照起；成员放进绑着那条检出的 Frame，终端开在检出里。只读成员（审查、调查、验证）写 \`access=read\`（\`open-agent\` 用 \`--access read\`，\`--permission-mode plan\` 也算只读），不建；单个成员同目录。\`worktree=none\` / \`--no-worktree\` 强制同目录，\`worktree=auto\` 强制建，\`worktree=名字\`（\`--worktree 名字\`）指定名字：先找分支名或目录名是它的现有 worktree，没有就在 \`.worktrees/名字\` 新建同名分支，也可以写工作区内的路径。\`--no-carry\` 让新检出从 HEAD 起、不带你的未提交改动。工作区在远端或不是 git 仓库时不建，答复的 \`warnings\` 里是 \`WORKTREE_SKIPPED\` 与原因；显式写名字时仍整队拒绝。Git 拒绝（分支已存在、目录被占）时整队不建。
+- 派发时写明各自负责什么：\`owns=src/auth/**\`（\`--owns\`，路径或 glob，逗号分隔）；同一运行里两个成员的归属重叠，答复的 \`warnings\` 里有 \`OWNS_OVERLAP\`，不拒绝，改一下再派。\`expect=commit\`、\`expect=files=a.md,b.md\`、\`expect=note\`（\`--expect\`，可重复；\`none\` 关掉）写下做完是什么样；缺省 worktree 里的成员缺省带 \`commit\`。这些记在工作项上（\`canvas items\` 看得到），简报里会写成「你负责什么、不要碰什么、做完是什么样」。
+
 ## 协调者的事件 / Coordinator events
 
 你若是协调者（派过工作项），成员的报告、交回、停滞、任务结束、人的追问和别的节点的留言会被合并成一张**事件卡片**在你空闲时投进来；没处理完的事件会再出现在下一张卡片里。
@@ -447,7 +452,7 @@ armadra-hook canvas open-terminal --title "构建"            # 新终端节点
 armadra-hook canvas open-agent --agent <agent> --title "审阅" --task "复查 src/ 的改动，结论写进便签"
 armadra-hook canvas open-agent --agent <agent> --after <id> --after <id> [--after-turn current|next] [--ttl 分钟]   # 等这些节点完成后再启动
 armadra-hook canvas team --member "<agent>|实现|实现登录接口" --member "<agent>@<模型>|审阅|审阅实现" [--chain] [--gather "<agent>|汇总|汇总结论写进便签"]   # 一次建一组
-armadra-hook canvas team --member "<agent>|实现 A|实现登录接口|worktree=login" --member "<agent>|实现 B|实现注册接口|worktree=signup"   # 每人一条 worktree，互不踩文件
+armadra-hook canvas team --member "<agent>|实现 A|实现登录接口|owns=src/login/**" --member "<agent>|实现 B|实现注册接口|owns=src/signup/**" --member "<agent>|审阅|复查|access=read"   # 两个写者各有一条 worktree，只读成员不建
 armadra-hook canvas open-agent --agent <agent> --title "修复" --worktree fix-crash   # 单个 Agent 也可以
 armadra-hook canvas open-browser --url https://example.com [--title "文档"]   # 浏览器节点，自动从你这里连线；之后用 armadra-hook browser <动词> 驱动
 armadra-hook canvas sticky --title "结论" --content "..."   # 便签
@@ -483,7 +488,7 @@ armadra-hook canvas cancel --id <待投 id>                            # 撤掉�
 - \`open-agent --cwd <目录>\` 让成员终端开在工作区里的某个子目录（相对工作区根或绝对路径；出了工作区会被拒绝；工作区在远端执行主机上时，成员也起在那台主机上，目录按那边判断）；\`--resume <会话 id>\` 接回这个 CLI 自己的一段会话（也可以给画布上同一家成员的节点 id），这个 CLI 不能续接时答 \`resume_unsupported\`，去掉它新开即可。
 - 新节点会放在你右边。\`--after\` 让新 Agent 等依赖节点跑完再启动：由 core 等、由 core 启动，页面开不开都一样。\`--after-turn current\`（缺省）等对方手上这一轮，\`next\` 等它下一次成功结束；失败、中断、退出都不放行，缺省最多等一天（\`--ttl\` 改）。依赖只能是 Agent 节点。
 - \`team\` 一次建最多 6 个成员，每个 \`--member\` 是 \`agent[@模型]|标题|任务\`（只按前两个 \`|\` 切）。缺省并行、一起启动；\`--chain\` 让每个成员等上一个做完，并彼此连线；\`--gather\` 加一个汇总节点，等所有成员（流水线时等最后一个）做完再启动，并与每个成员连线。\`--after\`、\`--after-turn\`、\`--ttl\`、\`--permission-mode\`、\`--dry-run\` 与 \`open-agent\` 相同，作用于整队。\`--cwd <目录>\` 是整队的目录；成员末尾加 \`|cwd=目录\` 单独指定、加 \`|resume=会话 id\` 接回这个 CLI 自己的一段会话（没有任务就写 \`agent|标题||cwd=src\`），规则与 \`open-agent\` 相同。
-- 几个成员要同时改代码时，给每人一条 worktree：\`--member\` 末尾加 \`|worktree=名字\`（没有任务就写 \`agent|标题||worktree=名字\`），\`open-agent\` 用 \`--worktree 名字\`。名字先找分支名或目录名是它的现有 worktree，没有就在 \`.worktrees/名字\` 从当前 HEAD 新建同名分支；也可以写工作区内的路径。成员放进绑着那条检出的 Frame（没有就建一个），终端开在检出目录里；两个成员写同一个名字就在同一个 Frame 里。Git 拒绝（分支已存在、目录被占、工作区不是仓库）时整队不建。
+- 几个成员要同时改代码时，按文件或目标拆开，不让两个成员改同一个文件：并行的写者用同一次 \`team\`（或 \`open-agent\` 带同一个 \`--run\`），缺省各在自己的 worktree 里；只读成员写 \`access=read\`；\`owns=\` 写各自负责的路径，\`expect=\` 写做完是什么样。细则见 \`canvas help --topic coordinator\`。
 - 关节点需要用户在界面上确认，命令行不能直接关。
 
 
