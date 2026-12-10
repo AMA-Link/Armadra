@@ -28,7 +28,12 @@ import {
   createAcpBackend,
   provideAcpTerminal,
 } from "../acp";
-import { acpSwitching, reviveAcpForDelivery } from "../acp/routes";
+import {
+  acpNodeModels,
+  acpSwitching,
+  reviveAcpForDelivery,
+  setAcpNodeModel,
+} from "../acp/routes";
 import { type AcpNodeSpawnRequest, spawnAcpNode } from "./acp-node-spawn";
 import { timelineDomainOf } from "../timeline";
 import { loadNode } from "../collab/nodes";
@@ -958,6 +963,16 @@ export function install(
     // 休眠着或正在接回，或正在切换驱动方式（ACP 设计 §4.2）：`send` 的门链把
     // 这段时间的「没有会话」当「还早」排队。
     sleeping: (nodeId) => hibernator.sleeping(nodeId) || acpSwitching(nodeId),
+    // 就地换模型（契约 §135）：终端驱动的重启走休眠执行者，ACP 驱动的落进会话。
+    restartForModel: async (nodeId) => {
+      await ready;
+      await hibernator.restartWith(nodeId, "modelSwitch");
+    },
+    setAcpModel: async (nodeId, model) => {
+      await ready;
+      await setAcpNodeModel(nodeId, model);
+    },
+    acpModels: (nodeId) => acpNodeModels(nodeId),
     // 依赖编排在页面没开时替节点起终端（Agent 自动化设计 §6）。与
     // `POST /api/terminals` 同一套环境与令牌，只是请求来自 core 自己。
     spawnForNode: async (request) => {

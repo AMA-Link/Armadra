@@ -43,6 +43,7 @@ import { AcpError } from "./client";
 import { AcpFeed } from "./feed";
 import type { AcpStartPlan, AcpTerminalWiring } from "./index";
 import { type SessionListing, withinRoot } from "./session-list";
+import type { AcpModelState } from "./models";
 import { sshHostOf } from "./ssh";
 
 export interface AcpRouteDeps {
@@ -101,6 +102,29 @@ export function reviveAcpForDelivery(
   nodeId: string,
 ): Promise<boolean> | undefined {
   return deliveryReviver?.(nodeId);
+}
+
+/**
+ * 协作域的 `canvas model` 与模型建议借用的两个 ACP 操作（契约 §135）：落模型走
+ * 与 `PUT …/model` 同一份实现（会话行不活先接回），读目录只读活着的会话。
+ */
+interface AcpNodeModels {
+  set(nodeId: string, modelId: string): Promise<void>;
+  catalog(nodeId: string): AcpModelState | undefined;
+}
+let nodeModels: AcpNodeModels | undefined;
+
+/** 给 ACP 驱动的节点落一个模型；没有装配答 `undefined`。 */
+export function setAcpNodeModel(
+  nodeId: string,
+  modelId: string,
+): Promise<void> | undefined {
+  return nodeModels?.set(nodeId, modelId);
+}
+
+/** 活着的 ACP 会话报的模型目录；没有就是 `undefined`。 */
+export function acpNodeModels(nodeId: string): AcpModelState | undefined {
+  return nodeModels?.catalog(nodeId);
 }
 
 /** 用例之间清掉冷却。 */
@@ -807,6 +831,22 @@ export function installRoutes(context: CoreContext, deps: AcpRouteDeps): void {
     }
     await session.setModel(modelId);
   });
+
+  nodeModels = {
+    set: async (nodeId, modelId) => {
+      const sessionId = loadSession(database, nodeId)?.sessionId;
+      if (sessionId === undefined) {
+        throw domain(409, "acp_exited", "The ACP session has ended");
+      }
+      await setModel(sessionId, modelId);
+    },
+    catalog: (nodeId) => {
+      const wiring = deps.wiring();
+      const sessionId = loadSession(database, nodeId)?.sessionId;
+      if (wiring === undefined || sessionId === undefined) return undefined;
+      return wiring.backend.sessionByRow(sessionId)?.models ?? undefined;
+    },
+  };
 
   // 任意一个会话配置项（推理强度、其他 select 与 boolean）；不在 Agent 给的列表里
   // 或值不合时 409。

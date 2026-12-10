@@ -4,6 +4,7 @@ import type { AgentSettings } from "../agent/registry";
 import type { ObservedActivity } from "../agent/target-state";
 import type { Actor as DriveActor } from "../drive/lease";
 import type { DriveTarget } from "../terminal/manager";
+import type { ModelSuggestion } from "../models/suggest";
 import { BoardLog } from "./board-log";
 import type { Caller } from "./nodes";
 
@@ -135,6 +136,24 @@ export interface TerminalBridge {
    * 是 shell」，那不是拒绝的理由，是「还早」：投递排队等它起来。
    */
   sleeping?(nodeId: string): boolean;
+  /**
+   * 就地换模型的重启（契约 §135）：结束这个节点当前的会话（页面附着着也照结束）
+   * 并在同一个会话行上接回；调用方先把 `agent.model` 写好，恢复行读的是节点现在
+   * 的模型。接不回来抛带 `code`（`wake_failed` 等）的错。缺席 = 终端域没装配。
+   */
+  restartForModel?(nodeId: string): Promise<void>;
+  /** ACP 驱动的节点落一个模型（会话行不活先接回）；抛带 `code` 的错。 */
+  setAcpModel?(nodeId: string, model: string): Promise<void>;
+  /** 活着的 ACP 会话报的模型目录，给模型建议用；没有就是 `undefined`。 */
+  acpModels?(nodeId: string):
+    | {
+        readonly currentModelId: string;
+        readonly availableModels: readonly {
+          readonly modelId: string;
+          readonly name?: string;
+        }[];
+      }
+    | undefined;
 }
 
 /**
@@ -219,6 +238,14 @@ export interface CollabContext {
    * 注入而不是 import：泵在 agent 域装配，协作域反过来 import 它就是一个环。
    */
   readonly nudge?: ((nodeId: string) => void) | undefined;
+  /**
+   * 一个成员能换成什么（契约 §135）：同一家的其他模型与其他 CLI。`canvas model
+   * --list` 与卡片里的建议行问它；注入而不是 import——模型域与用量域在协作域
+   * 之后装配，缺席就是没有建议。
+   */
+  readonly suggest?:
+    | ((nodeId: string) => Promise<ModelSuggestion | undefined>)
+    | undefined;
 }
 
 export interface CollabOptions {
@@ -233,6 +260,7 @@ export interface CollabOptions {
   readonly now?: (() => Date) | undefined;
   readonly delay?: ((ms: number) => Promise<void>) | undefined;
   readonly nudge?: ((nodeId: string) => void) | undefined;
+  readonly suggest?: CollabContext["suggest"];
 }
 
 /** A context with the optional halves defaulted, for tests and for assembly. */
@@ -250,6 +278,7 @@ export function collabContext(options: CollabOptions): CollabContext {
     now: options.now,
     delay: options.delay,
     nudge: options.nudge,
+    suggest: options.suggest,
   };
 }
 
