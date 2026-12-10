@@ -86,22 +86,12 @@ setTimeout(() => {
   canvas(["open-agent", "--agent", "custom:limlimit", "--title", "limit", "--task-id", "T-LIMIT", "--task", "TASK-LIMIT do the thing"]);
   canvas(["open-agent", "--agent", "custom:limready", "--title", "ready1", "--task-id", "T-READY1", "--task", "TASK-READY do the thing"]);
   canvas(["open-agent", "--agent", "custom:limready", "--title", "ready2", "--task-id", "T-READY2", "--task", "TASK-READY do the thing"]);
-  canvas(["open-agent", "--agent", "custom:limquota", "--title", "quota", "--task-id", "T-QUOTA", "--task", "TASK-QUOTA do the thing"]);
 }, 3000);
-// 场景 22 续（契约「canvas agents 与选前预检」）：一个成员停在 quota（state 档）上之后，
-// 协调者看得到这家带 limit，再向同一家 open-agent 被拒并拿到替代；--ignore-limit 只跳过这一条。
-let preflightDone = false;
 // 场景 22 续（契约 §135）：被限流之后协调者看能换什么、演练一次就地换模型。
 let modelTries = 0;
 const modelTimer = setInterval(() => {
   // 被限流之前不碰：先放行信号文件出现（场景在看到 limited 事件后写）。
   if (!fs.existsSync(trace + ".go")) return;
-  if (!preflightDone && fs.existsSync(trace + ".quota")) {
-    preflightDone = true;
-    canvas(["agents", "--agent", "custom:limquota"], 2000);
-    canvas(["open-agent", "--agent", "custom:limquota", "--title", "quota2", "--task", "TASK-QUOTA-2"], 2000);
-    canvas(["open-agent", "--agent", "custom:limquota", "--title", "quota3", "--task", "TASK-QUOTA-3", "--ignore-limit", "--dry-run"], 2000);
-  }
   modelTries += 1;
   const dry = canvas(["model", "--to", "limit", "--model", "probe-model", "--dry-run"]);
   if ((dry.stdout || "").includes("演练") || modelTries >= 40) {
@@ -109,6 +99,23 @@ const modelTimer = setInterval(() => {
     canvas(["model", "--to", "limit", "--list"]);
   }
 }, 5000);
+// 续（契约「canvas agents 与选前预检」）：前面的断言都做完之后，场景写 stage2 文件，协调者再派一个
+// 停在 quota（state 档）上的成员；它报出额度后协调者看到这家带 limit，再向同一家 open-agent 被拒并
+// 拿到替代，--ignore-limit 只跳过这一条。放在最后，免得多出来的成员改变前面断言的时机。
+let stage2 = 0;
+const stage2Timer = setInterval(() => {
+  if (stage2 === 0 && fs.existsSync(trace + ".stage2")) {
+    stage2 = 1;
+    canvas(["open-agent", "--agent", "custom:limquota", "--title", "quota", "--task-id", "T-QUOTA", "--task", "TASK-QUOTA do the thing"]);
+  }
+  if (stage2 === 1 && fs.existsSync(trace + ".quota")) {
+    stage2 = 2;
+    clearInterval(stage2Timer);
+    canvas(["agents", "--agent", "custom:limquota"], 2000);
+    canvas(["open-agent", "--agent", "custom:limquota", "--title", "quota2", "--task", "TASK-QUOTA-2"], 2000);
+    canvas(["open-agent", "--agent", "custom:limquota", "--title", "quota3", "--task", "TASK-QUOTA-3", "--ignore-limit", "--dry-run"], 2000);
+  }
+}, 2000);
 messages((line) => {
   report("UserPromptSubmit", { prompt: line });
   process.stdout.write("echo\n");
@@ -306,11 +313,9 @@ export default async function run() {
     const limitNode = await nodeTitled("limit");
     const ready1 = await nodeTitled("ready1");
     const ready2 = await nodeTitled("ready2");
-    const quotaNode = await nodeTitled("quota");
     await start(limitNode, limit);
     await start(ready1, ready);
     await start(ready2, ready);
-    await start(quotaNode, quota);
 
     const traceText = () =>
       existsSync(trace) ? readFileSync(trace, "utf8") : "";
@@ -374,19 +379,11 @@ export default async function run() {
       note("事件表", query("SELECT id, kind, item_id FROM router_events"));
       throw error;
     });
-    await waitFor(
-      "停在 quota 上的成员记成 blocked / quota",
-      () =>
-        statusOf(quotaNode.id)?.block_reason === "quota" ? true : undefined,
-      { timeout: 90_000, interval: 1000 },
-    );
-    writeFileSync(trace + ".quota", "quota");
     writeFileSync(trace + ".go", "go");
-    const rateLimited = () =>
-      limitedEvents().filter((event) => event.id.includes(":rate_limited:"));
     s.check(
-      "限流成员恰好一条 limited 事件，id 带原因",
-      rateLimited().length === 1,
+      "恰好一条 limited 事件，id 带原因",
+      limitedEvents().length === 1 &&
+        limitedEvents()[0].id.includes(":rate_limited:"),
       limitedEvents(),
     );
 
@@ -419,14 +416,37 @@ export default async function run() {
       ),
       modelLines,
     );
+    s.check(
+      "演练没有改节点的模型",
+      ((await document()).nodes.find((node) => node.id === limitNode.id)?.data
+        ?.agent?.model ?? null) === null,
+    );
+    await new Promise((done) => setTimeout(done, 75_000));
+    s.check(
+      "全员空等事件恰好一条（再过一轮扫描也不重复）",
+      allWaiting().length === 1 && allWaiting()[0].kind === "stalled",
+      allWaiting(),
+    );
+
+    // 额度预检（契约「canvas agents 与选前预检」）：一个成员停在 quota 上。
+    writeFileSync(trace + ".stage2", "go");
+    const quotaNode = await nodeTitled("quota");
+    await start(quotaNode, quota);
+    await waitFor(
+      "停在 quota 上的成员记成 blocked / quota",
+      () =>
+        statusOf(quotaNode.id)?.block_reason === "quota" ? true : undefined,
+      { timeout: 90_000, interval: 1000 },
+    );
+    writeFileSync(trace + ".quota", "quota");
     await waitFor(
       "协调者的 canvas agents 与选前预检有结果",
       () =>
-        traceText().includes("limboss canvas open-agent") &&
+        traceText().includes("limboss canvas agents") &&
         traceText()
           .split("\n")
           .filter((line) => line.startsWith("limboss canvas open-agent"))
-          .length >= 5
+          .length >= 7
           ? true
           : undefined,
       { timeout: 120_000, interval: 1000 },
@@ -440,7 +460,7 @@ export default async function run() {
         (line) =>
           line.startsWith("limboss canvas agents") &&
           line.includes("custom:limquota") &&
-          line.includes("quota"),
+          line.includes("受限=quota"),
       ),
       bossLines,
     );
@@ -465,17 +485,6 @@ export default async function run() {
             line.includes("custom:limquota"),
         ),
       bossLines,
-    );
-    s.check(
-      "演练没有改节点的模型",
-      ((await document()).nodes.find((node) => node.id === limitNode.id)?.data
-        ?.agent?.model ?? null) === null,
-    );
-    await new Promise((done) => setTimeout(done, 75_000));
-    s.check(
-      "全员空等事件恰好一条（再过一轮扫描也不重复）",
-      allWaiting().length === 1 && allWaiting()[0].kind === "stalled",
-      allWaiting(),
     );
   } catch (error) {
     s.fail(error);
