@@ -18,7 +18,7 @@ import {
   versionInRange,
 } from "@armadra/shared";
 
-import { acpAdapter } from "../acp/adapters";
+import { adapterFor } from "../acp/adapters";
 import { forgetAcpVersion } from "../acp/host";
 import { warmAfterInstall } from "../acp/prestart";
 import { REDACTED, redact } from "../collab/redact";
@@ -40,7 +40,7 @@ import {
   rollbackArchive,
   verifyBin,
 } from "./archive-install";
-import { definition, resolveCommand } from "./registry";
+import { NO_CUSTOM_AGENTS, definition, resolveCommand } from "./registry";
 
 /**
  * ACP 适配器与 CLI 的安装（契约 §39.7，自 1.22 起 §47）。
@@ -503,7 +503,7 @@ export class AdapterInstaller {
     const program =
       target === "cli"
         ? definition(agentId)?.launchCmd
-        : acpAdapter(agentId)?.program;
+        : adapterFor(NO_CUSTOM_AGENTS, agentId)?.program;
     return (
       program !== undefined && resolveCommand(program, this.env()) !== undefined
     );

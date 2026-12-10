@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { acpAdapter } from "../acp/adapters";
+import { adapterFor } from "../acp/adapters";
 import {
   agentRoleOf,
   canvasLaunchLine,
@@ -231,8 +231,7 @@ export class Hibernator {
     const resumable =
       agentId !== null &&
       (acp
-        ? (acpAdapter(baseAgent(settings, agentId))?.resume ?? "none") !==
-          "none"
+        ? (adapterFor(settings, agentId)?.resume ?? "none") !== "none"
         : canResume(settings, agentId));
     const facts = {
       agentId,

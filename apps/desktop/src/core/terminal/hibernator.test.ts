@@ -1,7 +1,10 @@
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { AGENT_CATALOG, type CatalogAgent } from "@armadra/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { rememberProbe } from "../agent/probe";
 
 import { type AgentFixture, agentFixture } from "../agent/fixture";
 import { humanActor } from "../drive/lease";
@@ -727,4 +730,113 @@ describe.skipIf(process.platform === "win32")("processesUnder", () => {
       process.kill(-(pane.pid as number), "SIGKILL");
     }
   }, 15_000);
+});
+
+describe("目录家的 ACP 会话（契约 §145）", () => {
+  const catalog = AGENT_CATALOG as CatalogAgent[];
+  const entry = (load: boolean): CatalogAgent => ({
+    id: "acp:hib-fixture",
+    label: "Fixture",
+    mark: "Fx",
+    color: "#123456",
+    stage: "verified",
+    launch: { program: "armadra-hib-fixture", args: [] },
+    protocol: 1,
+    cli: { checked: ">=1.0.0 <2.0.0" },
+    install: [{ kind: "detect" }],
+    docs: { install: "https://example.com/install" },
+    modes: { default: {}, "auto-edit": null, "full-auto": null, plan: null },
+    verified: {
+      load,
+      mcp: false,
+      modes: false,
+      models: false,
+      login: false,
+      limits: false,
+      source: "fixture 1.0.0",
+    },
+  });
+  let added: CatalogAgent | undefined;
+  let acpCli: FakeCli;
+  afterEach(() => {
+    if (added !== undefined) catalog.splice(catalog.indexOf(added), 1);
+    added = undefined;
+  });
+
+  function register(load: boolean): void {
+    added = entry(load);
+    catalog.push(added);
+    rememberProbe({
+      agentId: "acp:hib-fixture",
+      launchCmd: "armadra-hib-fixture",
+      version: "1.0.0",
+      status: "ok",
+      probedAt: new Date(now).toISOString(),
+    });
+    acpCli = new FakeCli();
+    (acpCli as { kind: BackendKind }).kind = "acp";
+    manager = new TerminalManager({
+      database: fixture.database,
+      backends: new Map([
+        ["tmux", cli],
+        ["acp", acpCli],
+      ]),
+      effective: "tmux",
+      now: () => new Date(now).toISOString(),
+      clock: () => now,
+    });
+    hibernator = new Hibernator({
+      database: fixture.database,
+      manager,
+      settings: () => fixture.collab.settings,
+      policy: () => policy,
+      environment: (nodeId) => [["ARMADRA_NODE_ID", nodeId]],
+      dataDir: injectionDir,
+      publish: () => {},
+      processes: async () => background,
+      clock: () => now,
+      delay: async (ms) => {
+        now += ms;
+      },
+    });
+  }
+
+  async function acpSession(): Promise<{ nodeId: string; sessionId: string }> {
+    const agentId = "acp:hib-fixture";
+    const nodeId = fixture.agentNode("Agent", agentId);
+    fixture.database.prepare("UPDATE nodes SET data_json = ? WHERE id = ?").run(
+      JSON.stringify({
+        kind: "terminal",
+        agent: { id: agentId, driver: "acp" },
+      }),
+      nodeId,
+    );
+    const session = await manager.spawn({
+      workspaceId: fixture.workspaceId,
+      cwd: fixture.directory,
+      ownerNodeId: nodeId,
+      agentId,
+      kind: "terminal",
+      backend: "acp",
+    });
+    report(nodeId, "done", agentId);
+    return { nodeId, sessionId: session.id };
+  }
+
+  it("声明了 load 的目录家闲够阈值就休眠，再被叫醒", async () => {
+    register(true);
+    const { nodeId, sessionId } = await acpSession();
+    expect(await idleFor(31)).toEqual([sessionId]);
+    expect(hibernator.state(nodeId)).toBe("hibernated");
+    const woken = await hibernator.wake(nodeId, "focus");
+    expect(woken?.sessionId).toBe(sessionId);
+    expect(hibernator.state(nodeId)).toBe("running");
+  });
+
+  it("没有 load 的目录家永不休眠", async () => {
+    register(false);
+    const { nodeId } = await acpSession();
+    expect(await idleFor(120)).toEqual([]);
+    expect(hibernator.state(nodeId)).not.toBe("hibernated");
+  });
 });

@@ -23,7 +23,6 @@ import {
 } from "../hook/install/shared";
 import { collab, setTerminalBridge } from "../agent";
 import {
-  acpAdapter,
   agentSettings as acpAgentSettings,
   createAcpBackend,
   provideAcpTerminal,
@@ -34,7 +33,11 @@ import {
   reviveAcpForDelivery,
   setAcpNodeModel,
 } from "../acp/routes";
-import { type AcpNodeSpawnRequest, spawnAcpNode } from "./acp-node-spawn";
+import {
+  type AcpNodeSpawnRequest,
+  isDrivenOverAcp,
+  spawnAcpNode,
+} from "./acp-node-spawn";
 import { timelineDomainOf } from "../timeline";
 import { capabilityOn } from "../agent/node-capability";
 import { loadNode } from "../collab/nodes";
@@ -510,16 +513,12 @@ export function install(
       typeLaunchLine(manager, sessionId, generation, line),
     program: programOf,
   });
-  /** 节点数据里写明以 ACP 驱动的 Agent 节点（缺省按终端，ACP 设计 §4.1）。 */
-  const drivenOverAcp = (nodeId: string, agentId: string): boolean => {
-    const agent = loadNode(context.db.database, nodeId)?.data.agent;
-    return (
-      agent !== null &&
-      typeof agent === "object" &&
-      (agent as { driver?: unknown }).driver === "acp" &&
-      acpAdapter(baseAgent(acpAgentSettings(), agentId)) !== undefined
+  const drivenOverAcp = (nodeId: string, agentId: string): boolean =>
+    isDrivenOverAcp(
+      loadNode(context.db.database, nodeId)?.data.agent,
+      acpAgentSettings(),
+      agentId,
     );
-  };
   const spawnAcpForNode = (request: AcpNodeSpawnRequest) =>
     spawnAcpNode(
       context.db.database,
