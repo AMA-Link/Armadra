@@ -1,4 +1,6 @@
 import { getContextLinks } from "../canvas/context-links";
+import { runItems, taskRun } from "../workflow/task-runs";
+import { deliveryBriefLines } from "./delivery/brief";
 import { type NodeRef } from "./nodes";
 import type { QueueItem } from "./send-queue";
 import type { CollabContext } from "./service";
@@ -32,6 +34,8 @@ export interface WorkerBriefInput {
   readonly supervisorId: string;
   readonly taskId?: string | undefined;
   readonly task: string;
+  /** 归属、worktree 与交付要求的几行（`delivery/brief.ts`）；没有就空。 */
+  readonly delivery?: readonly string[] | undefined;
 }
 
 /** 前缀正文（不含分隔行与任务）。 */
@@ -41,6 +45,7 @@ export function workerBriefHead(input: WorkerBriefInput): string {
     `You are a worker dispatched by ${input.supervisorName} (node ${input.supervisorId}${task}). It cannot see your terminal, only what you report back.`,
     "Do this task yourself; do not dispatch further agents.",
     "If the task is unclear and you cannot proceed, ask with `armadra-hook canvas ask --question '<one question>'` and wait for the answer.",
+    ...(input.delivery ?? []),
   ];
   const tail =
     "End the report with a last line `STATUS: succeeded`, `STATUS: failed` or `STATUS: blocked`.";
@@ -112,12 +117,31 @@ export function briefedBody(
 ): string {
   const supervisor = briefSupervisor(context, item, source, target);
   if (supervisor === undefined) return item.body;
+  const taskId = taskIdFor(context, target.id, supervisor.id);
   return buildWorkerBrief({
     supervisorName: nameOf(supervisor, supervisor.id),
     supervisorId: supervisor.id,
-    taskId: taskIdFor(context, target.id, supervisor.id),
+    taskId,
     task: item.body,
+    delivery: deliveryLinesFor(context, taskId),
   });
+}
+
+/** 这个工作项的归属、worktree 与交付要求行；没有声明就空。 */
+function deliveryLinesFor(
+  context: CollabContext,
+  taskId: string | undefined,
+): string[] {
+  if (taskId === undefined) return [];
+  const run = taskRun(context.database, taskId);
+  if (run === undefined || run.expect === null) return [];
+  const othersOwn =
+    run.runId === null
+      ? []
+      : runItems(context.database, run.runId, true)
+          .filter((other) => other.taskId !== taskId)
+          .flatMap((other) => other.expect?.owns ?? []);
+  return deliveryBriefLines({ expect: run.expect, othersOwn });
 }
 
 /** 提问与回答的来源链为空：信封的 `via:` 写来源的种类，不留空。 */
