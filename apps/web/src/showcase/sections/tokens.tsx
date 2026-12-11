@@ -32,6 +32,10 @@ const AGENTS = [
   "qwen",
   "cursor",
   "kimi",
+  "kilo",
+  "cline",
+  "droid",
+  "goose",
 ];
 const SURFACES = [
   "--bg",

@@ -59,6 +59,10 @@ const AGENTS = [
   "qwen",
   "cursor",
   "kimi",
+  "kilo",
+  "cline",
+  "droid",
+  "goose",
 ];
 const STATUS: [string, string, string][] = [
   ["--danger", "--danger-text", "--danger-soft"],
