@@ -423,11 +423,15 @@ export class WorkspaceRepositoryService {
    * head（与基仓库不同就是 fork）；没有 upstream 时按基仓库同名分支。cwd 不在
    * 工作空间根的仓库里（嵌套 clone）时，用 cwd 自己的 remote 选基仓库。执行主机：
    * 读 `git.status` 的分支，再用 `git.branches` 的 upstream 识别 fork，读不到时
-   * 退回基仓库同名分支。
+   * 退回基仓库同名分支。`target` 给了（节点派到了另一台电脑的检出里）按它读，规则同执行主机。
    */
-  async branchAt(workspaceId: string, cwd: string): Promise<NodeBranch | null> {
+  async branchAt(
+    workspaceId: string,
+    cwd: string,
+    target?: ExecutionTarget,
+  ): Promise<NodeBranch | null> {
     try {
-      return await this.readBranch(workspaceId, cwd);
+      return await this.readBranch(workspaceId, cwd, target);
     } catch {
       return null;
     }
@@ -436,9 +440,14 @@ export class WorkspaceRepositoryService {
   private async readBranch(
     workspaceId: string,
     cwd: string,
+    target?: ExecutionTarget,
   ): Promise<NodeBranch | null> {
     const located = await this.locate(workspaceId);
     if (located.reason !== "ok") return null;
+    // 跨机派活的节点（契约 §152）：分支在它那台电脑的检出里，经那台机器的 Worker 读。
+    if (target !== undefined) {
+      return await this.remoteBranch(located, cwd, target);
+    }
     const workspace = getWorkspace(this.options.database, workspaceId);
     if (located.remoteHost) {
       return await this.remoteBranch(located, cwd, {

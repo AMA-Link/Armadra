@@ -1,6 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { EventBus } from "../bus";
 import { launchOf, loadNode } from "../collab/nodes";
+import { type ExecutionTarget } from "../remote/execute";
+import { HostCheckouts } from "../remote/host-checkouts";
+import { nodeHostOfNode } from "../terminal/node-host";
+import { getWorkspace } from "../workspaces/table";
 import type { ForgeService } from "../forge/service";
 import { ForgeError, type ForgePull } from "../forge/types";
 import type {
@@ -182,19 +186,40 @@ export class NodePullLinker {
     }
   }
 
+  /** 节点派到了另一台电脑（配对主机）：那台电脑上的检出根；其余答 `undefined`。 */
+  private checkoutOf(nodeId: string): ExecutionTarget | undefined {
+    const host = nodeHostOfNode(this.options.database, nodeId);
+    if (host.kind !== "paired") return undefined;
+    const node = loadNode(this.options.database, nodeId);
+    if (node === undefined) return undefined;
+    const workspace = getWorkspace(this.options.database, node.workspaceId);
+    const root =
+      (workspace.executionHostId ?? "") === host.hostId
+        ? workspace.rootPath
+        : new HostCheckouts(this.options.database).get(
+            node.workspaceId,
+            host.hostId,
+          )?.rootPath;
+    return root === undefined
+      ? undefined
+      : { rootPath: root, executionHostId: host.hostId };
+  }
+
   /** 缓存两分钟；`fresh` 的节点刚结束回合，绕过缓存。读不到是 `null`。 */
   private async branchOf(
     repositories: WorkspaceRepositoryService,
     workspaceId: string,
     cwd: string,
     fresh: boolean,
+    nodeId?: string,
   ): Promise<NodeBranch | null> {
-    const key = `${workspaceId}|${cwd}`;
+    const via = nodeId === undefined ? undefined : this.checkoutOf(nodeId);
+    const key = `${workspaceId}|${via?.executionHostId ?? ""}|${cwd}`;
     const hit = this.branches.get(key);
     if (!fresh && hit !== undefined && this.now - hit.at < BRANCH_TTL_MS) {
       return hit.value;
     }
-    const value = await repositories.branchAt(workspaceId, cwd);
+    const value = await repositories.branchAt(workspaceId, cwd, via);
     this.branches.set(key, { at: this.now, value });
     return value;
   }
@@ -267,6 +292,7 @@ export class NodePullLinker {
           node.workspaceId,
           cwd,
           fresh.has(nodeId),
+          nodeId,
         );
         // 读不到（游离 HEAD、默认分支、主机不可达）分不出是切走还是读失败：保持。
         if (branch === null) continue;
@@ -336,6 +362,7 @@ export class NodePullLinker {
           row.workspace_id,
           cwd,
           fresh.has(row.node_id),
+          row.node_id,
         );
         if (branch === null) continue;
         const key = `${branch.repo}|${branch.head.repo}|${branch.branch}`;
