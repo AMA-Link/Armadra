@@ -72,6 +72,10 @@ describe("目录 Agent 的标记与颜色", () => {
     expect(agentColorVar("acp:gemini")).toBe("var(--agent-gemini)");
     expect(agentColorVar("acp:qwen")).toBe("var(--agent-qwen)");
     expect(agentTextColorVar("acp:qwen")).toBe("var(--agent-qwen-text)");
+    expect(agentMark("acp:cursor")).toBe("Cu");
+    expect(agentMark("acp:kimi")).toBe("Ki");
+    expect(agentColorVar("acp:cursor")).toBe("var(--agent-cursor)");
+    expect(agentTextColorVar("acp:kimi")).toBe("var(--agent-kimi-text)");
   });
 
   it("目录里没有的 acp: id 退回兜底色与正文色", () => {

@@ -30,6 +30,8 @@ const AGENTS = [
   "grok",
   "gemini",
   "qwen",
+  "cursor",
+  "kimi",
 ];
 const SURFACES = [
   "--bg",
