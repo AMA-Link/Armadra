@@ -104,6 +104,8 @@ const AGENT_COLORS: Record<string, string> = {
   "--agent-grok": "#a1a1aa",
   "--agent-gemini": "#4285f4",
   "--agent-qwen": "#7b77f0",
+  "--agent-cursor": "#e2e8f0",
+  "--agent-kimi": "#a3e635",
 };
 
 /** 设计系统 §2.4：每个内置 Agent 一个文字色，两套主题各自声明。 */

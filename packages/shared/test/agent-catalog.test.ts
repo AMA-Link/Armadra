@@ -157,6 +157,30 @@ describe("catalog guard", () => {
     ).toBe(false);
   });
 
+  it("ships Cursor (detect only, all bits false) and Kimi Code (npm pinned) as preview entries", () => {
+    const cursor = catalogAgent("acp:cursor")!;
+    expect(cursor.stage).toBe("preview");
+    expect(cursor.install).toEqual([{ kind: "detect" }]);
+    expect(Object.values(cursor.verified).slice(0, 6)).toEqual(
+      Array(6).fill(false),
+    );
+    const kimi = catalogAgent("acp:kimi")!;
+    expect(kimi.stage).toBe("preview");
+    expect(kimi.launch.args).toEqual(["acp"]);
+    for (const source of kimi.install) {
+      if (source.kind === "npm")
+        expect(npmPinProblem(source.package)).toBeNull();
+    }
+    expect(kimi.verified.login).toBe(false);
+    expect(kimi.verified.models).toBe(false);
+    expect(
+      effectiveVerified(kimi, { version: "2.10.0", status: "ok" }).mcp,
+    ).toBe(true);
+    expect(
+      effectiveVerified(kimi, { version: "3.0.0", status: "ok" }).mcp,
+    ).toBe(false);
+  });
+
   it("accepts a well-formed entry", () => {
     expect(catalogProblems([entry()])).toEqual([]);
   });

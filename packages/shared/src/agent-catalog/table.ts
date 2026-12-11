@@ -1,4 +1,6 @@
+import { CURSOR_AGENT } from "./cursor.js";
 import { GEMINI_AGENT } from "./gemini.js";
+import { KIMI_AGENT } from "./kimi.js";
 import { QWEN_AGENT } from "./qwen.js";
 import {
   CATALOG_AGENT_ID_PATTERN,
@@ -12,6 +14,8 @@ import {
 export const AGENT_CATALOG: readonly CatalogAgent[] = [
   GEMINI_AGENT,
   QWEN_AGENT,
+  CURSOR_AGENT,
+  KIMI_AGENT,
 ];
 
 /** 写法对不对（`acp:` 加小写字母、数字、连字符）；不查表里有没有这一家。 */
