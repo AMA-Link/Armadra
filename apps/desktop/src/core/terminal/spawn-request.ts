@@ -27,6 +27,11 @@ export interface SpawnRequest {
    */
   readonly sshHostId?: string | undefined;
   /**
+   * 会话开在这台配对主机上（`p-<sourceId>`，契约 §152）：用 `worker` 后端，
+   * PTY 在目标机上。给了它就不能再给 `sshHostId`。
+   */
+  readonly workerHostId?: string | undefined;
+  /**
    * The backend to create this session with; the effective one when absent.
    * Only `acp` is ever named (`core/acp`): a node driven over ACP is the same
    * row in the same table, created by a different backend.
@@ -47,6 +52,8 @@ export interface ReviveOptions {
    * 主机，所以由调用方按节点数据点名；缺席就是本机。
    */
   readonly sshHostId?: string | undefined;
+  /** 下一代开在这台配对主机上（`worker` 后端）；缺席就不是配对节点。 */
+  readonly workerHostId?: string | undefined;
   /** 这一代的起点目录；缺省沿用行上的（行上的不改）。 */
   readonly cwd?: string | undefined;
 }

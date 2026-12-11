@@ -61,6 +61,7 @@ export const ARMADRA_MCP_TOOLS = [
   "canvas_model",
   "canvas_agents",
   "canvas_integrate",
+  "canvas_host_checkout",
   "context_list",
   "context_summary",
   "context_transcript",

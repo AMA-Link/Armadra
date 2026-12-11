@@ -180,6 +180,12 @@ const LAUNCH_OPTIONS: Record<string, JsonSchema> = {
     ENUMS.inboxWake,
     "what an idle node does with unread canvas mail",
   ),
+  host: str(
+    "dispatch to another machine: its name or id from the machines the person set up, or local; the project must already have a registered checkout there (canvas_host_checkout). Refused with a stable code when the machine is unknown, off, offline, outdated or the repository is not ready: stop and ask the person, never push or clone yourself",
+  ),
+  at: str(
+    "with host: the starting point on that machine, a branch or a commit that is already pushed (default: your current branch and HEAD)",
+  ),
   run: str(
     "run id shared by members dispatched together (1–100 characters, as --task-id); open-agent members with a run that edit files get their own worktree by default; team mints one when omitted",
   ),
@@ -431,7 +437,7 @@ const CANVAS: Record<ControlVerb, Row> = {
       "Open up to 6 agents at once, optionally chained or gathered, each linked as your sub.",
     properties: {
       member: strings(
-        'one per agent: "AGENT[@MODEL]|TITLE|TASK[|worktree=DIR|auto|none][|cwd=DIR][|resume=SESSION][|expect=commit|files=A,B|note|none][|owns=GLOB,…][|access=read|write][|helpers=off|verifier|any]"',
+        'one per agent: "AGENT[@MODEL]|TITLE|TASK[|worktree=DIR|auto|none][|cwd=DIR][|resume=SESSION][|expect=commit|files=A,B|note|none][|owns=GLOB,…][|access=read|write][|helpers=off|verifier|any][|host=MACHINE]"',
         1,
       ),
       cwd: str(
@@ -646,6 +652,15 @@ const CANVAS: Record<ControlVerb, Row> = {
       "dry-run": bool("only judge each item; nothing is merged"),
     },
     required: ["run"],
+  },
+  "host-checkout": {
+    description:
+      "Where this project lives on another machine: list the registered checkouts (no options), register one (host + path: an absolute path to the repository there, whose remote must be the same repository as this workspace's), or remove one (host + remove). Nothing is cloned or pushed. A person confirms when you run from a paired machine. Needed before open-agent or team with host.",
+    properties: {
+      host: str("the machine's name or id"),
+      path: str("absolute path of the project's checkout on that machine"),
+      remove: bool("remove the registration for host"),
+    },
   },
 };
 

@@ -120,8 +120,10 @@ export interface CanvasLaunch {
 export function nodeDialect(
   shell: string | undefined,
   ssh = false,
+  /** 远端主机的平台（握手报的 `process.platform`）：win32 的配对主机写 PowerShell 的方言。 */
+  hostPlatform?: string,
 ): ShellDialect {
-  if (ssh) return "posix";
+  if (ssh) return hostPlatform === "win32" ? "powershell" : "posix";
   return shellDialect(shell ?? defaultShell());
 }
 
@@ -177,7 +179,7 @@ export function canvasLaunch(request: CanvasLaunchRequest): CanvasLaunch {
   const program = launcher ?? cli;
   const args = [...lead, ...flags];
   const dialect = ssh
-    ? nodeDialect(undefined, true)
+    ? (request.dialect ?? nodeDialect(undefined, true))
     : (request.dialect ?? nodeDialect(undefined));
   return {
     program,

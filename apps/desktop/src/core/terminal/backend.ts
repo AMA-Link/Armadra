@@ -135,6 +135,12 @@ export interface TerminalSpec {
    * them.
    */
   readonly sshHostId?: string | undefined;
+  /**
+   * 配对主机的执行主机 id（`p-<sourceId>`）：会话的 PTY 在那台机器上，由它的
+   * Worker 持有（契约 §148、§152）。与 `sshHostId` 同一个套路：只有 `worker`
+   * 后端读它，其余后端原样放过。
+   */
+  readonly workerHostId?: string | undefined;
 }
 
 /** The program the session runs: an explicit command, else the shell. */

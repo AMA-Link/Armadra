@@ -58,6 +58,7 @@ import {
   Workflow,
   ArrowDownUp,
   ListOrdered,
+  Server,
   Bot,
   type LucideIcon,
 } from "lucide-react";
@@ -105,6 +106,7 @@ export const ARMADRA_TOOL_ICONS = {
   canvas_model: Cpu,
   canvas_agents: Bot,
   canvas_integrate: GitMerge,
+  canvas_host_checkout: Server,
   context_list: ListOrdered,
   context_summary: ScanText,
   context_transcript: ScrollText,

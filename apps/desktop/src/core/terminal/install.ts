@@ -193,7 +193,7 @@ export function install(
   // 第一版只在本机起（§5.3 最后一条）。从不是 effective：只有点名它的请求拿到。
   const acpBackend = createAcpBackend(context);
   backends.set("acp", acpBackend);
-  backends.set("worker", createWorkerBackend(context.db.database)); // §148
+  backends.set("worker", createWorkerBackend(context.db, remoteDomain)); // §148
   // An unusable selection falls back: throwing here would take the core down.
   const effective: BackendKind = backends.has(selection.effective)
     ? selection.effective
@@ -1001,10 +1001,11 @@ export function install(
         ...(request.sshHostId === undefined
           ? {}
           : { sshHostId: request.sshHostId }),
+        workerHostId: request.workerHostId,
         env: ownedEnvironment(
           request.nodeId,
           request.agentId,
-          request.sshHostId !== undefined,
+          (request.sshHostId ?? request.workerHostId) !== undefined,
         ),
       });
       return { sessionId: session.id, generation: session.generation };

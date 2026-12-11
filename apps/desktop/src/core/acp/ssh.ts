@@ -25,6 +25,7 @@
  *     不猜远端登录 shell 是哪一种（与 `remoteShellCommand` 同一条规矩）。
  */
 
+import { nodeHostOf } from "../terminal/node-host";
 import type { SshHost } from "../settings/ssh-hosts";
 import { remoteDomain } from "../remote";
 import { executeRemote } from "../remote/execute";
@@ -100,8 +101,17 @@ function assembled(dataDir: string): AcpSshDeps | undefined {
   };
 }
 
-/** 节点数据里的 `ssh.hostId`（读法在 `terminal/ssh-host.ts`）。 */
-export { sshHostOfData as sshHostOf } from "../terminal/ssh-host";
+/**
+ * 节点分派在哪台远端执行主机上（SSH 的 `ssh.hostId`，或配对主机的 `host.hostId`）；
+ * 本机答 `undefined`。读法只在 `terminal/node-host.ts`（契约 §152）。名字沿用
+ * 「SSH 节点」的叫法：凡是「适配器与 shell 不在本机」的判断都是这一个事实。
+ */
+export function sshHostOf(
+  data: Record<string, unknown> | undefined,
+): string | undefined {
+  const host = nodeHostOf(data);
+  return host.kind === "local" ? undefined : host.hostId;
+}
 
 /* ------------------------------- 远端命令 ------------------------------- */
 
@@ -223,7 +233,7 @@ async function probeProgram(
 }
 
 /** 远端适配器要带的那一份：画布 MCP、裁剪过的注入与节点环境。 */
-interface RemotePrepared {
+export interface RemotePrepared {
   readonly mcpServers: AcpStdioMcpServer[];
   /** 设给远端适配器的变量：节点身份（远端路径）与注入的环境。 */
   readonly env: EnvPairs;
@@ -308,6 +318,21 @@ async function prepareRemote(
       : { profilePath: injected.profilePath }),
     ...(injected.args.length === 0 ? {} : { injectionArgs: injected.args }),
   };
+}
+
+/**
+ * 配对主机上的适配器要的画布注入（契约 §152）：与 SSH 同一套准备（产物、节点令牌、
+ * 中继），没有远端域或准备不成时什么都不带，会话照常起。
+ */
+export async function preparePairedCanvas(
+  adapter: AcpAdapter,
+  hostId: string,
+  nodeEnv: EnvPairs | undefined,
+  dataDir: string,
+): Promise<RemotePrepared> {
+  const deps = assembled(dataDir);
+  if (deps === undefined) return { mcpServers: [], env: [] };
+  return await prepareRemote(deps, adapter, hostId, nodeEnv);
 }
 
 /**

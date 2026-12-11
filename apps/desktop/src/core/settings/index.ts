@@ -37,6 +37,7 @@ import {
   patchSettings,
 } from "./routes";
 import { SettingsStore } from "./store";
+import { HostCheckouts } from "../remote/host-checkouts";
 import { workspaceCounts } from "./workspace-counts";
 import { effectiveHostName } from "./host-name";
 
@@ -124,9 +125,15 @@ export function install(context: CoreContext): SettingsDomain {
   router.handle("PUT", "/api/execution-hosts/{hostId}", (match, request) =>
     putExecutionHost(hosts, match.params.hostId ?? "", request),
   );
-  router.handle("DELETE", "/api/execution-hosts/{hostId}", (match) =>
-    deleteExecutionHost(hosts, match.params.hostId ?? ""),
-  );
+  router.handle("DELETE", "/api/execution-hosts/{hostId}", (match) => {
+    const hostId = match.params.hostId ?? "";
+    const answer = deleteExecutionHost(hosts, hostId);
+    // 机器没了，它在各工作空间名下的检出登记（契约 §152.4）一并清掉。
+    if (answer.status === 200) {
+      new HostCheckouts(context.db.database).removeHost(hostId);
+    }
+    return answer;
+  });
   // Worker 舰队（契约 §21.2）：单台主机的行（带 `worker`）与重新同步。
   router.handle("GET", "/api/execution-hosts/{hostId}", (match) =>
     getExecutionHost(hosts, match.params.hostId ?? ""),

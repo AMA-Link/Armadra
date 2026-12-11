@@ -42,7 +42,7 @@ import {
   INTEGRATION_V2_CAPABILITY,
   INTEGRATION_V3_CAPABILITY,
 } from "./operations";
-import { sshHostOfNode } from "../terminal/ssh-host";
+import { remoteHostOfNode } from "../terminal/node-host";
 
 type EnvPairs = readonly (readonly [string, string])[];
 
@@ -510,26 +510,14 @@ function relayedNodeId(event: RemotePushEvent): string | undefined {
 }
 
 /**
- * 节点分派在哪台执行主机上：节点数据里的 `ssh.hostId`，或配对主机的
- * `host.hostId`（设计 §3.4）。节点不存在、库读不了都答 `undefined`。
+ * 节点分派在哪台执行主机上（SSH 的 `ssh.hostId` 或配对主机的 `host.hostId`）；
+ * 读法只在 `terminal/node-host.ts`。节点不存在、库读不了都答 `undefined`。
  */
 export function nodeHostOfNode(
   database: DatabaseSync,
   nodeId: string,
 ): string | undefined {
-  const ssh = sshHostOfNode(database, nodeId);
-  if (ssh !== undefined) return ssh;
-  try {
-    const row = database
-      .prepare(
-        "SELECT json_extract(data_json, '$.host.hostId') AS host_id FROM nodes WHERE id = ?",
-      )
-      .get(nodeId) as { host_id?: unknown } | undefined;
-    const hostId = row?.host_id;
-    return typeof hostId === "string" && hostId !== "" ? hostId : undefined;
-  } catch {
-    return undefined;
-  }
+  return remoteHostOfNode(database, nodeId);
 }
 
 function tokenFile(

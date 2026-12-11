@@ -15,6 +15,7 @@
 import { IDENTITY_ROUTES } from "./routes-identity";
 import { E2E_ROUTES } from "./routes-e2e";
 import {
+  CHECKOUT_ROUTES,
   FORGE_ROUTES,
   GIT_AVATAR_ROUTES,
   REMOTE_SERVICE_ROUTES,
@@ -1106,6 +1107,8 @@ export const ROUTES: readonly RouteEntry[] = [
     surface: "runtime",
     implemented: true,
   },
+  // 项目在别的电脑上的检出（契约 §152）。
+  ...CHECKOUT_ROUTES,
   // 被控端：配对通道上的 Worker（契约 §144）。`/link` 是 WebSocket 升级。
   {
     path: "/api/worker/link",
