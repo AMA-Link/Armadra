@@ -24,6 +24,7 @@ export const END_REASONS = [
   "lost",
   "start_failed",
   "stopped",
+  "host_lost",
 ] as const;
 
 export type EndReason = (typeof END_REASONS)[number];
@@ -36,7 +37,10 @@ export interface EndFacts {
   /** 有结果 `post` 或 `ready` 报告。 */
   readonly reported: boolean;
   readonly agent?:
-    | Pick<AgentStatus, "state" | "errored" | "interrupted" | "endedBy">
+    | Pick<
+        AgentStatus,
+        "state" | "errored" | "interrupted" | "endedBy" | "hostLost"
+      >
     | undefined;
 }
 
@@ -47,6 +51,7 @@ function startFailed(reason: string | undefined): boolean {
     reason === LAUNCH_FAILED_REASON ||
     reason === "deliveryCancelled" ||
     reason === "deliveryExpired" ||
+    reason === "host_offline" ||
     /^[A-Z][A-Z0-9_]+$/.test(reason)
   );
 }
@@ -58,6 +63,11 @@ export function classifyEnd(facts: EndFacts): EndReason {
   if (startFailed(facts.reason)) return "start_failed";
   const agent = facts.agent;
   if (agent?.endedBy === "stale") return "lost";
+  // 目标机上已经没有这个会话（重启、被别处结束，契约 §153）：不是它自己退出，
+  // 也没有证据说它没做完——协调者重新派活，不是原样重试。
+  if (agent?.endedBy === "terminated" && agent.hostLost === true) {
+    return "host_lost";
+  }
   if (agent?.endedBy === "terminated") return "exited";
   if (
     agent?.endedBy === "modelError" ||
@@ -77,12 +87,14 @@ export function classifyEnd(facts: EndFacts): EndReason {
   return facts.status === "failed" ? "error" : "unreported";
 }
 
-/** 接在结果说明后面的一句固定英文；只有 error / exited / lost 有。 */
+/** 接在结果说明后面的一句固定英文；只有 error / exited / lost / host_lost 有。 */
 export function endNote(reason: EndReason): string | undefined {
   switch (reason) {
     case "error":
     case "exited":
       return "You may retry once.";
+    case "host_lost":
+      return "The execution host no longer has its session; dispatch the work again.";
     case "lost":
       return "Not proven to have exited; do not retry automatically — check its output or ask the user.";
     default:

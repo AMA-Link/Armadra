@@ -1,3 +1,4 @@
+import { markHostLost } from "../agent/host-presence";
 import {
   driveTargetFor,
   observedActivityFor,
@@ -1267,6 +1268,11 @@ export class TerminalManager {
     const record = this.records.get(sessionId);
     if (record === undefined || record.kind !== kind) return;
     if (record.generation !== notice.generation || record.exited) return;
+    // 目标机上已经没有这个会话（契约 §153）：记在节点上，之后的收尾说「丢了」而
+    // 不是「退出了」。必须在 `markExited` 之前：那一步会触发收尾的订阅者。
+    if (notice.reason === "host_lost" && record.ownerNodeId) {
+      markHostLost(record.ownerNodeId);
+    }
     if (!this.stopping) {
       this.markExited(sessionId, notice.exitCode ?? null);
       return;
