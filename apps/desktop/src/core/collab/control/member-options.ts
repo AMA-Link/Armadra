@@ -1,13 +1,13 @@
 import { statSync } from "node:fs";
-import { isAbsolute, posix, resolve } from "node:path";
+import { isAbsolute, posix, resolve, win32 } from "node:path";
 
 import { canResume } from "../../agent/launch";
 import { baseAgent } from "../../agent/registry";
 import { getAgentStatus } from "../../agent/status";
-import { executeOn } from "../../remote/execute";
+import { type ExecutionTarget, executeOn } from "../../remote/execute";
 import { canonicalize, contains } from "../../workspaces/roots";
 import { DomainError } from "../../workspaces/support";
-import { type Workspace, getWorkspace } from "../../workspaces/table";
+import { getWorkspace } from "../../workspaces/table";
 import { type Caller, loadNode } from "../nodes";
 import { Refusal, Refused } from "../refusals";
 import type { CollabContext } from "../service";
@@ -54,13 +54,18 @@ export function checkCwdText(raw: string, flag = "--cwd"): string {
  * 本机工作区按 core 这台机器的路径规则判；远端工作区交给执行主机上的 Worker
  * （`files.list`，与文件面同一条根约束），答那台主机上的绝对路径。Worker 不可达
  * 答 `cwd_unsupported`，ama 的 runner 据此去掉 `--cwd` 再起一次。
+ *
+ * `target` 给了（跨机派活，契约 §152）：成员开在那台机器的检出里，按那个根交给它的
+ * Worker 判，与工作空间在远端同一套规则。
  */
 export async function resolveCwd(
   context: CollabContext,
   caller: Caller,
   value: string,
   flag = "--cwd",
+  target?: ExecutionTarget,
 ): Promise<string> {
+  if (target !== undefined) return await remoteCwd(target, value, flag);
   const workspace = getWorkspace(context.database, caller.node.workspaceId);
   if (workspace.executionHostId !== undefined) {
     return await remoteCwd(workspace, value, flag);
@@ -99,9 +104,9 @@ export async function resolveCwd(
   return real;
 }
 
-/** 远端工作区：路径规则一律 POSIX（执行主机不是 POSIX 的，Worker 自己会拒）。 */
+/** 远端检出：Worker 答相对检出根的路径，按根的写法（POSIX 或 Windows）拼回绝对路径。 */
 async function remoteCwd(
-  workspace: Workspace,
+  workspace: ExecutionTarget,
   value: string,
   flag: string,
 ): Promise<string> {
@@ -133,9 +138,11 @@ async function remoteCwd(
   if (typeof relative !== "string") {
     throw new Refused(400, "cwd_unsupported", "执行主机没有答出目录。");
   }
-  return relative === "" || relative === "."
-    ? workspace.rootPath
-    : posix.join(workspace.rootPath, relative);
+  if (relative === "" || relative === ".") return workspace.rootPath;
+  const windows =
+    /^[A-Za-z]:[\\/]/.test(workspace.rootPath) ||
+    workspace.rootPath.startsWith("\\\\");
+  return (windows ? win32 : posix).join(workspace.rootPath, relative);
 }
 
 /** CLI 的会话 id：Claude / Codex 是 UUID，别家是带前缀的短串。 */

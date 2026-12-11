@@ -67,12 +67,7 @@ import {
 import { checkRefs, grantRefs } from "../refs";
 import { readHelpers, refuseTeamForMember } from "../helpers";
 import { checkBody } from "./send";
-import {
-  checkCwdText,
-  memberSsh,
-  resolveCwd,
-  resolveResume,
-} from "./member-options";
+import { checkCwdText, resolveCwd, resolveResume } from "./member-options";
 import {
   AUTO_BRANCH_PREFIX,
   type WorktreeTarget,
@@ -98,7 +93,16 @@ import {
   requireAgent,
   worktreeNote,
   worktreeRow,
+  checkResumeHost,
+  hostAnswer,
+  placementOf,
 } from "./nodes";
+import {
+  type Placement,
+  approveCrossHost,
+  createTargetWorktree,
+} from "./cross-host";
+import type { TargetWorktree } from "../../remote/host-checkouts";
 
 /**
  * `team`：批量组队，成员段的解析与落点（`nodes.ts` 放它共用的那些件）。
@@ -131,6 +135,8 @@ interface TeamRole {
   readonly access: "write" | "read" | undefined;
   /** `helpers=`：这个成员允许加的帮手上限（契约 §140）。 */
   readonly helpers: string | undefined;
+  /** `host=`：这个成员派到哪台机器（契约 §152）；没写取全队的 `--host`。 */
+  readonly host: string | undefined;
 }
 
 /** 角色末尾可以追加的几段，顺序不限，除 `expect=` 外每种最多一次。 */
@@ -142,6 +148,7 @@ const ROLE_OPTIONS = [
   "owns",
   "access",
   "helpers",
+  "host",
 ] as const;
 type RoleOption = (typeof ROLE_OPTIONS)[number];
 
@@ -224,6 +231,7 @@ function parseRole(
     ),
     access: parseAccess(options.access, `${flag} 的 access=`),
     helpers: options.helpers,
+    host: options.host,
   };
 }
 
@@ -310,12 +318,35 @@ async function teamHeld(
           `「${role.title}」的 resume=`,
         ),
   );
+  // 每个成员开在哪台机器（契约 §152）：成员的 `host=` 优先，否则是全队的 `--host`，
+  // 再否则是工作空间的缺省主机。解析、就绪核对在建任何东西之前，不写任何东西。
+  const sites: Placement[] = [];
+  for (const [index, role] of roster.entries()) {
+    const site = await placementOf(context, caller, args, {
+      driver:
+        newNodeView(context.settings, role.agentId, {
+          resume: role.resume !== undefined,
+          withTask: role.task !== undefined,
+        }).driver === "acp"
+          ? "acp"
+          : "terminal",
+      worktree: role.declared !== undefined && role.declared.kind === "spec",
+      host: role.host ?? args.text("host"),
+    });
+    checkResumeHost(
+      context,
+      caller,
+      site,
+      role.resume === undefined ? undefined : (resumes[index] ?? role.resume),
+    );
+    sites.push(site);
+  }
   const rawTeamCwd = args.text("cwd");
   const teamCwd =
     rawTeamCwd === undefined ? undefined : checkCwdText(rawTeamCwd);
   const resolved = new Map<string, string>();
   const cwds: (string | undefined)[] = [];
-  for (const role of roster) {
+  for (const [position, role] of roster.entries()) {
     const text =
       role.cwd ??
       (role.declared === undefined || role.declared.kind === "none"
@@ -325,20 +356,28 @@ async function teamHeld(
       cwds.push(undefined);
       continue;
     }
-    let real = resolved.get(text);
+    const cross = (sites[position] as Placement).cross;
+    const via =
+      cross === undefined
+        ? undefined
+        : {
+            rootPath: cross.root,
+            executionHostId: (sites[position] as Placement).host.hostId,
+          };
+    const key = `${via?.executionHostId ?? ""}\0${text}`;
+    let real = resolved.get(key);
     if (real === undefined) {
       real = await resolveCwd(
         context,
         caller,
         text,
         role.cwd === undefined ? "--cwd" : `「${role.title}」的 cwd=`,
+        via,
       );
-      resolved.set(text, real);
+      resolved.set(key, real);
     }
     cwds.push(real);
   }
-  // 远端工作区：成员起在执行主机上（G5-07）。
-  const ssh = memberSsh(context, caller);
   // 读写、缺省 worktree 与归属（设计稿 §3.1）：汇总角色缺省只读；非流水线且写者
   // 不少于两个时，每个写者缺省各有一条 worktree，显式的写法永远优先。
   const accesses = roster.map(
@@ -374,24 +413,28 @@ async function teamHeld(
         role.declared ??
         (args.flag("no-worktree") ? { kind: "none" as const } : undefined),
       differentCwd:
-        cwds[index] !== undefined && ssh === undefined && cwds[index] !== myCwd,
+        cwds[index] !== undefined &&
+        !(sites[index] as Placement).remote &&
+        cwds[index] !== myCwd,
       resume: role.resume !== undefined,
       access: accesses[index] as "write" | "read",
       implicitAuto: !chain && writers >= 2 && index < members.length,
     }),
   );
   if (decisions.some((decision) => decision.kind === "auto")) {
-    const skip = await worktreeUnavailable(context, caller);
-    if (skip !== undefined) {
-      decisions.forEach((decision, index) => {
-        if (decision.kind !== "auto") return;
-        decisions[index] = { kind: "none" };
-        (warnings[index] as DispatchWarning[]).push({
-          code: "worktree_skipped",
-          reason: skip,
-        });
+    const localSkip = await worktreeUnavailable(context, caller);
+    decisions.forEach((decision, index) => {
+      if (decision.kind !== "auto") return;
+      const skip = (sites[index] as Placement).remote
+        ? ("REMOTE_HOST" as const)
+        : localSkip;
+      if (skip === undefined) return;
+      decisions[index] = { kind: "none" };
+      (warnings[index] as DispatchWarning[]).push({
+        code: "worktree_skipped",
+        reason: skip,
       });
-    }
+    });
   }
   const helperModes = roster.map((role) =>
     readHelpers(caller, role.helpers ?? args.text("helpers"), "helpers"),
@@ -477,8 +520,9 @@ async function teamHeld(
             : decisions[index]?.kind === "auto"
               ? "auto"
               : null,
-        cwd: cwds[index] ?? null,
+        cwd: cwds[index] ?? (sites[index] as Placement).cross?.root ?? null,
         resume: resumes[index] ?? null,
+        ...hostAnswer(sites[index] as Placement),
         access: accesses[index],
         expect: publicExpect(effectives[index]!, role.owns),
         ...((warnings[index] as DispatchWarning[]).length === 0
@@ -494,6 +538,14 @@ async function teamHeld(
     );
   }
 
+  // 配对主机上的节点把成员派到别处要人确认；建任何东西之前过一次。
+  await approveCrossHost(
+    context,
+    caller,
+    "team",
+    sites.map((site) => site.host),
+    `组一个 ${members.length} 人的团`,
+  );
   // 各成员的 worktree 在建任何节点之前备好（同一条写两次只建一次）：Git 拒绝
   // 就整队拒绝，不留下半个团。建检出要一会儿，之后重新读一次画布。
   // 一次调用只拍一次快照：所有新建检出从同一个提交起。
@@ -508,7 +560,22 @@ async function teamHeld(
   );
   const targets: (WorktreeTarget | undefined)[] = [];
   const bySpec = new Map<string, WorktreeTarget>();
+  // 跨机的 worktree 建在目标机检出的 `.worktrees/` 下，不进画布的 Frame。
+  const remoteTargets: (TargetWorktree | undefined)[] = [];
+  const remoteBySpec = new Map<string, TargetWorktree>();
   for (const [index, decision] of decisions.entries()) {
+    const site = sites[index] as Placement;
+    if (decision.kind === "spec" && site.cross !== undefined) {
+      const key = `${site.host.hostId}\0${decision.spec}`;
+      let made = remoteBySpec.get(key);
+      if (made === undefined) {
+        made = await createTargetWorktree(site.cross, site.host, decision.spec);
+        remoteBySpec.set(key, made);
+      }
+      remoteTargets[index] = made;
+      targets.push(undefined);
+      continue;
+    }
     if (decision.kind === "none") {
       targets.push(undefined);
     } else if (decision.kind === "auto") {
@@ -528,7 +595,10 @@ async function teamHeld(
       targets.push(target);
     }
   }
-  if (targets.some((target) => target !== undefined)) {
+  if (
+    targets.some((target) => target !== undefined) ||
+    remoteTargets.some((target) => target !== undefined)
+  ) {
     document = load(context, caller);
     roster = withPresetNames(roster, document.nodes);
   }
@@ -538,7 +608,7 @@ async function teamHeld(
     { baseline: string | null; branch: string | null }
   >();
   for (const [index, target] of targets.entries()) {
-    if (target !== undefined || ssh !== undefined) continue;
+    if (target !== undefined || (sites[index] as Placement).remote) continue;
     const where = cwds[index] ?? myCwd;
     if (!sameDirs.has(where)) {
       sameDirs.set(where, await sameDirectoryBaseline(context, caller, where));
@@ -551,9 +621,9 @@ async function teamHeld(
   roster.forEach((role, index) => {
     const unverifiable = unverifiableReason(
       effectives[index] as { commit: boolean; files: string[] },
-      ssh !== undefined,
+      (sites[index] as Placement).remote,
       targets[index] === undefined &&
-        ssh === undefined &&
+        !(sites[index] as Placement).remote &&
         sameDirOf(index).baseline === null,
     );
     if (unverifiable !== undefined) {
@@ -592,7 +662,9 @@ async function teamHeld(
         withTask: role.task !== undefined && role.task !== null,
       }),
     );
-    const cwd = cwds[index];
+    const site = sites[index] as Placement;
+    const cwd =
+      remoteTargets[index]?.absolute ?? cwds[index] ?? site.cross?.root;
     // 成员按布局方向排成一行（纵向）或一列（横向）：`placement` 撞上前一个
     // 成员就沿这一行 / 列让一格（契约 §50）。汇总节点在成员那一行的下一行居中。
     let node = newNode(
@@ -606,7 +678,7 @@ async function teamHeld(
         kind: "terminal",
         agent,
         ...(cwd === undefined ? {} : { cwd }),
-        ...(ssh === undefined ? {} : { ssh }),
+        ...site.data,
         ...(role.preset ? { handle: role.preset.handle } : {}),
       },
       nodeIds[index],
@@ -716,8 +788,9 @@ async function teamHeld(
         },
         owns: role.owns,
         access: accesses[index] as "write" | "read",
-        cwd:
-          ssh !== undefined ? null : (target?.absolute ?? cwds[index] ?? myCwd),
+        cwd: (sites[index] as Placement).remote
+          ? null
+          : (target?.absolute ?? cwds[index] ?? myCwd),
         baseline: target === undefined ? sameDir.baseline : target.baseOid,
         branch: target === undefined ? sameDir.branch : target.branch,
         worktree:
@@ -741,7 +814,9 @@ async function teamHeld(
     // 有依赖时依赖服务本来就会起它。
     const resume = resumes[index];
     if (
-      (resume !== undefined || onSessionBoard) &&
+      (resume !== undefined ||
+        onSessionBoard ||
+        (sites[index] as Placement).host.kind === "paired") &&
       dependencies === undefined
     ) {
       launchRoleNode(
@@ -764,12 +839,25 @@ async function teamHeld(
       after: upstreams,
       ...(typeof cwd === "string" ? { cwd } : {}),
       ...(resume === undefined ? {} : { resume }),
+      ...hostAnswer(sites[index] as Placement),
+      ...(remoteTargets[index] === undefined
+        ? {}
+        : {
+            worktree: {
+              path: (remoteTargets[index] as TargetWorktree).absolute,
+              relative: (remoteTargets[index] as TargetWorktree).relative,
+              branch: (remoteTargets[index] as TargetWorktree).branch,
+              created: (remoteTargets[index] as TargetWorktree).created,
+            },
+          }),
       ...(target === undefined
-        ? (warnings[index] as DispatchWarning[]).some(
-            (warning) => warning.code === "worktree_skipped",
-          )
-          ? { worktree: null }
-          : {}
+        ? remoteTargets[index] !== undefined
+          ? {}
+          : (warnings[index] as DispatchWarning[]).some(
+                (warning) => warning.code === "worktree_skipped",
+              )
+            ? { worktree: null }
+            : {}
         : {
             worktree: {
               ...worktreeRow(target),

@@ -107,12 +107,17 @@ import {
   taskRun,
 } from "../../workflow/task-runs";
 import { validTaskId } from "./wait";
+import { checkCwdText, resolveCwd, resolveResume } from "./member-options";
 import {
-  checkCwdText,
-  memberSsh,
-  resolveCwd,
-  resolveResume,
-} from "./member-options";
+  type Placement,
+  approveCrossHost,
+  createTargetWorktree,
+  crossRefusal,
+  hostIdOf,
+  planPlacement,
+} from "./cross-host";
+import { type TargetWorktree } from "../../remote/host-checkouts";
+import { nodeHostOfNode } from "../../terminal/node-host";
 
 /**
  * `list`, the three verbs that add a node to the board, and `team`, which adds
@@ -361,14 +366,11 @@ async function openAgentHeld(
   const explicitKey =
     readTaskId(args) ??
     (intake === undefined ? undefined : candidateTaskId(intake.id));
-  const cwd = await readCwd(context, caller, args, declared);
   const rawResume = args.text("resume");
   const resume =
     rawResume === undefined
       ? undefined
       : resolveResume(context, caller, agentId, rawResume);
-  // 远端工作区：成员起在执行主机上（G5-07）。
-  const ssh = memberSsh(context, caller);
   // 接单的八条检查（同步）：与下面查旧行、建节点之间不再等远端。
   const pickup =
     intake === undefined
@@ -388,9 +390,38 @@ async function openAgentHeld(
         `任务 id \`${explicitKey}\` 已经被另一个节点用过了。`,
       );
     }
+    // 同一个任务 id 换了 `--host`：旧节点在另一台机器上，不能当同一件事（契约 §152）。
+    const asked = args.text("host");
+    if (
+      asked !== undefined &&
+      hostIdOf(asked) !==
+        nodeHostOfNode(context.database, previous.nodeId).hostId
+    ) {
+      throw new Refused(
+        409,
+        "task_conflict",
+        `任务 id \`${explicitKey}\` 已经派在另一台机器上了，换机器要用新的任务 id。`,
+      );
+    }
     const kept = reusedTask(context, previous);
     if (kept !== undefined) return kept;
   }
+  // 成员开在哪台机器（契约 §152）：`--host` / `--at`，没给就是工作空间的缺省主机；
+  // 解析与就绪核对都在建任何东西之前，不写任何东西。
+  const site = await placementOf(context, caller, args, {
+    driver:
+      newNodeView(context.settings, agentId, {
+        resume: resume !== undefined || forkNative,
+        withTask: task !== undefined,
+        ...(surface === undefined ? {} : { surface }),
+      }).driver === "acp"
+        ? "acp"
+        : "terminal",
+    worktree: declared !== undefined && declared.kind === "spec",
+  });
+  checkResumeHost(context, caller, site, rawResume);
+  const cwd = await readCwd(context, caller, args, declared, site);
+  const remote = site.remote;
   // 缺省 worktree 与交付要求（设计稿 §3.1）：同一次运行（`--run`）里会改文件的
   // 成员各有一条；显式的写法永远优先。缺省建不了不拒绝，退回同目录并在答复里说明。
   const warnings: DispatchWarning[] = [];
@@ -400,16 +431,15 @@ async function openAgentHeld(
       ? { kind: "auto" }
       : decideWorktree({
           declared,
-          differentCwd: cwd !== undefined && ssh === undefined && cwd !== myCwd,
+          differentCwd: cwd !== undefined && !remote && cwd !== myCwd,
           resume: rawResume !== undefined || forkNative,
           access,
           implicitAuto: run !== undefined,
         });
   if (decision.kind === "auto") {
-    const skip =
-      ssh !== undefined
-        ? ("REMOTE_HOST" as const)
-        : await worktreeUnavailable(context, caller);
+    const skip = remote
+      ? ("REMOTE_HOST" as const)
+      : await worktreeUnavailable(context, caller);
     if (skip !== undefined) {
       if (helper?.role === "writer") {
         throw new Refused(
@@ -514,13 +544,6 @@ async function openAgentHeld(
   })) {
     warnings.push({ code });
   }
-  const data = {
-    kind: "terminal",
-    agent,
-    ...(cwd === undefined ? {} : { cwd }),
-    ...(ssh === undefined ? {} : { ssh }),
-  };
-
   if (args.flag("dry-run")) {
     return result(
       `（演练）会创建 ${agentId} 节点「${title}」，连一条线过去，启动行：${command}` +
@@ -539,8 +562,9 @@ async function openAgentHeld(
             : decision.kind === "auto"
               ? "auto"
               : null,
-        cwd: cwd ?? null,
+        cwd: cwd ?? site.cross?.root ?? null,
         resume: resume ?? null,
+        ...hostAnswer(site),
         ...(fork === undefined ? {} : { fork: forkAnswer(fork) }),
         ...(run === undefined ? {} : { run }),
         access,
@@ -549,16 +573,33 @@ async function openAgentHeld(
       },
     );
   }
+  // 配对主机上的节点派到别处要人确认；建 worktree 之前过，什么都还没写。
+  await approveCrossHost(
+    context,
+    caller,
+    "open-agent",
+    [site.host],
+    `起 ${agentId} 成员`,
+  );
 
   // worktree 在建节点之前备好：Git 拒绝就整个拒绝，画布上不留一个没处放的
   // 节点。建检出要一会儿，画布可能已经被改过，所以之后重新读一次。
   // 同目录成员的基线：派发时那个检出的 HEAD（账本里有行才记）。
   const sameDir =
-    taskKey !== undefined && decision.kind === "none" && ssh === undefined
+    taskKey !== undefined && decision.kind === "none" && !remote
       ? await sameDirectoryBaseline(context, caller, cwd ?? myCwd)
       : { baseline: null, branch: null };
   let target: WorktreeTarget | undefined;
-  if (decision.kind !== "none") {
+  // 跨机的 worktree 建在目标机检出的 `.worktrees/` 下；画布上没有绑它的 Frame，
+  // 节点直接开在那个目录里。
+  let remoteTarget: TargetWorktree | undefined;
+  if (decision.kind === "spec" && site.cross !== undefined) {
+    remoteTarget = await createTargetWorktree(
+      site.cross,
+      site.host,
+      decision.spec,
+    );
+  } else if (decision.kind !== "none") {
     const base = lazySnapshot(() =>
       captureSnapshot(context, caller, {
         slugs: [
@@ -582,7 +623,7 @@ async function openAgentHeld(
   }
   const unverifiable = unverifiableReason(
     effective,
-    ssh !== undefined,
+    remote,
     target === undefined && sameDir.baseline === null,
   );
   if (unverifiable !== undefined) {
@@ -600,7 +641,7 @@ async function openAgentHeld(
           expect: effective,
           owns,
           access,
-          cwd: ssh !== undefined ? null : (target?.absolute ?? cwd ?? myCwd),
+          cwd: remote ? null : (target?.absolute ?? cwd ?? myCwd),
           baseline: target === undefined ? sameDir.baseline : target.baseOid,
           branch: target === undefined ? sameDir.branch : target.branch,
           worktree:
@@ -613,6 +654,13 @@ async function openAgentHeld(
                   carryReason: target.carryReason,
                 },
         });
+  const nodeCwd = remoteTarget?.absolute ?? cwd ?? site.cross?.root;
+  const data = {
+    kind: "terminal",
+    agent,
+    ...(nodeCwd === undefined ? {} : { cwd: nodeCwd }),
+    ...site.data,
+  };
   let node = newNode(
     document.board.id,
     "terminal",
@@ -733,10 +781,12 @@ async function openAgentHeld(
   // 页面自己敲的是一条新开的启动行，接不回那段会话。
   // 会话板上也由 core 起：那块板不会在画布上打开，没有页面去挂载它
   // （Armadra#1062 S4）。
+  // 配对主机上的节点页面不认识（`host` 字段）：一律由 core 起。
   if (
     (taskKey !== undefined ||
       resume !== undefined ||
       forkNative ||
+      site.host.kind === "paired" ||
       isSessionBoard(context.database, document.board.id)) &&
     waits === undefined
   ) {
@@ -765,12 +815,28 @@ async function openAgentHeld(
     parts.push("第一条任务会在它启动之后排进投递队列。");
   }
   if (target !== undefined) parts.push(worktreeNote(title, target));
+  if (remoteTarget !== undefined) {
+    parts.push(
+      `在「${site.host.name}」上${remoteTarget.created ? "新建" : "沿用"}了 worktree ${remoteTarget.relative}（分支 ${remoteTarget.branch}），成员开在 ${remoteTarget.absolute}。`,
+    );
+  }
   for (const note of warningNotes(warnings)) parts.push(note);
   return result(parts.join(""), {
     id: node.id,
     agent: agentId,
     title,
     command,
+    ...hostAnswer(site),
+    ...(remoteTarget === undefined
+      ? {}
+      : {
+          worktree: {
+            path: remoteTarget.absolute,
+            relative: remoteTarget.relative,
+            branch: remoteTarget.branch,
+            created: remoteTarget.created,
+          },
+        }),
     after,
     ...(taskKey === undefined ? {} : { item: taskKey }),
     ...(run === undefined ? {} : { run }),
@@ -888,12 +954,73 @@ function readTaskId(args: Args): string | undefined {
   return wanted;
 }
 
+/**
+ * 步骤 1–4（契约 §152）：`--host` / `--at` 解析成放置；域里的失败换成带稳定码的拒绝。
+ * 对 `team`，`--host` 是全队缺省、成员的 `host=` 优先，所以主机名也可以直接给。
+ */
+export async function placementOf(
+  context: CollabContext,
+  caller: Caller,
+  args: Args,
+  options: {
+    readonly driver: "terminal" | "acp";
+    readonly worktree: boolean;
+    readonly host?: string | undefined;
+  },
+): Promise<Placement> {
+  try {
+    return await planPlacement(context, caller, {
+      host: options.host ?? args.text("host"),
+      at: args.text("at"),
+      driver: options.driver,
+      worktree: options.worktree,
+    });
+  } catch (error) {
+    throw crossRefusal(error);
+  }
+}
+
+/** 答复里的 `host`：只在给了 `--host` 时出现。 */
+export function hostAnswer(site: Placement): Record<string, unknown> {
+  if (!site.host.explicit) return {};
+  return {
+    host: {
+      id: site.host.hostId,
+      name: site.host.name,
+      ...(site.cross === undefined ? {} : { ref: site.cross.ref }),
+    },
+  };
+}
+
+/** `--resume` 只接回同一主机上的会话：跨主机答 `resume_unsupported`。 */
+export function checkResumeHost(
+  context: CollabContext,
+  caller: Caller,
+  site: Placement,
+  raw: string | undefined,
+): void {
+  if (raw === undefined || !site.host.explicit) return;
+  const member = loadNode(context.database, raw.trim());
+  const sameHost =
+    member !== undefined &&
+    member.workspaceId === caller.node.workspaceId &&
+    nodeHostOfNode(context.database, member.id).hostId === site.host.hostId;
+  if (!sameHost) {
+    throw new Refused(
+      400,
+      "resume_unsupported",
+      "接回会话只能在会话所在的那台机器上：跨主机接不回，去掉 --resume 新开一个。",
+    );
+  }
+}
+
 /** `open-agent --cwd`：与 `--worktree` 互斥，判定在 `member-options.ts`。 */
 async function readCwd(
   context: CollabContext,
   caller: Caller,
   args: Args,
   worktree: WorktreeDeclaration | undefined,
+  site: Placement,
 ): Promise<string | undefined> {
   const raw = args.text("cwd");
   if (raw === undefined) return undefined;
@@ -904,7 +1031,15 @@ async function readCwd(
       "--cwd 与 --worktree 只能给一个：worktree 的成员终端开在检出里。",
     );
   }
-  return await resolveCwd(context, caller, value);
+  return await resolveCwd(
+    context,
+    caller,
+    value,
+    "--cwd",
+    site.cross === undefined
+      ? undefined
+      : { rootPath: site.cross.root, executionHostId: site.host.hostId },
+  );
 }
 
 /** 同一个任务的节点还在：原样答回去，不建、不投、不起。 */

@@ -150,21 +150,24 @@ function stripParent(
   return copy as unknown as import("../../canvas/document-types").CanvasNode;
 }
 
-type Verdict = "approved" | "denied" | "timeout" | "no-audience";
+export type Verdict = "approved" | "denied" | "timeout" | "no-audience";
 
 /**
  * Publishes the dialog and waits.
  *
  * Nobody watching the workspace means nobody can confirm: say so now instead
  * of holding the agent for two minutes on a dialog that will never be drawn.
+ * `verb` names what is being asked (`close`；跨机派活是 `open-agent`、`team`、
+ * `host-checkout`，契约 §152)。
  */
-function requestConfirmation(
+export function requestConfirmation(
   context: CollabContext,
   caller: Caller,
   options: {
     readonly requestId: string;
     readonly targetId: string;
     readonly summary: string;
+    readonly verb?: string;
   },
 ): Promise<Verdict> {
   if (context.audience(caller.node.workspaceId) === 0) {
@@ -193,7 +196,7 @@ function requestConfirmation(
     context.publish(caller.node.workspaceId, {
       type: "control.confirm",
       requestId: options.requestId,
-      verb: "close",
+      verb: options.verb ?? "close",
       nodeId: options.targetId,
       summary: options.summary,
     });
