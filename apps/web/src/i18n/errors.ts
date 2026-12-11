@@ -70,6 +70,14 @@ export const errors: MessageModule = {
     "error.npmNotFound": "找不到 npm，请先安装 Node.js", // i18n-exempt
     "error.adapterInstallBusy": "正在装另一项",
     "error.adapterRollbackUnavailable": "没有可恢复的上一版本",
+    "error.acpNodeOutdated": "Node 版本过低，需要升级后再启动", // i18n-exempt
+    "error.nodeOutdated": "Node 版本过低，需要升级后再安装", // i18n-exempt
+    "error.acpProtocolUnsupported": "这个 Agent 的协议版本不受支持",
+    "error.driverUnsupported": "这个 Agent 只有会话视图，没有终端视图",
+    "error.targetSurfaceUnsupported": "这种形态带不了画布工具，不能被派活",
+    "error.npmPackageInvalid": "包名不合法", // i18n-exempt
+    "error.npmVersionMissing": "包缺少版本号", // i18n-exempt
+    "error.npmVersionNotExact": "包版本要写成确切的版本号", // i18n-exempt
 
     /* 投递的拒绝码（`agent-delivery.md` §3.5）。机器码本身不翻译，这里给的是
        「发生了什么」，因为看着画布的人不该去读 core 的中文句子。 */
@@ -162,6 +170,17 @@ export const errors: MessageModule = {
     "error.npmNotFound": "npm not found. Install Node.js first.",
     "error.adapterInstallBusy": "Another install is running",
     "error.adapterRollbackUnavailable": "No previous version to restore",
+    "error.acpNodeOutdated": "Node is too old to start this agent",
+    "error.nodeOutdated": "Node is too old to install this agent",
+    "error.acpProtocolUnsupported":
+      "This agent's protocol version is not supported",
+    "error.driverUnsupported":
+      "This agent has a session view only, no terminal view",
+    "error.targetSurfaceUnsupported":
+      "This form cannot carry canvas tools, so it cannot be dispatched to",
+    "error.npmPackageInvalid": "The package name is not valid",
+    "error.npmVersionMissing": "The package has no version",
+    "error.npmVersionNotExact": "The package version must be exact",
 
     "error.delivery.LOOP_DETECTED":
       "These two nodes are feeding each other — stopped",
