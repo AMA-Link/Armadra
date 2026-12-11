@@ -138,10 +138,6 @@ function killWorkerTmux(dataDir) {
   }
 }
 
-function git(cwd, ...args) {
-  return execFileSync("git", args, { cwd, encoding: "utf8" });
-}
-
 export default async function run() {
   const s = scenario("30-cross-machine");
   try {
@@ -289,7 +285,7 @@ export default async function run() {
             : { body: JSON.stringify(init.body) }),
         });
         const text = await answer.text();
-        let body = null;
+        let body;
         try {
           body = text === "" ? null : JSON.parse(text);
         } catch {
