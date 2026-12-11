@@ -1106,6 +1106,19 @@ export const ROUTES: readonly RouteEntry[] = [
     surface: "runtime",
     implemented: true,
   },
+  // 项目在别的电脑上的检出（契约 §152）。
+  {
+    path: "/api/execution-hosts/{hostId}/checkouts/{workspaceId}",
+    methods: ["GET", "PUT", "DELETE"],
+    surface: "runtime",
+    implemented: true,
+  },
+  {
+    path: "/api/execution-hosts/{hostId}/checkouts/{workspaceId}/readiness",
+    methods: ["POST"],
+    surface: "runtime",
+    implemented: true,
+  },
   // 被控端：配对通道上的 Worker（契约 §144）。`/link` 是 WebSocket 升级。
   {
     path: "/api/worker/link",

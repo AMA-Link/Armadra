@@ -35,6 +35,7 @@
  */
 
 import { VERSION } from "../instance";
+import { installCheckoutRoutes } from "./checkout-routes";
 import { coreError } from "../http/errors";
 import { requestIdentity } from "../identity/gate";
 import type { CoreContext } from "../main";
@@ -431,6 +432,7 @@ export function install(context: CoreContext): RemoteDomain {
     const online = workerFleet().status(hostId)?.connected === true;
     hostStatus(hostId, online);
   };
+  installCheckoutRoutes(context);
   router.handle("POST", "/api/execution-hosts/paired", (_match, request) => {
     let body: unknown;
     try {

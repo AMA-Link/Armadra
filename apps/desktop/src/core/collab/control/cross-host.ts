@@ -15,10 +15,8 @@ import {
   type TargetWorktree,
   HostCheckouts,
   WORKTREE_NAME,
-  ensureCommit,
   ensureTargetWorktree,
-  resolveRef,
-  rootAt,
+  checkReadiness,
 } from "../../remote/host-checkouts";
 import { RemoteError } from "../../remote/worker";
 import { type NodeHost, nodeHostOf } from "../../terminal/node-host";
@@ -293,29 +291,12 @@ export async function planPlacement(
   const from = initiator(context, caller);
   let ref;
   try {
-    ref = await resolveRef(
+    ref = await checkReadiness(
       { hostId: from.host.hostId, root: from.root, cwd: from.cwd },
+      { hostId: host.hostId, name: host.name, root },
       request.at,
+      request.worktree,
     );
-  } catch (failure) {
-    throw crossRefusal(failure);
-  }
-  if (!ref.pushed) {
-    throw new Refused(
-      409,
-      "ref_not_pushed",
-      `起点 ${ref.branch ?? "（无分支）"}@${ref.commit.slice(0, 12)} 还没有推送。先推送，或换一个已推送的起点（--at）。停下，用 ask 问人，不要自己 push。`,
-    );
-  }
-  try {
-    await ensureCommit(host.hostId, root, ref.commit);
-    if (!request.worktree && !(await rootAt(host.hostId, root, ref.commit))) {
-      throw new Refused(
-        409,
-        "ref_mismatch",
-        `「${host.name}」上检出根的 HEAD 不是 ${ref.commit.slice(0, 12)}。加 worktree=<名字> 在它旁边建一个，不替人切分支。`,
-      );
-    }
   } catch (failure) {
     throw crossRefusal(failure);
   }

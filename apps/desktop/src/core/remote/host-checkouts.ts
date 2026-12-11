@@ -580,3 +580,33 @@ async function hasCommitIn(
     return false;
   }
 }
+
+/**
+ * 就绪核对（设计 §3.6）：起点已推送、目标机拿得到这个提交、不建 worktree 时检出根
+ * 的 HEAD 就是它。不满足答稳定码（409）；什么都不改（fetch 除外，它只更新远端跟踪分支）。
+ * 控制端派活与设置页的「检查」按钮共用。
+ */
+export async function checkReadiness(
+  from: { hostId: string; root: string; cwd: string },
+  target: { hostId: string; name: string; root: string },
+  at: string | undefined,
+  worktree: boolean,
+): Promise<RefFacts> {
+  const ref = await resolveRef(from, at);
+  if (!ref.pushed) {
+    throw new DomainError(
+      409,
+      "ref_not_pushed",
+      `起点 ${ref.branch ?? "（无分支）"}@${ref.commit.slice(0, 12)} 还没有推送。先推送，或换一个已推送的起点（--at）。停下，用 ask 问人，不要自己 push。`,
+    );
+  }
+  await ensureCommit(target.hostId, target.root, ref.commit);
+  if (!worktree && !(await rootAt(target.hostId, target.root, ref.commit))) {
+    throw new DomainError(
+      409,
+      "ref_mismatch",
+      `「${target.name}」上检出根的 HEAD 不是 ${ref.commit.slice(0, 12)}。加 worktree=<名字> 在它旁边建一个，不替人切分支。`,
+    );
+  }
+  return ref;
+}
