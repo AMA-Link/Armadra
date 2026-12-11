@@ -7,10 +7,13 @@
 //   --drop-mcp       收下 `mcpServers` 但不去连（模拟丢弃）
 //   --short-replay   `session/load` 只回放助手那一半
 //   --accept-unknown `session/load` 对未知会话也答成功
+//   --session-lock   会话锁：持有会话的进程活着时，别的进程 `session/load` 同一会话
+//                    答 -32002「session in use」（模拟有会话锁的 CLI）；持有进程退出
+//                    （含 stdin 关闭）后锁放开
 //
 // 只依赖 Node；不碰网络与用户目录。
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -44,6 +47,29 @@ const sessions = {
     writeFileSync(store, JSON.stringify({ ...readStore(), [id]: value })),
 };
 let counter = 0;
+
+// 会话锁：一个会话一个锁文件，写持有进程的 pid；pid 已不在就是过期锁，可以接管。
+const lockDir = join(homedir(), ".verify-fixture-locks");
+const held = new Set();
+const lockPath = (id) => join(lockDir, id);
+function holder(id) {
+  try {
+    const pid = Number(readFileSync(lockPath(id), "utf8"));
+    process.kill(pid, 0);
+    return pid;
+  } catch {
+    return undefined;
+  }
+}
+function take(id) {
+  if (!flags.has("session-lock")) return;
+  mkdirSync(lockDir, { recursive: true });
+  writeFileSync(lockPath(id), String(process.pid));
+  held.add(id);
+}
+process.on("exit", () => {
+  for (const id of held) rmSync(lockPath(id), { force: true });
+});
 
 const send = (message) =>
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -88,7 +114,10 @@ function connectMcp(server) {
 const reply = (id, result) => send({ id, result });
 const fail = (id, code, message) => send({ id, error: { code, message } });
 
-createInterface({ input: process.stdin }).on("line", (line) => {
+const input = createInterface({ input: process.stdin });
+// stdin 关了就是控制端放手：退出（连带放锁、结束桩 MCP 子进程）。
+input.on("close", () => process.exit(0));
+input.on("line", (line) => {
   const message = JSON.parse(line);
   if (message.id === undefined) return;
   const { id, method, params } = message;
@@ -106,6 +135,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       counter += 1;
       const sessionId = `s-${process.pid}-${counter}`;
       sessions.set(sessionId, { mode: modes[0], history: [] });
+      take(sessionId);
       if (!flags.has("drop-mcp")) {
         for (const server of params.mcpServers ?? []) connectMcp(server);
       }
@@ -148,6 +178,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       if (!session) {
         if (flags.has("accept-unknown")) return reply(id, {});
         return fail(id, -32002, "no such session");
+      }
+      if (flags.has("session-lock")) {
+        const owner = holder(params.sessionId);
+        if (owner !== undefined && owner !== process.pid)
+          return fail(id, -32002, "session in use");
+        take(params.sessionId);
       }
       for (const [kind, text] of session.history) {
         if (flags.has("short-replay") && kind === "user_message_chunk")

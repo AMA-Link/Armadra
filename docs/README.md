@@ -25,6 +25,7 @@
 | [客户端平台](guides/client-platforms.md)               | 各平台职责、Gateway 配对与原生 App               |
 | [服务器部署](guides/server-deployment.md)              | 镜像、证书与 ACME、外网访问、备份升级            |
 | [原生白板参考](guides/native-whiteboard-references.md) | 原生对象作为 Agent 资料的规则                    |
+| [跨机器验收清单](guides/cross-machine-acceptance.md)   | 多台电脑当执行主机的真机验收步骤（维护者手动）   |
 | [键盘快捷键](guides/keyboard-shortcuts.md)             | 全部快捷键清单、总开关、终端与系统冲突规则       |
 
 代码边界与验证入口见[项目约定](../AGENTS.md)。
@@ -47,6 +48,7 @@
 | [Git / GitHub](design/git-github-design.md)               | worktree、提交、Issues 与 PR                                                                                       |
 | [Git 工具窗口](design/git-tool-window.md)                 | 日志三栏、提交页、多仓库合并图                                                                                     |
 | [编辑器与浏览器](design/editor-browser-design.md)         | 语言服务、远程文件与受控浏览器                                                                                     |
+| [跨机器 Agent](design/cross-machine-agents.md)            | Windows 等配对电脑当执行主机，一块画布派活到多台电脑（已实施，真机验收待做）                                       |
 | [终端宿主](design/terminal-host-design.md)                | 持久终端、ConPTY、资源与快捷键                                                                                     |
 | [Windows 早期方案](design/windows-session-daemon.md)      | 早期设计，本轮目标以终端宿主方案为准                                                                               |
 | [仓库结构与校验](design/repository-structure.md)          | 目标目录、统一规则、repo-check 与 CI                                                                               |

@@ -1,0 +1,8 @@
+{
+  "id": "link-e2e",
+  "tier": "a",
+  "script": "tools/probes/agent-e2e.mjs",
+  "args": ["{out}", "--only", "30"],
+  "requires": ["tmux"],
+  "timeoutMinutes": 10
+}

@@ -71,6 +71,8 @@
 //   28. 按驱动判能力（#1010、#1016）：见 agent-e2e/scenario-28-driver-capability.mjs；`--only 28` 单跑，假 ACP Agent。
 //   29. 用户自定义 ACP Agent（契约 §145.7）：见 agent-e2e/scenario-29-custom-acp-agent.mjs；
 //       `--only 29` 单跑，目录批的假 ACP 代理作自定义命令：对话、审批、派活与报告、关 mcp 时派活被拒。
+//   30. 跨机器回环验收（契约 §144–§153）：见 agent-e2e/scenario-30-cross-machine.mjs；`--only 30` 单跑，
+//      两个真 core（控制端与执行主机，回环配对）、假 CLI 与假 ACP 代理，不要登录与真模型。
 //   26. 成员加帮手（#1124）：见 agent-e2e/scenario-26-helpers.mjs；`--only 26` 单跑，假 CLI：
 //      协调者派成员并调低帮手档，成员加验证者成功、加写者与再加帮手被拒，帮手的报告归成员，
 //      有帮手在跑时 ready 被拒，off 档成员自己开节点被拒，不要登录与真模型。
@@ -151,6 +153,7 @@ import scenario25 from "./agent-e2e/scenario-25-integrate.mjs";
 import scenario26 from "./agent-e2e/scenario-26-helpers.mjs";
 import scenario28 from "./agent-e2e/scenario-28-driver-capability.mjs";
 import scenario29 from "./agent-e2e/scenario-29-custom-acp-agent.mjs";
+import scenario30 from "./agent-e2e/scenario-30-cross-machine.mjs";
 import scenario27 from "./agent-e2e/scenario-27-workflow-integrate.mjs";
 import { cliPrerequisites, planScenarios } from "./agent-e2e/preflight.mjs";
 import { homedir } from "node:os";
@@ -189,6 +192,7 @@ const STANDALONE = new Set([
   "27",
   "28",
   "29",
+  "30",
 ]);
 
 async function main() {
@@ -336,6 +340,11 @@ async function main() {
   if (only.has("29")) {
     report.safety.before ??= fingerprint();
     await scenario29();
+  }
+  // 场景 30：跨机器 Agent 的回环验收（契约 §144–§153），两个真 core、假 CLI 与假 ACP 代理，约 4 分钟。
+  if (only.has("30")) {
+    report.safety.before ??= fingerprint();
+    await scenario30();
   }
   // 场景 27：工作流里的交付与汇合（#1120、#1122），假 CLI、自己起 core，约 5 分钟。
   if (only.has("27")) {

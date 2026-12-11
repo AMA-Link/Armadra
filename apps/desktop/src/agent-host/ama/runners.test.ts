@@ -406,6 +406,65 @@ describe("the canvas runners", () => {
     ]);
   });
 
+  it("tells ama a temporary host loss once and keeps waiting (contract §153.3)", async () => {
+    const offline = (since: string) =>
+      ok({
+        status: "hostOffline",
+        since,
+        events: [],
+        reason: "host_offline",
+        hostOffline: { hostId: "p-aa", permanent: false },
+      });
+    const answers = [
+      offline("1"),
+      offline("2"),
+      ok({
+        status: "done",
+        since: "3",
+        events: [],
+        result: { text: "back and done" },
+      }),
+    ];
+    const core = scriptedCore((call) =>
+      call.verb === "open-agent" ? ok({ id: "node-1" }) : answers.shift()!,
+    );
+    const statuses: (string | undefined)[] = [];
+    const d = deps(core.control, {
+      setStatus: (_key: string, text?: string) => {
+        statuses.push(text);
+      },
+    });
+    const req = request();
+    const result = await (await canvasRunner("codex", d).start(req)).wait();
+    expect(result).toMatchObject({ text: "back and done", isError: false });
+    const texts = req.events.filter((event) => event.type === "text");
+    expect(texts).toHaveLength(1);
+    expect(JSON.stringify(texts[0])).toContain("offline for now");
+    expect(statuses).toContain("t1: 主机离线 / host offline");
+    expect(core.calls.filter((call) => call.verb === "wait")).toHaveLength(3);
+  });
+
+  it("ends the task with the cause when the host is gone for good (contract §153.3)", async () => {
+    const core = scriptedCore((call) =>
+      call.verb === "open-agent"
+        ? ok({ id: "node-1" })
+        : ok({
+            status: "hostOffline",
+            since: "1",
+            events: [],
+            reason: "host_offline",
+            hostOffline: { hostId: "p-aa", permanent: true, cause: "removed" },
+          }),
+    );
+    const result = await (
+      await canvasRunner("codex", deps(core.control)).start(request())
+    ).wait();
+    expect(result).toMatchObject({ isError: true, status: "failed" });
+    expect(result.text).toContain("p-aa");
+    expect(result.text).toContain("removed");
+    expect(core.calls.filter((call) => call.verb === "wait")).toHaveLength(1);
+  });
+
   it("falls back to the member's summary, and reports a failure as an error", async () => {
     const answers = [
       ok({ status: "done", since: "0-done", events: [] }),
