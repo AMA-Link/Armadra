@@ -127,6 +127,10 @@ export const SETTINGS_SEARCH: Readonly<Record<string, readonly string[]>> = {
     "settings.logRetention",
   ],
   machines: [
+    "machines.group.local",
+    "machines.group.ssh",
+    "machines.group.mine",
+    "machines.useAsHost",
     "ssh.dialog.add",
     "executionHosts.column.name",
     "executionHosts.column.address",
@@ -144,6 +148,7 @@ export const SETTINGS_SEARCH: Readonly<Record<string, readonly string[]>> = {
   remoteAccess: [
     "remote.allow",
     "remote.internet",
+    "remote.allowExecute",
     "remote.scan",
     "gateway.pairCode.new",
     "gateway.listen",

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { lk } from "../local-key";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, FolderInput, Plus, RefreshCw } from "lucide-react";
 import {
   sshHostSchema,
@@ -9,8 +9,11 @@ import {
 } from "@armadra/shared";
 
 import { localRuntimeApi } from "../../../api/client";
+import { onWorkspaceEvent } from "../../../api/events";
+import { localSource } from "../../../api/source";
 import { useT } from "../../../app/preferences-store";
 import { useOpenWorkspace } from "../../../app/workspace-actions";
+import { useSources } from "../../../sources";
 import { useCompactLayout } from "@/platform/layout";
 import { SettingsGroup } from "../SettingsGroup";
 import { Loadable } from "@/loading/Loadable";
@@ -23,6 +26,10 @@ import {
   MachinesTable,
   type WorkerStatus,
 } from "./execution-hosts/MachinesTable";
+import { MachineDetail } from "./execution-hosts/MachineDetail";
+import { PairedMachines } from "./execution-hosts/PairedMachines";
+import { LocalMachine } from "./execution-hosts/LocalMachine";
+import { type PairedMachine, pairedMachines } from "./execution-hosts/paired";
 import { HostKeyDialog } from "./ssh/HostKeyDialog";
 import {
   ResponsiveAlertDialog,
@@ -105,6 +112,60 @@ export function MachinesPage() {
   const [results, setResults] = React.useState<
     Readonly<Record<string, ExecutionHostValidation>>
   >({});
+  const sources = useSources();
+  const hosts = useQuery({
+    queryKey: lk("execution-hosts"),
+    queryFn: localRuntimeApi.executionHosts,
+    retry: false,
+  });
+  // 连接起落时重读机器列表（契约 §144 `host.status`）。
+  React.useEffect(
+    () =>
+      onWorkspaceEvent(
+        "host.status",
+        (_event, sourceId) => {
+          if (sourceId === localSource.sourceId)
+            void client.invalidateQueries({ queryKey: lk("execution-hosts") });
+        },
+        { allSources: true },
+      ),
+    [client],
+  );
+  const paired = React.useMemo(
+    () =>
+      pairedMachines(
+        sources.map((source) => source.descriptor),
+        hosts.data ?? [],
+      ),
+    [sources, hosts.data],
+  );
+  const toggle = useMutation({
+    mutationFn: ({
+      machine,
+      enabled,
+    }: {
+      machine: PairedMachine;
+      enabled: boolean;
+    }) =>
+      // 没登记过的先登记并打开；已登记的只翻开关。
+      hosts.data?.some((host) => host.executionHostId === machine.hostId)
+        ? localRuntimeApi.setPairedHostEnabled(machine.hostId, enabled)
+        : localRuntimeApi.enablePairedHost(machine.sourceId),
+    onSuccess: () =>
+      client.invalidateQueries({ queryKey: lk("execution-hosts") }),
+    onError: (cause: Error) =>
+      toast.error(t("machines.toggleFailed"), { description: cause.message }),
+  });
+  const pairedResync = useMutation({
+    mutationFn: (hostId: string) => localRuntimeApi.resyncExecutionHost(hostId),
+    onSuccess: () =>
+      client.invalidateQueries({ queryKey: lk("execution-hosts") }),
+    onError: (cause: Error) =>
+      toast.error(t("executionHosts.resyncFailed"), {
+        description: cause.message,
+      }),
+  });
+  const busyHost = toggle.isPending ? toggle.variables.machine.hostId : null;
 
   const validate = useMutation({
     mutationFn: (hostId: string) =>
@@ -144,6 +205,28 @@ export function MachinesPage() {
   function write(next: SshHost[]) {
     save.mutate({ ssh: { hosts: next } });
     subpage.close();
+  }
+
+  if (subpage.current?.startsWith("machine:")) {
+    const reference = subpage.current.slice("machine:".length);
+    const machine = paired.find((entry) => entry.hostId === reference);
+    return (
+      <>
+        <SettingsPageHeader title={machine?.name ?? reference} />
+        {machine && (
+          <MachineDetail
+            machine={machine}
+            busy={busyHost === machine.hostId}
+            resyncing={
+              pairedResync.isPending &&
+              pairedResync.variables === machine.hostId
+            }
+            onToggle={(enabled) => toggle.mutate({ machine, enabled })}
+            onResync={() => pairedResync.mutate(machine.hostId)}
+          />
+        )}
+      </>
+    );
   }
 
   if (subpage.current?.startsWith("ssh:")) {
@@ -193,11 +276,12 @@ export function MachinesPage() {
           </Button>
         }
       />
+      <LocalMachine name={settings.data?.host?.name ?? ""} />
       <Loadable
         loading={settings.isLoading}
         skeleton={
           <SettingsTableCard
-            title={t("executionHosts.table")}
+            title={t("machines.group.ssh")}
             loading
             skeleton={{ rows: 3, columns: 4 }}
           />
@@ -205,12 +289,13 @@ export function MachinesPage() {
       >
         {ssh.length === 0 ? (
           <SettingsTableCard
-            title={t("executionHosts.table")}
+            title={t("machines.group.ssh")}
             empty={{ title: t("ssh.empty") }}
           />
         ) : (
           <MachinesTable
             hosts={ssh}
+            title={t("machines.group.ssh")}
             compact={compact}
             workerStatus={workerStatus}
             validating={
@@ -223,6 +308,12 @@ export function MachinesPage() {
           />
         )}
       </Loadable>
+      <PairedMachines
+        machines={paired}
+        busy={busyHost}
+        onToggle={(machine, enabled) => toggle.mutate({ machine, enabled })}
+        onOpen={(machine) => subpage.open("machine", machine.hostId)}
+      />
     </>
   );
 }
