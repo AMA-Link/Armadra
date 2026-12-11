@@ -1,4 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
+import {
+  notifyWorkItemsOrphaned,
+  taskIdsOfCoordinators,
+} from "../workflow/task-runs";
 import { getWorkspace } from "../workspaces/table";
 import { badRequest, notFound, rfc3339, uuidV7 } from "../workspaces/support";
 
@@ -266,7 +270,17 @@ export function deleteBoard(
   boardId: string,
 ): void {
   getCanvasBoard(database, workspaceId, boardId);
+  // 板上节点名下的工作项随板一起失去协调者；删之前记下，删完交给回收器。
+  const orphaned = taskIdsOfCoordinators(
+    database,
+    (
+      database
+        .prepare("SELECT id FROM nodes WHERE board_id = ?")
+        .all(boardId) as { id: string }[]
+    ).map((row) => row.id),
+  );
   database
     .prepare("DELETE FROM boards WHERE id = ? AND workspace_id = ?")
     .run(boardId, workspaceId);
+  notifyWorkItemsOrphaned(workspaceId, orphaned);
 }

@@ -647,6 +647,48 @@ export function setTaskTerminalListener(
   terminalListener = listener;
 }
 
+/**
+ * 协调者节点被删（画布保存丢掉了它）后，它名下的工作项在账里还在，但已经没有
+ * 协调者可连：回收器据此即时清掉这些工作项的派发基线 ref（Armadra#1141）。
+ */
+let orphanedListener:
+  ((workspaceId: string, taskIds: readonly string[]) => void) | undefined;
+
+export function setWorkItemsOrphanedListener(
+  listener:
+    ((workspaceId: string, taskIds: readonly string[]) => void) | undefined,
+): void {
+  orphanedListener = listener;
+}
+
+/** 这些节点作为协调者派出去的工作项 id（删节点之前取）。 */
+export function taskIdsOfCoordinators(
+  database: DatabaseSync,
+  nodeIds: readonly string[],
+): string[] {
+  if (nodeIds.length === 0) return [];
+  const list = nodeIds.map(() => "?").join(",");
+  return (
+    database
+      .prepare(
+        `SELECT task_id FROM workflow_task_runs WHERE coordinator_node_id IN (${list})`,
+      )
+      .all(...nodeIds) as { task_id: string }[]
+  ).map((row) => row.task_id);
+}
+
+export function notifyWorkItemsOrphaned(
+  workspaceId: string,
+  taskIds: readonly string[],
+): void {
+  if (taskIds.length === 0) return;
+  try {
+    orphanedListener?.(workspaceId, taskIds);
+  } catch {
+    // 回收是尽力而为，不影响画布保存。
+  }
+}
+
 function notifyTerminal(taskId: string): void {
   try {
     terminalListener?.(taskId);

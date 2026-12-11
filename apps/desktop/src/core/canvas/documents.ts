@@ -16,6 +16,10 @@ import { compileBoardLinks, notifyContextLinksChanged } from "./context-links";
 import { syncHandles } from "./handles";
 import { forgetNodes } from "./orphans";
 import {
+  notifyWorkItemsOrphaned,
+  taskIdsOfCoordinators,
+} from "../workflow/task-runs";
+import {
   validateDocument,
   validateViewport,
   validateWhiteboard,
@@ -393,6 +397,7 @@ function writeDocument(
   const viewportJson = request.viewportJson;
   const whiteboard = request.whiteboard;
   if (manageTransaction) database.exec("BEGIN IMMEDIATE");
+  let orphaned: readonly string[] | undefined;
   try {
     const nextUpdatedAt = rfc3339();
     const updated = database
@@ -439,6 +444,7 @@ function writeDocument(
       if (!keptEdgeIds.has(id)) deleteEdge.run(id);
     }
     const droppedNodeIds = storedNodeIds.filter((id) => !keptNodeIds.has(id));
+    orphaned = taskIdsOfCoordinators(database, droppedNodeIds);
     const deleteNode = database.prepare("DELETE FROM nodes WHERE id = ?");
     for (const id of droppedNodeIds) deleteNode.run(id);
     forgetNodes(database, droppedNodeIds);
@@ -521,6 +527,7 @@ function writeDocument(
       database.exec("COMMIT");
       for (const nodeId of linksChanged)
         notifyContextLinksChanged(board.workspaceId, nodeId);
+      notifyWorkItemsOrphaned(board.workspaceId, orphaned ?? []);
     }
     return linksChanged;
   } catch (error) {
