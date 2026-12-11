@@ -354,8 +354,8 @@ armadra-hook canvas notify --purpose result --item <工作项 id> --text '登录
 function agentsReference(): string {
   return `# 参考：选执行者 / Reference: choosing who to dispatch to
 
-\`armadra-hook canvas agents [--agent <id>]\`（MCP 工具 \`canvas_agents\`）只读，答出每家可派发 Agent 此刻的事实。派活（\`open-agent\` / \`team\`）之前先看一眼。
-\`canvas agents\` is read-only and answers what each agent you may dispatch can do right now; look before \`open-agent\` / \`team\`.
+\`armadra-hook canvas agents [--agent <id>] [--host <机器>]\`（MCP 工具 \`canvas_agents\`）只读，答出每家可派发 Agent 此刻的事实。派活（\`open-agent\` / \`team\`）之前先看一眼；要派到另一台电脑就带同一个 \`--host\`，装没装与版本按那台电脑答（目标机连不上是 \`host_offline\`，不是没装）。
+\`canvas agents\` is read-only and answers what each agent you may dispatch can do right now; look before \`open-agent\` / \`team\`. Before dispatching to another machine pass the same \`--host\`: installs and versions are then that machine's (an unreachable one is \`host_offline\`, not "not installed").
 
 - \`installed\` / \`version\` / \`outdated\`：装没装、版本、低于下限时的 \`{ installed, minimum }\`。
 - \`drivers.terminal\` / \`drivers.acp\`：\`available\` 这种形态能不能开，\`dispatch\` 能不能作为成员被派活（带任务的派发要它为真），\`reasons\` 是原因词（\`cli_missing\`、\`no_injection\`、\`no_terminal_driver\`、\`acp_missing\`、\`mcp_not_wired\`、\`mcp_unverified\`、\`cli_outdated\`、\`node_outdated\`）；ACP 另有 \`resume\` 与 \`modes\`。

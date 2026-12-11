@@ -7426,6 +7426,7 @@ Worker 能力 `remote.integration.v3`（`core/remote/capabilities.ts::INTEGRATIO
   - `proc.spawn { procId, program, args, env }` 答 `{ pid }`。`procId` 由控制端取（`^[A-Za-z0-9_-]{1,64}$`），输出帧因此不会先于答复到达却没人认得；`env` 是 `[名, 值]` 对，名要合法，叠在目标机自己的环境上（目标机 Worker 环境里的 `ELECTRON_RUN_AS_NODE` 不带给子进程；没给 `PATH` 时用补齐过的 PATH，同 §25）。一个会话同时最多 16 个进程（429 `too_many_processes`），`procId` 重复 409。
   - `proc.stdin { procId, data }`（base64，解码后至多 1 MiB，同一进程的写按到达顺序串行）、`proc.closeStdin { procId }`、`proc.kill { procId }`（结束进程树：POSIX 先 `SIGTERM` 进程组、1 秒后 `SIGKILL`，Windows `taskkill /T /F`；已经没了也答成功）。进程已不存在时 stdin 类答 404 `proc_gone`。
 - **推送帧**（`requestId` 为空）：`proc.stdout` / `proc.stderr { procId, seq, data }`（`data` 是 base64，每帧至多 48 KiB，`seq` 按流从 1 递增，控制端发现不连续就结束这条进程并报 `error: "stream_gap"`，不把有洞的字节交给 JSON-RPC）；`proc.exit { procId, code, signal, error? }` 是最后一帧，在输出管道关闭之后（孙进程攥着管道时至多再等 1 秒）。
+- **`proc.probe`**（只读，可重放；§155）：问目标机上装没装一批程序、各是什么版本，与 `proc.spawn` 同一份准入。
 - **只有程序加参数数组**：`spawn(…, { shell: false })`，没有 shell 拼接，也就没有 `remoteShellCommand` 那套引号限制。`program` 是裸名（按目标机 PATH 解析）或绝对路径，带分隔符的相对路径 400；参数与环境里有 NUL 400。工作目录在目标机上不存在 404 `cwd_missing`，不在家目录里悄悄起。程序按目标机的规则解析：Windows 的后缀与 npm 的 `.cmd` / `.ps1` 包装换成背后的 `node <cli.js>`（同本机 §25）；找不到 404 `program_not_found`。
 - **两道门与启动模式**：与 `term.*`（§148）是同一份准入（`admissionOf`），不另起一套：`--mode paired` 的 Worker 每个 `proc.*` 都先过 `host:execute`（`paired` 即其凭证，缺则 403 `host_forbidden`）与 `host.allowExecute`（每次现读 `<数据目录>/worker-settings.json`，缺省关，403 `host_disabled`）；`ssh` 模式没有这两道门；模式缺省或认不出 fail closed（403 `host_forbidden`）。被拒的请求什么都不会起。
 - **环境不写日志**：环境变量的值与参数不进错误消息、日志与审计；失败只说哪一项不合格。
@@ -7571,4 +7572,29 @@ ama 的 `task` 工具以 `host`（机器名）与 `at`（起点）两个参数�
 - **根因**：配对主机上的画布注入准备（`preparePairedCanvas` → `remoteAcpInjection`）对每个适配器都按终端注入的产物表算远端注入；`custom:` 与 `acp:` 条目没有终端注入，算到 `has no canvas injection`（`InstallError`，不是 `AcpError`），会话路由答 500。本机的 `canvas-launch` 早按 `isInjected` 跳过它们，SSH 与配对路径漏了同一个判断。
 - **行为**：没有终端注入的适配器（`isInjected(adapter.agentId)` 为假）远端注入为空，只带画布 MCP（`adapter.injection.mcp` 为真时）与节点身份环境；会话照常起。借内置 CLI 的 `custom:` 条目按基础 CLI 的适配器算，行为不变。
 - **程序与环境**：`launchCmd` 与 `args` 原样交给目标机 `proc.spawn`，程序按目标机的规则解析，找不到答 `acp_not_installed`（§150）。条目的 `env` 随 `proc.spawn` 的 `env` 下发，叠在节点身份之后（条目的值优先）；值不进错误消息与日志，也不回传（`agents.list` 照旧不带 `env`）。
-- **没做**：选前预检（§151）与 `canvas agents` 的 `installed` 仍按控制端本机解析程序，对目录条目与自定义条目一视同仁；程序只装在目标机上时预检按本机答 `not_installed`。让预检按目标机探测是另一件事，列为后续。
+- **没做**：选前预检（§151）与 `canvas agents` 的 `installed` 仍按控制端本机解析程序，对目录条目与自定义条目一视同仁；程序只装在目标机上时预检按本机答 `not_installed`。让预检按目标机探测是另一件事，由 §155 补上。
+
+## 155. 预检按目标机判断 Agent 是否已装（`#1190`，总 Issue `#1103`、`#1146`）
+
+> 状态：实施契约。不加端点、迁移；协议与 `CONTRACT_VERSION` 不变；Worker 操作 `proc.probe` 归 `remote.process.v1`（§150）；技能版本 41。
+
+选前预检（§151.2）与 `canvas agents`（§151.1）的安装事实——装没装、版本、是否满足下限、ACP 适配器程序在不在——此前只在控制端本机解析。带 `--host`（`open-agent`、`team` 的 `host=`）时，这些事实改按目标机判断；登录与限额仍是控制端的事实。**没带 `--host`、`--host local`、没有显式主机（工作空间的缺省主机）的路径完全不变**，不问任何 Worker。
+
+### 155.1 `proc.probe`
+
+Worker 操作，能力 `remote.process.v1`，请求体 `{ root: "/", args: { programs: [{ program, locate? }] } }`（至多 32 项；`program` 是裸名或绝对路径，相对路径 400；`locate` 至多 8 条家目录相对路径，不能是绝对路径或含 `..`，目录条目 `launch.locate` 用）。答 `{ platform, programs: { <program>: { path, version } } }`：`path` 是按目标机规则解析出的程序（PATH、`locate`、Windows 后缀与 npm 包装，与 `proc.spawn` 同一条规则），没有 `null`；`version` 是对找到的程序跑一次 `--version`（无 shell、stdin 关掉、8 秒、64 KiB 输出预算）解析出的 `x.y.z`，没问到或读不懂 `null`。只读、不写、可重放。准入与 `proc.*` 相同（`admissionOf`）：配对模式要 `host:execute` 与 `host.allowExecute`，缺则 403 `host_forbidden` / `host_disabled`。
+
+旧 Worker 没有它（501）时控制端退到 `agents.probe`（只答装没装，`version` 为 `null`）。
+
+### 155.2 控制端
+
+- **谁被问**：`preflightAgent` 在 `open-agent` / `team` 成员的放置是显式主机（`--host` / `host=`）且不是本机时，对这一个 Agent 问目标机；`canvas agents --host <机器>` 对名单里的每一家问一次（一次探测问全部程序）。`--host` 的解析与 `open-agent` 同一条（`host_unknown`、`host_disabled`、`host_offline`、`host_outdated`，§152.2）。
+- **事实来源**：CLI 程序是内置的 `launchCmd`、自定义条目的 `launchCmd`、目录条目的 `launch.program`（加 `launch.locate`）；适配器程序是 `adapterFor` 的 `program`。`installed`、`version`、`outdated`（下限判定与本机同一份：`cli.floor`、`acpCliOutdated`）、`drivers.*.reasons` 里的 `cli_missing` / `acp_missing` / `cli_outdated` 都按目标机算。Node 版本门（`node_outdated`）不在目标机上判：Worker 的运行时不是用户的 Node，按本机判会误报。
+- **名单**：`canvas agents --host` 的名单里，内置与自定义照列；目录条目要在**目标机上**找得到才列（本机名单按本机 `PATH` 过滤，对目标机没有意义）。`--agent` 要在这份名单里。答复多一个 `host: { id, name, kind }`。
+- **拒绝体**：预检拒绝时 `detail` 多 `host: { id, name }`，消息写明「机器「<名>」上没装」；`alternatives` 也按目标机判（目标机上装了、且过得了 state 档）。
+- **目标机连不上**答 503 `host_offline`（与 §153 同一个码），**不是** `not_installed`；Worker 没权限答 403 `host_forbidden` / `host_disabled`。
+- **缓存**：按主机、按程序缓存 60 秒；`host.status`（上线或离线）到了整台主机的缓存丢掉。已问过的程序不再问，没问过的才发 `proc.probe`。
+
+### 155.3 没做
+
+目标机上的登录与限额判断（仍是控制端的事实）；目标机上的 Node 版本门；工作空间缺省执行主机（没给 `--host`）的节点仍按本机预检。
