@@ -118,8 +118,14 @@ messages((line) => {
   fs.appendFileSync(trace, role + " got " + JSON.stringify(line.slice(0, 100)) + "\n");
   report("UserPromptSubmit", { prompt: line });
   const conflict = /Integration conflict/.test(line);
-  const delay = role === "c" && !conflict ? 6000 : 500;
-  setTimeout(() => {
+  // c 的第一次交付要排在 d 的「未交付」判定之后：汇合按交付时刻排序，d 排到冲突
+  // 之后就停在 pending 而不是 skipped（慢机器上 d 晚于固定的 6 秒会这样，#1163）。
+  const gate = role === "c" && !conflict ? __GO__ + "dok" : null;
+  const begin = () => {
+    if (gate !== null && !fs.existsSync(gate)) return setTimeout(begin, 200);
+    setTimeout(finish, 500);
+  };
+  const finish = () => {
     if (conflict) {
       git("merge", "armadra/R1");
       fs.writeFileSync("shared.txt", "resolved\n");
@@ -139,7 +145,8 @@ messages((line) => {
     }
     report("Stop");
     process.stdout.write("❯ \n");
-  }, delay);
+  };
+  begin();
 });
 `;
 }
@@ -323,8 +330,39 @@ export default async function run() {
         taskId,
       )[0];
 
+    // 超时时说清卡在哪一段、每个成员此刻的状态（#1163）：任务行与交付、投递队列、节点状态、终端会话。
+    const snapshot = () => {
+      try {
+        return JSON.stringify({
+          tasks: query(
+            "SELECT task_id, status, delivery_json, report_json IS NOT NULL AS reported FROM workflow_task_runs ORDER BY task_id",
+          ),
+          queue: query(
+            "SELECT target_node_id, origin, state, last_reason, attempts FROM agent_send_queue ORDER BY created_at",
+          ),
+          status: query(
+            "SELECT node_id, state, state_source, session_phase, last_event_at FROM agent_status",
+          ),
+          sessions: query(
+            "SELECT owner_node_id, agent_id, status FROM terminal_sessions",
+          ),
+        });
+      } catch (error) {
+        return `snapshot 失败：${error.message}`;
+      }
+    };
+    const staged = (stage, promise) =>
+      promise.catch((error) => {
+        throw new Error(
+          `${error.message}；卡在「${stage}」；状态=${snapshot()}；trace=${traceText()}`,
+        );
+      });
+    const t0 = Date.now();
+    const stage = (label) =>
+      note(`阶段：${label}`, `${((Date.now() - t0) / 1000).toFixed(1)}s`);
+
     await start(bossNode, boss, project);
-    note("协调者起来了，等它派出四个成员", project);
+    stage("派发：协调者已起，等它派出四个成员");
     const nodeTitled = (title) =>
       waitFor(
         `${title} 节点出现在画布上`,
@@ -332,13 +370,13 @@ export default async function run() {
           (await document()).nodes.find((node) => node.title === title),
         { timeout: 60_000, interval: 500 },
       ).catch((error) => {
-        throw new Error(`${error.message}；trace=${traceText()}`);
+        throw new Error(
+          `${error.message}；卡在「派发」；状态=${snapshot()}；trace=${traceText()}`,
+        );
       });
     const nodes = {};
     for (const role of ["a", "b", "c", "d"]) {
       nodes[role] = await nodeTitled(role);
-      const expect = parsed(runOf("T-" + role.toUpperCase())?.expect_json);
-      await start(nodes[role], members[role], expect?.cwd ?? project);
     }
     s.check(
       "每个成员有自己的 worktree 与分支",
@@ -352,18 +390,32 @@ export default async function run() {
       ["A", "B", "C", "D"].map((id) => runOf("T-" + id)?.expect_json),
     );
 
+    // d 只结束、不交付：等它那一轮结束并被判「未交付」，再放 c 去交付
+    // （c 的交付时刻要晚于 d 的判定，见成员脚本，#1163）。
+    await staged(
+      "成员报告：d 结束一轮并被判未交付",
+      waitFor(
+        "d 结束一轮并有交付判定",
+        () => (runOf("T-D")?.delivery_json == null ? undefined : true),
+        { timeout: 240_000, interval: 1000 },
+      ),
+    );
+    writeFileSync(go + "dok", "");
+    stage("成员报告：四个成员已起，等 a、b、c 报 ready 并过交付检查");
     const accepted = (id) =>
       parsed(runOf(id)?.delivery_json)?.accepted === true;
-    await waitFor(
-      "a、b、c 都交付通过",
-      () =>
-        accepted("T-A") && accepted("T-B") && accepted("T-C")
-          ? true
-          : undefined,
-      { timeout: 240_000, interval: 1000 },
-    ).catch((error) => {
-      throw new Error(`${error.message}；trace=${traceText()}`);
-    });
+    await staged(
+      "成员报告与交付检查：a、b、c 交付通过",
+      waitFor(
+        "a、b、c 都交付通过",
+        () =>
+          accepted("T-A") && accepted("T-B") && accepted("T-C")
+            ? true
+            : undefined,
+        { timeout: 240_000, interval: 1000 },
+      ),
+    );
+    stage("交付检查通过，触发第一次汇合");
     const firstHeadOfC = parsed(runOf("T-C").delivery_json).headOid;
     const fingerprint = () =>
       [
@@ -375,14 +427,18 @@ export default async function run() {
 
     // 1. 第一次汇合：c 与 b 冲突（先到先合：b 在前），d 跳过。
     writeFileSync(go + "1", "");
-    await waitFor(
-      "第一次 integrate 有答复",
-      () => (existsSync(go + "out1") ? true : undefined),
-      {
-        timeout: 120_000,
-        interval: 500,
-      },
+    await staged(
+      "汇合：第一次 integrate 答复",
+      waitFor(
+        "第一次 integrate 有答复",
+        () => (existsSync(go + "out1") ? true : undefined),
+        {
+          timeout: 120_000,
+          interval: 500,
+        },
+      ),
     );
+    stage("第一次汇合有答复，等 c 解决冲突后重新交付");
     const ledger = () =>
       Object.fromEntries(
         query(
@@ -435,27 +491,34 @@ export default async function run() {
     );
 
     // 2. c 自己合入集成分支、解决、重新交付；再汇合续上。
-    await waitFor(
-      "c 解决冲突后重新交付通过",
-      () => {
-        const delivery = parsed(runOf("T-C")?.delivery_json);
-        return delivery?.accepted === true && delivery.headOid !== firstHeadOfC
-          ? true
-          : undefined;
-      },
-      { timeout: 240_000, interval: 1000 },
-    ).catch((error) => {
-      throw new Error(`${error.message}；trace=${traceText()}`);
-    });
-    writeFileSync(go + "2", "");
-    await waitFor(
-      "第二次 integrate 有答复",
-      () => (existsSync(go + "out2") ? true : undefined),
-      {
-        timeout: 120_000,
-        interval: 500,
-      },
+    await staged(
+      "成员报告：c 解决冲突后重新交付",
+      waitFor(
+        "c 解决冲突后重新交付通过",
+        () => {
+          const delivery = parsed(runOf("T-C")?.delivery_json);
+          return delivery?.accepted === true &&
+            delivery.headOid !== firstHeadOfC
+            ? true
+            : undefined;
+        },
+        { timeout: 240_000, interval: 1000 },
+      ),
     );
+    stage("c 重新交付通过，触发第二次汇合");
+    writeFileSync(go + "2", "");
+    await staged(
+      "汇合：第二次 integrate 答复",
+      waitFor(
+        "第二次 integrate 有答复",
+        () => (existsSync(go + "out2") ? true : undefined),
+        {
+          timeout: 120_000,
+          interval: 500,
+        },
+      ),
+    );
+    stage("第二次汇合有答复");
     const second = ledger();
     s.check(
       "续上后 c 合入，d 仍 skipped",
