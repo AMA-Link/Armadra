@@ -111,6 +111,7 @@ import { checkCwdText, resolveCwd, resolveResume } from "./member-options";
 import {
   type Placement,
   approveCrossHost,
+  confirmPlacement,
   createTargetWorktree,
   crossRefusal,
   hostIdOf,
@@ -583,6 +584,7 @@ async function openAgentHeld(
     [site.host],
     `起 ${agentId} 成员`,
   );
+  await confirmPlacement(context, caller, site);
 
   // worktree 在建节点之前备好：Git 拒绝就整个拒绝，画布上不留一个没处放的
   // 节点。建检出要一会儿，画布可能已经被改过，所以之后重新读一次。
@@ -989,6 +991,7 @@ export function hostAnswer(site: Placement): Record<string, unknown> {
     host: {
       id: site.host.hostId,
       name: site.host.name,
+      kind: site.host.kind,
       ...(site.cross === undefined ? {} : { ref: site.cross.ref }),
     },
   };

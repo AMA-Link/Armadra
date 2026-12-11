@@ -100,6 +100,7 @@ import {
 import {
   type Placement,
   approveCrossHost,
+  confirmPlacement,
   createTargetWorktree,
 } from "./cross-host";
 import type { TargetWorktree } from "../../remote/host-checkouts";
@@ -546,6 +547,7 @@ async function teamHeld(
     sites.map((site) => site.host),
     `组一个 ${members.length} 人的团`,
   );
+  for (const site of sites) await confirmPlacement(context, caller, site);
   // 各成员的 worktree 在建任何节点之前备好（同一条写两次只建一次）：Git 拒绝
   // 就整队拒绝，不留下半个团。建检出要一会儿，之后重新读一次画布。
   // 一次调用只拍一次快照：所有新建检出从同一个提交起。

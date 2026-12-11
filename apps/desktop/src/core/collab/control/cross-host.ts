@@ -16,7 +16,8 @@ import {
   HostCheckouts,
   WORKTREE_NAME,
   ensureTargetWorktree,
-  checkReadiness,
+  confirmReadiness,
+  inspectReadiness,
 } from "../../remote/host-checkouts";
 import { RemoteError } from "../../remote/worker";
 import { type NodeHost, nodeHostOf } from "../../terminal/node-host";
@@ -58,6 +59,10 @@ export interface CrossPlan {
   /** 目标机上的检出根（工作空间就在那台机器上时是工作空间根）。 */
   readonly root: string;
   readonly ref: { readonly branch: string | null; readonly commit: string };
+  /** 审批之后复核与 fetch 要用的：起点怎么给的、目标机当时有没有这个提交、建不建 worktree。 */
+  readonly at: string | undefined;
+  readonly present: boolean;
+  readonly worktree: boolean;
 }
 
 /** 一个成员的放置：节点数据怎么写、是不是远端、跨机时的检出事实。 */
@@ -121,6 +126,22 @@ function machineNamed(raw: string): Machine {
     );
   }
   return found;
+}
+
+/** 只认机器目录、不连它、不看开关：查看与删除登记不要求主机在线。 */
+export function knownHost(raw: string): MemberHost {
+  const wanted = raw.trim();
+  const lower = wanted.toLowerCase();
+  if (lower === "local" || lower === "this") {
+    return { ...LOCAL, explicit: true };
+  }
+  const machine = machineNamed(wanted);
+  return {
+    kind: machine.kind,
+    hostId: machine.hostId,
+    name: machine.name,
+    explicit: true,
+  };
 }
 
 /** 只认机器、不连它：`--task-id` 换主机的判定用。 */
@@ -275,6 +296,12 @@ export async function planPlacement(
         "工作空间在别的机器上，控制端本机没有登记的检出。",
       );
     }
+    // 本机没有「起点」可言：成员开在你当前的检出里（要独立的检出用 worktree=）。
+    if (request.at !== undefined) {
+      throw Refusal.badRequest(
+        "--host local 时不能给 --at：成员就开在控制端本机当前的检出里。",
+      );
+    }
     return { host, remote: false, data: {} };
   }
   const root = inWorkspace
@@ -291,7 +318,7 @@ export async function planPlacement(
   const from = initiator(context, caller);
   let ref;
   try {
-    ref = await checkReadiness(
+    ref = await inspectReadiness(
       { hostId: from.host.hostId, root: from.root, cwd: from.cwd },
       { hostId: host.hostId, name: host.name, root },
       request.at,
@@ -300,7 +327,13 @@ export async function planPlacement(
   } catch (failure) {
     throw crossRefusal(failure);
   }
-  const cross = { root, ref: { branch: ref.branch, commit: ref.commit } };
+  const cross: CrossPlan = {
+    root,
+    ref: { branch: ref.branch, commit: ref.commit },
+    at: request.at,
+    present: ref.present,
+    worktree: request.worktree,
+  };
   return {
     host,
     remote: true,
@@ -322,7 +355,8 @@ export async function approveCrossHost(
 ): Promise<void> {
   const workspace = getWorkspace(context.database, caller.node.workspaceId);
   const from = nodeHostOf(caller.node.data, workspace);
-  if (from.kind !== "paired") return;
+  // 只有控制端本机的节点免审批；SSH 与配对主机上的节点（都可能是被攻破的机器）一律问人。
+  if (from.kind === "local") return;
   const foreign = targets.filter((target) => target.hostId !== from.hostId);
   if (foreign.length === 0) return;
   const names = [...new Set(foreign.map((target) => target.name))].join("、");
@@ -330,7 +364,8 @@ export async function approveCrossHost(
     requestId: nonce(16),
     targetId: caller.node.id,
     verb,
-    summary: `跨机派活：「${caller.node.title}」（在另一台电脑上）请求${what}，目标是「${names}」。`,
+    // 摘要由控制端按固定格式生成：不拼节点标题或任何节点能自己改的文字。
+    summary: `跨机派活：另一台电脑上的一个节点请求${what}，目标是「${names}」。`,
   });
   if (verdict === "approved") return;
   throw new Refused(
@@ -342,6 +377,33 @@ export async function approveCrossHost(
         ? "等待用户确认超时，这次跨机派活已取消。"
         : "界面没有连接到这个工作空间，跨机派活无法获得确认。",
   );
+}
+
+/**
+ * 审批之后、建 worktree 与起节点之前（步骤 5 的前置）：目标机缺提交就 fetch，并复核
+ * 起点与检出根的 HEAD 没有在等待期间变化。不是跨机的放置什么都不做。
+ */
+export async function confirmPlacement(
+  context: CollabContext,
+  caller: Caller,
+  site: Placement,
+): Promise<void> {
+  if (site.cross === undefined) return;
+  const from = initiator(context, caller);
+  try {
+    await confirmReadiness(
+      { hostId: from.host.hostId, root: from.root, cwd: from.cwd },
+      { hostId: site.host.hostId, name: site.host.name, root: site.cross.root },
+      {
+        commit: site.cross.ref.commit,
+        at: site.cross.at,
+        present: site.cross.present,
+      },
+      site.cross.worktree,
+    );
+  } catch (failure) {
+    throw crossRefusal(failure);
+  }
 }
 
 /** 步骤 5：`worktree=<名字>` 在目标机上建（只认名字，不认路径）。 */

@@ -99,6 +99,13 @@ export class HostCheckouts {
     return this.get(workspaceId, hostId) as Checkout;
   }
 
+  /** 机器删除或解除配对：它在所有工作空间名下的检出登记一并清掉。 */
+  removeHost(hostId: string): void {
+    this.database
+      .prepare("DELETE FROM host_checkouts WHERE host_id = ?")
+      .run(hostId);
+  }
+
   remove(workspaceId: string, hostId: string): boolean {
     return (
       this.database
@@ -234,7 +241,19 @@ export async function registerCheckout(
       "工作空间本身就在这台机器上，检出就是工作空间根，不需要登记。",
     );
   }
-  const remote = await mainRemote(hostId, rootPath);
+  // 入库的是目标机 Worker 证明过的规范路径（去尾斜杠、解符号链接、Windows 短名），
+  // 否则之后按路径比较（复用 worktree、读分支）会对不上。
+  let canonical: string;
+  try {
+    canonical = (
+      (await executeRemote(hostId, "root.register", rootPath, {})) as {
+        root: string;
+      }
+    ).root;
+  } catch (failure) {
+    throw notGit(failure);
+  }
+  const remote = await mainRemote(hostId, canonical);
   if (remote === undefined) {
     throw new DomainError(409, "repo_mismatch", "那个检出没有 remote。");
   }
@@ -251,7 +270,7 @@ export async function registerCheckout(
   return new HostCheckouts(database, deps.now).put(
     workspaceId,
     hostId,
-    rootPath,
+    canonical,
     remote.key,
   );
 }
@@ -376,6 +395,14 @@ async function hasCommit(
   }
 }
 
+/** 目标机上一条操作最多等多久（毫秒）。 */
+let OPERATION_TIMEOUT_MS = 120_000;
+
+/** 只给测试：缩短等待。 */
+export function setOperationTimeoutForTest(ms: number): void {
+  OPERATION_TIMEOUT_MS = ms;
+}
+
 async function runOperation(
   hostId: string,
   root: string,
@@ -399,14 +426,28 @@ async function runOperation(
     );
   }
   const started = Date.now();
+  // 超时或轮询失败时先取消目标机上的那条操作，再报错；取消本身失败不改变要报的错。
+  const cancel = async (): Promise<void> => {
+    try {
+      await gitCall(hostId, "/", "git.operationCancel", { id: snapshot.id });
+    } catch {
+      // 目标机已经不可达：没有什么可取消的了。
+    }
+  };
   while (!isTerminal(snapshot.state)) {
-    if (Date.now() - started > 120_000) {
+    if (Date.now() - started > OPERATION_TIMEOUT_MS) {
+      await cancel();
       throw new DomainError(409, "ref_unavailable", `${what}超时。`);
     }
     await new Promise((done) => setTimeout(done, 100));
-    snapshot = (await gitCall(hostId, "/", "git.operationSnapshot", {
-      id: snapshot.id,
-    })) as OperationSnapshot;
+    try {
+      snapshot = (await gitCall(hostId, "/", "git.operationSnapshot", {
+        id: snapshot.id,
+      })) as OperationSnapshot;
+    } catch (failure) {
+      await cancel();
+      throw failure;
+    }
   }
   if (snapshot.state !== "succeeded") {
     throw new DomainError(
@@ -574,16 +615,16 @@ async function hasCommitIn(
 }
 
 /**
- * 就绪核对（设计 §3.6）：起点已推送、目标机拿得到这个提交、不建 worktree 时检出根
- * 的 HEAD 就是它。不满足答稳定码（409）；什么都不改（fetch 除外，它只更新远端跟踪分支）。
- * 控制端派活与设置页的「检查」按钮共用。
+ * 就绪核对的只读部分（设计 §3.6）：起点已推送；目标机是否已有这个提交（不 fetch）；
+ * 不建 worktree 时检出根的 HEAD 必须就是起点。不满足答稳定码（409）。
+ * `--dry-run`、设置页的「检查」和审批之前都只做这一段，不改目标机的任何状态。
  */
-export async function checkReadiness(
+export async function inspectReadiness(
   from: { hostId: string; root: string; cwd: string },
   target: { hostId: string; name: string; root: string },
   at: string | undefined,
   worktree: boolean,
-): Promise<RefFacts> {
+): Promise<RefFacts & { readonly present: boolean }> {
   const ref = await resolveRef(from, at);
   if (!ref.pushed) {
     throw new DomainError(
@@ -592,13 +633,40 @@ export async function checkReadiness(
       `起点 ${ref.branch ?? "（无分支）"}@${ref.commit.slice(0, 12)} 还没有推送。先推送，或换一个已推送的起点（--at）。停下，用 ask 问人，不要自己 push。`,
     );
   }
-  await ensureCommit(target.hostId, target.root, ref.commit);
-  if (!worktree && !(await rootAt(target.hostId, target.root, ref.commit))) {
+  const present = await hasCommit(target.hostId, target.root, ref.commit);
+  if (
+    !worktree &&
+    !(present && (await rootAt(target.hostId, target.root, ref.commit)))
+  ) {
     throw new DomainError(
       409,
       "ref_mismatch",
       `「${target.name}」上检出根的 HEAD 不是 ${ref.commit.slice(0, 12)}。加 worktree=<名字> 在它旁边建一个，不替人切分支。`,
     );
   }
-  return ref;
+  return { ...ref, present };
+}
+
+/**
+ * 审批之后、起节点之前：目标机缺这个提交就 fetch（会改目标机的远端跟踪分支），并复核
+ * 起点没有在等待期间变化——发起者的起点仍是同一个提交、且仍已推送，不建 worktree 时
+ * 检出根的 HEAD 仍是它。变了就按 §152.4 的码拒绝。
+ */
+export async function confirmReadiness(
+  from: { hostId: string; root: string; cwd: string },
+  target: { hostId: string; name: string; root: string },
+  planned: { commit: string; at: string | undefined; present: boolean },
+  worktree: boolean,
+): Promise<void> {
+  if (!planned.present) {
+    await ensureCommit(target.hostId, target.root, planned.commit);
+  }
+  const now = await inspectReadiness(from, target, planned.at, worktree);
+  if (now.commit !== planned.commit) {
+    throw new DomainError(
+      409,
+      "ref_mismatch",
+      `起点在等待期间从 ${planned.commit.slice(0, 12)} 变成了 ${now.commit.slice(0, 12)}，请重新派活。`,
+    );
+  }
 }

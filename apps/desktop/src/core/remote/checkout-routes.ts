@@ -7,7 +7,7 @@ import { getWorkspace } from "../workspaces/table";
 import { hostDirectory } from "./host-directory";
 import {
   HostCheckouts,
-  checkReadiness,
+  inspectReadiness,
   registerCheckout,
 } from "./host-checkouts";
 
@@ -132,7 +132,7 @@ export function installCheckoutRoutes(context: CoreContext): void {
           "项目在这台机器上还没有登记检出。",
         );
       }
-      const ref = await checkReadiness(
+      const ref = await inspectReadiness(
         {
           hostId: workspace.executionHostId ?? "",
           root: workspace.rootPath,
@@ -143,7 +143,14 @@ export function installCheckoutRoutes(context: CoreContext): void {
         // 设置页只问「能不能派」：派活时通常会在检出旁建 worktree，所以不核对根的 HEAD。
         true,
       );
-      return { status: 200, body: { ok: true, ref } };
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          ref: { branch: ref.branch, commit: ref.commit, pushed: ref.pushed },
+          fetchNeeded: !ref.present,
+        },
+      };
     } catch (failure) {
       return failed(failure);
     }
