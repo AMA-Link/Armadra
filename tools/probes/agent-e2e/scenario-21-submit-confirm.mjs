@@ -27,6 +27,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import grokAckCell from "./scenario-21-grok-ack.mjs";
 import {
   cleanups,
   note,
@@ -344,6 +345,8 @@ export default async function run() {
         text.split("swallow got").length === 2,
       { queue, swallowSeen: text.split("swallow got").length - 1 },
     );
+    // grok 一格：按回合对账（#1057）。
+    await grokAckCell(s);
   } catch (error) {
     s.fail(error);
   } finally {
