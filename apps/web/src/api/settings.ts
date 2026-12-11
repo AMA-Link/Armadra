@@ -37,6 +37,28 @@ import {
 } from "./request";
 import type { ArmadraClient } from "./client";
 
+/** 项目在另一台电脑上的位置（契约 §152.4）。 */
+export const hostCheckoutSchema = z.object({
+  workspaceId: z.string(),
+  hostId: z.string(),
+  rootPath: z.string(),
+  repoKey: z.string(),
+  updatedAtMs: z.number(),
+});
+export type HostCheckout = z.infer<typeof hostCheckoutSchema>;
+
+/** 就绪核对的只读结果（契约 §152.5）。 */
+export const hostReadinessSchema = z.object({
+  ok: z.literal(true),
+  ref: z.object({
+    branch: z.string(),
+    commit: z.string(),
+    pushed: z.boolean(),
+  }),
+  fetchNeeded: z.boolean(),
+});
+export type HostReadiness = z.infer<typeof hostReadinessSchema>;
+
 /* ------------------------------------ 设置 -------------------------------- */
 
 /**
@@ -509,6 +531,36 @@ export const settingsApiFor = (rpc: () => ArmadraClient) => ({
       `/api/execution-hosts/paired/${query(hostId)}`,
       executionHostSchema,
       { method: "PATCH", ...json({ enabled }) },
+    ),
+  /** 项目在这台机器上登记的检出；没有登记答 `null`（契约 §152.5）。 */
+  hostCheckout: (hostId: string, workspaceId: string) =>
+    request(
+      `/api/execution-hosts/${query(hostId)}/checkouts/${query(workspaceId)}`,
+      z.object({ checkout: hostCheckoutSchema.nullable() }),
+    ).then((answer) => answer.checkout),
+  /** 登记：入库的是目标机 Worker 证明过的规范路径，不是传入的原文。 */
+  registerHostCheckout: (
+    hostId: string,
+    workspaceId: string,
+    rootPath: string,
+  ) =>
+    request(
+      `/api/execution-hosts/${query(hostId)}/checkouts/${query(workspaceId)}`,
+      z.object({ checkout: hostCheckoutSchema }),
+      { method: "PUT", ...json({ rootPath }) },
+    ).then((answer) => answer.checkout),
+  removeHostCheckout: (hostId: string, workspaceId: string) =>
+    request(
+      `/api/execution-hosts/${query(hostId)}/checkouts/${query(workspaceId)}`,
+      z.object({ removed: z.boolean() }),
+      { method: "DELETE" },
+    ).then((answer) => answer.removed),
+  /** 只读核对：未推送、remote 不同、检出缺失这类拒绝是 409 与稳定的码。 */
+  hostReadiness: (hostId: string, workspaceId: string, at?: string) =>
+    request(
+      `/api/execution-hosts/${query(hostId)}/checkouts/${query(workspaceId)}/readiness`,
+      hostReadinessSchema,
+      { method: "POST", ...json(at === undefined ? {} : { at }) },
     ),
   /** 可携带的主机表；里面没有任何能用来认证的东西。 */
   exportExecutionHosts: () =>
