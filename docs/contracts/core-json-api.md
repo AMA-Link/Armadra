@@ -7476,24 +7476,26 @@ Worker 能力 `remote.integration.v3`（`core/remote/capabilities.ts::INTEGRATIO
 
 ### 152.2 选项与解析顺序
 
-- `open-agent --host <机器> [--at <分支或提交>]`、`team --host … [--at …]`（全队缺省）与 `team` 成员的 `host=<机器>`（覆盖全队的 `--host`）。机器写名字或 id；`local` 是控制端本机。起点旗标叫 `--at`，不叫 `--ref`：`--ref` 在 `open-agent` 上另有含义。不给 `--host` 就是工作空间的缺省主机（今天的行为，没有就绪核对）；给了 `--at` 而没给 `--host` 是 400。
-- 没有新的 HTTP 动词路径：仍是 `POST /api/hook/control/open-agent`、`…/team`，答复多 `host`（`{ id, name, kind }`）与跨机时的 `worktree`。
+- `open-agent --host <机器> [--at <分支或提交>]`、`team --host … [--at …]`（全队缺省）与 `team` 成员的 `host=<机器>`（覆盖全队的 `--host`）。机器写名字或 id；`local` 是控制端本机。起点旗标叫 `--at`，不叫 `--ref`：`--ref` 在 `open-agent` 上另有含义。不给 `--host` 就是工作空间的缺省主机（今天的行为，没有就绪核对）；给了 `--at` 而没给 `--host`，或 `--host local` 而给了 `--at`，都是 400（本机没有「起点」，成员开在当前检出里）。
+- 没有新的 HTTP 动词路径：仍是 `POST /api/hook/control/open-agent`、`…/team`，答复多 `host`（`{ id, name, kind: "local" | "ssh" | "paired", ref? }`）与跨机时的 `worktree`。
 - 顺序（先中先拒，什么都没写）：
   1. 机器不认识 404 `host_unknown`；没开成执行主机或没配 Worker 403 `host_disabled`；
   2. Worker 不在线 503 `host_offline`；
   3. 版本主次号与本机不同、Worker 过旧、缺能力（`remote.git.v1`、`remote.git.operations.v1`，配对加 `remote.terminal.v1`（终端）或 `remote.process.v1`（ACP），Windows 加 `remote.integration.v3`）409 `host_outdated`；
-  4. 就绪核对（§152.4）：409 `checkout_missing` / `repo_mismatch` / `ref_not_pushed` / `ref_unavailable` / `ref_mismatch`；
+  4. 就绪核对的只读部分（§152.4）：409 `checkout_missing` / `ref_not_pushed` / `ref_mismatch`。只读：不 fetch、不建任何东西，`--dry-run` 到此为止；
+     4.5 审批（§152.6，发起者不在控制端本机时）→ 之后才会改目标机：缺提交就 fetch（失败或超时 409 `ref_unavailable`，超时与轮询失败时先对目标机发 `git.operationCancel`），并复核起点：发起者的起点必须仍是规划时的提交且仍已推送，否则 409 `ref_mismatch`（`message` 说起点在等待期间变了）；
   5. 跨机 `worktree=<名字>` 在目标机建：409 `worktree_conflict`；
   6. `--cwd` 交给目标机 Worker 按检出根判定（同工作空间在远端时的 `files.list` 规则）。
 - `--task-id` 对应的任务已经在另一台机器上：409 `task_conflict`。`--resume <原始会话 id>` 与显式的 `--host` 并用：400 `resume_unsupported`（会话文件在原来那台机器上）；给同一台机器上的节点 id 照旧。
 
 ### 152.3 节点数据与派发
 
-配对主机的节点：`data.host = { hostId, ref: { branch, commit } }`，`cwd` 是目标机上的原生绝对路径（`worktree=` 时是 `.worktrees/<名字>`）。SSH 主机仍是 `data.ssh`。核心一律自己启动配对主机上的节点（终端走 `worker` 后端，`backend_ref = <hostId>:<内层类型>:<内层引用>`；ACP 走 `startPairedAdapter`，`mcpServers`、`profilePath` 与注入参数来自 `preparePairedCanvas`），不等界面。跨机的 worktree 不在画布上建 Frame：节点直接开在目标目录里。交付看板读节点分支时经该主机的 Worker（`branchAt` 带目标）；`expect` 的文件与提交检查对跨机成员仍跳过并标 `remote_host`。
+配对主机的节点：`data.host = { hostId, ref: { branch, commit } }`（节点数据也可以经画布文档的写入直接带上这个字段；这不等于获得了在那台机器上起进程的权利，起进程仍由目标机 Worker 的准入（`host:execute`、`host.allowExecute`，§148、§150）拦，归属核对仍按控制端自己的库判定，§149.4），`cwd` 是目标机上的原生绝对路径（`worktree=` 时是 `.worktrees/<名字>`）。SSH 主机仍是 `data.ssh`。核心一律自己启动配对主机上的节点（终端走 `worker` 后端，`backend_ref = <hostId>:<内层类型>:<内层引用>`；ACP 走 `startPairedAdapter`，`mcpServers`、`profilePath` 与注入参数来自 `preparePairedCanvas`），不等界面。跨机的 worktree 不在画布上建 Frame：节点直接开在目标目录里。交付看板读节点分支时经该主机的 Worker（`branchAt` 带目标）；`expect` 的文件与提交检查对跨机成员仍跳过并标 `remote_host`。
 
 ### 152.4 检出登记与就绪核对
 
 - 表 `host_checkouts(workspace_id, host_id, root_path, repo_key, updated_at_ms)`，主键 `(workspace_id, host_id)`；删工作空间级联。工作空间本身就在那台机器上时不登记（检出就是工作空间根），再登记答 409 `conflict`。
+- 登记入库的 `root_path` 是目标机 Worker 证明过的规范路径（`root.register` 的结果：去尾斜杠、解符号链接、Windows 短名），不是传入的原文。机器被删除或解除配对时（`DELETE /api/execution-hosts/{hostId}`、`DELETE /api/execution-hosts/paired/{hostId}`）它在所有工作空间名下的登记一并删除。
 - 登记时核对目标机检出的主 remote 与工作空间是同一个仓库（`repoKeyOf`：去凭据、去 `.git`、主机名小写，路径按 `remoteSegments` 归一），否则 409 `repo_mismatch`。
 - 派活前三条由控制端核对，不满足就拒绝，**不自动 push、不自动 clone**：目标机有登记的检出（`checkout_missing`）；起点已推送（`ref_not_pushed`；发起者在本机时用 `git branch -r --contains`，在别的机器上只认分支表，是近似判断）；目标机能拿到这个提交——已有就不动网络，没有就经它自己的 Git 队列 fetch 主 remote 再确认（`ref_unavailable`）。不建 worktree 时检出根的 HEAD 必须就是起点（`ref_mismatch`），不替人切分支。
 - 读取也带 `execute`（派活本身就是在那台机器上执行；不带则 Git 面会拒绝 `remote`、`worktree list` 这类查询）。
@@ -7502,12 +7504,12 @@ Worker 能力 `remote.integration.v3`（`core/remote/capabilities.ts::INTEGRATIO
 ### 152.5 路由与动词（`settings:*`，owner）
 
 - `GET | PUT | DELETE /api/execution-hosts/{hostId}/checkouts/{workspaceId}`：读、登记（`{ rootPath }`）、删除。机器不认识 404 `host_unknown`。
-- `POST /api/execution-hosts/{hostId}/checkouts/{workspaceId}/readiness`（`{ at? }`）：答 `{ ok: true, ref: { branch, commit, pushed } }` 或 §152.4 的 409 码；不建 worktree 的情形不核对根的 HEAD。路由处理在 `core/remote/checkout-routes.ts`。
-- 动词 `host-checkout`（MCP `canvas_host_checkout`，`execute` 类）：无选项列出登记；`--host M` 看这台；`--host M --path DIR` 登记；`--host M --remove` 删除。不克隆。
+- `POST /api/execution-hosts/{hostId}/checkouts/{workspaceId}/readiness`（`{ at? }`）：答 `{ ok: true, ref: { branch, commit, pushed }, fetchNeeded }` 或 §152.4 只读部分的 409 码（`fetchNeeded`：目标机还没有这个提交，真正派活时会 fetch）；只读，不 fetch；不建 worktree 的情形不核对根的 HEAD。路由处理在 `core/remote/checkout-routes.ts`。
+- 动词 `host-checkout`（MCP `canvas_host_checkout`，`execute` 类）：无选项列出登记；`--host M` 看这台；`--host M --path DIR` 登记（连目标机核对仓库）；`--host M --remove` 删除。不克隆。查看与删除只认机器目录，主机不在线也能做。
 
 ### 152.6 跨机审批
 
-派发者本身在配对主机上、目标又是另一台机器时，`open-agent`、`team`、`host-checkout` 都先走 `control.confirm`（`verb` 为动词名，同 `close` 的确认通道，130 秒）：人拒绝、超时或界面没连接一律 403 `host_forbidden`，之后什么都不做。派发者在控制端本机时不额外问（那是今天的 `open-agent`）。
+派发者不在控制端本机（SSH 主机或配对主机上的节点，都可能是被攻破的机器）、目标又不是它自己所在的那台机器时，`open-agent`、`team`、`host-checkout`（登记与删除）都先走 `control.confirm`（`verb` 为动词名，同 `close` 的确认通道，130 秒）：人拒绝、超时或界面没连接一律 403 `host_forbidden`，之后什么都不做。摘要由控制端按固定格式生成（「另一台电脑上的一个节点请求…，目标是「机器名」」），不拼节点标题或任何节点能自己改的文字。只有派发者在控制端本机时不额外问（那是今天的 `open-agent`）。审批在就绪核对的只读部分之后、任何改目标机的动作之前。
 
 ### 152.7 留给 W5b（`task(host=…)`）与后续
 
