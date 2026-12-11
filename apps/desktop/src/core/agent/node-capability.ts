@@ -14,6 +14,7 @@ import {
   type NodeChannelFacts,
   STATE_SOURCE_ACP,
   channelUnbound,
+  nodeAckReady,
   nodeStateChannel,
 } from "./state-source";
 
@@ -34,6 +35,8 @@ export interface DriverFacts {
   readonly remote?: boolean;
   /** 读取槽读不到这家 CLI 的会话记录（同上）。 */
   readonly unbound?: boolean;
+  /** 读取槽已把这个节点的提交与回合对上的条件备齐（只对 grok 终端节点有意义）。 */
+  readonly ackReady?: boolean;
 }
 
 export const CAPABILITY_DENIALS = [
@@ -44,6 +47,13 @@ export const CAPABILITY_DENIALS = [
   "no_state_channel", // 这个节点上没有上报通道
 ] as const;
 export type CapabilityDenial = (typeof CAPABILITY_DENIALS)[number];
+
+/**
+ * `structuredInputAck` 按节点成立、不进静态能力表的家（契约 §123 的补充）：
+ * 终端驱动、本机、绑定成立，且读取槽报了两个会话文件可读。条件不备时照静态表答
+ * （`undeclared`），不新增拒绝原因。
+ */
+const NODE_ACK_AGENTS: readonly string[] = ["grok"];
 
 /** 走画布通道（技能 / MCP）才成立的两项能力。 */
 const CANVAS_CHANNEL: readonly AgentCapability[] = ["contextLink", "browser"];
@@ -58,6 +68,17 @@ export function capabilityOn(
   facts: DriverFacts,
   capability: AgentCapability,
 ): CapabilityDenial | undefined {
+  if (
+    capability === "structuredInputAck" &&
+    facts.driver === "terminal" &&
+    customAgent(settings, facts.agentId) === undefined &&
+    NODE_ACK_AGENTS.includes(facts.agentId) &&
+    facts.remote !== true &&
+    facts.unbound !== true &&
+    facts.ackReady === true
+  ) {
+    return undefined;
+  }
   if (!hasCapability(settings, facts.agentId, capability)) {
     const custom = customAgent(settings, facts.agentId);
     // 自己说 ACP 的条目没有可继承的声明：没打开的位就是用户没开。
@@ -185,6 +206,7 @@ export function nodeFacts(
         ? false
         : (context.terminals?.remote?.(live.id) ?? false),
     unbound: channelUnbound(node.id),
+    ackReady: nodeAckReady(node.id),
   };
 }
 

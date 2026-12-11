@@ -477,8 +477,8 @@ export const AGENT_REGISTRY: Readonly<Record<BuiltinAgentId, AgentDefinition>> =
       exitCommand: "/quit",
       // `hooks` 在这里的意思是「有状态源」：core 读它自己写的会话文件（`events.jsonl`，
       // 按节点 PTY 进程在 `active_sessions.json` 里的行绑定，契约 §123），不是有 hook
-      // 文件。不声明 `structuredInputAck`：`events.jsonl` 里没有 prompt 原文，对不回
-      // 回合。`contextLink`、`browser`：终端里画布动词走 shell（`--allow` 放行），
+      // 文件。不在静态表声明 `structuredInputAck`：`events.jsonl` 里没有 prompt 原文；它按节点
+      // 成立（读取槽对账 `updates.jsonl`，`core/agent/node-capability.ts`，契约 §123）。`contextLink`、`browser`：终端里画布动词走 shell（`--allow` 放行），
       // ACP 里走 MCP；不声明的话 `canvas send` 等会被 DRIVE_DENIED 拒绝。`subagent`
       // 不给：它有自己的 `spawn_subagent`，但没有读卡通道。
       capabilities: [
