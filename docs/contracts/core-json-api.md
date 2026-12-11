@@ -7217,7 +7217,8 @@ integrateRun(collab, {
 - `SKILLS_REVISION` 38：技能的草案字段参考补 `expect` / `integrate` / `worktree: "auto"`。
 - 新的步骤原因码（camelCase，沿用引擎现有风格）：`deliveryUnreported`、`deliveryDeclined`、`deliveryFailed`、`integrateConflict`、`integrateBlocked`、`integrateSkipped`、`integrateCheckFailed`、`integrateWaived`、`integrateFailed`、`anchorMissing`；汇合逐项的原因码与拒绝码仍是 §138 的 snake_case。
 - 网页端只补 `workflow.gate.reason.*` 与失败原因的文案（`apps/web/src/i18n/workflow.ts`）；模板编辑器的字段表单另开。
-- 已知限制：项目级工作流文件（`.md`）经 ama 的解析器读，它拒绝未知字段，所以这几个字段目前只能写在人建 / `workflow-propose` 的模板里；远端工作区与非 Git 工作区上 `integrate` 起跑即拒（等 #1103 之后再补）。
+- 项目级工作流文件（`.md`，§121）经 ama 的解析器读，`@armadra/agent` 0.28.0 起认 `expect`、`integrate` 与 `worktree: "auto"`，与人建 / `workflow-propose` 的模板同口径；导出时 `expect: null` / `integrate: null` 原样写回（关掉缺省，与没写不同）。
+- 已知限制：远端工作区与非 Git 工作区上 `integrate` 起跑即拒（等 #1103 之后再补）。
 
 ## 143. 推送种类 `cardUnconfirmed`：终端卡答复没有被看到生效（`#1060`）
 
