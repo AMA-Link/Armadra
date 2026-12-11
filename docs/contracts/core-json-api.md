@@ -1037,7 +1037,7 @@ G5-25 追加：`GET /api/usage` 与 `POST /api/usage/refresh` 里 Claude 那一�
 }
 ```
 
-- `status` 五值：`running`（在做，或第一条任务还在排队）/ `done` / `failed` / `blocked`（成员停在权限请求上，带 `approvalId`；**只报告，动词与 runner 都不替人回答**）/ `needsInput`（成员在等人回话，`reason: "question"`）。
+- `status` 五值：`running`（在做，或第一条任务还在排队）/ `done` / `failed` / `blocked`（成员停在权限请求上，带 `approvalId`；**只报告，动词与 runner 都不替人回答**）/ `needsInput`（成员在等人回话，`reason: "question"`）/ `hostOffline`（成员所在的配对电脑断着，§153）。
 - `done`：成员 `post` 了键为 `task:<taskId>:result`（或 `task:<taskId>:result:<轮次>`）的消息，`result: { text, key }` 是那条正文；或者投递之后成员这一轮干净地结束（判定同 §8 的依赖边），此时没有 `result`，runner 改读 `context summary`。
 - `failed` 的 `reason`：`nodeDeleted`、`turnFailed` / `turnInterrupted`、投递排队项过期或被取消时它最后一次的码（如 `TARGET_STARTING`）。
 - `events`：游标之后成员发出的、键是 `task:<taskId>` 或以 `task:<taskId>:` 开头的 `post`（`seq` 是收件箱序号，递增，一次最多 32 条，不漏不重），以及状态变化（`agent_status.state` 与游标里记的不同才报一条）。没有新事件、也没结束时，请求挂到 `timeout` 再答当时的状态；`since` 不变。
@@ -7521,3 +7521,42 @@ Worker 能力 `remote.integration.v3`（`core/remote/capabilities.ts::INTEGRATIO
 ### 152.7 留给 W5b（`task(host=…)`）与后续
 
 ama 的 `task` 工具以 `host`（机器名）与 `at`（起点）两个参数映射到 `--host` / `--at`，其余、答复与拒绝码原样沿用本节，不另开动词。`worktree` 在 `host` 给出时只认名字。runner 一侧（`agent-host/ama/runners.ts`，W5b）照传：`host` / `at` 去空白后原样成为 `--host` / `--at`，没有 `host` 时不传 `at`；给了非 `local` 的 `host` 时不传 ama 的 `cwd`（派发者机器上的路径在目标机上没有意义，由目标机 Worker 定根）；拒绝码与 `message` 原样作为错误文本（`<message> (<code>)`）交给 ama，其中 `resume_unsupported` 在跨机时不再被当作可丢弃的参数重试。未做：Windows 目标机的真机验收；经中继（非局域网）的跨机路径；发起者在别的机器上时「已推送」的精确判断；`--resume` 跨机。
+
+## 153. 主机离线语义：`hostOffline`、`wait` 的 `hostOffline`、`host_lost`（`#1109`，总 Issue `#1103`）
+
+> 状态：实施契约（跨机器 Agent 批 W6）。不加端点、不加迁移，Worker 协议与 `CONTRACT_VERSION` 不变。实现：`core/agent/{host-presence,host-status}.ts`、`core/collab/host-offline.ts`，改动点在 `collab/control/{send,wait}.ts`、`collab/{send-pump,send-queue,receipts,end-reason}.ts`、`agent/status.ts`、`hook/store.ts`、`terminal/manager.ts`。
+
+配对电脑的控制连接断开时，目标机上的会话照常在跑，控制端没有任何证据说它退出了。本节规定控制端此时怎么说、怎么排、怎么等。只认配对电脑（`p-…`）上的节点（§152.1 的 `nodeHostOf`）；SSH 主机的终端是控制端自己的 tmux 窗格，不受影响。
+
+### 153.1 `hostOffline` 覆盖状态
+
+- `host.status`（§144.6）`online: false` 时，这台电脑上的每个节点（`nodes.data_json.host.hostId`）被标上 `hostOffline`；`online: true` 时整批摘掉。标记只在内存里，不进数据库、不进迁移，core 重启后从空开始，由下一次 `host.status` 重建（与 `suspect`、`stalled` 同一个做法）。
+- **状态值不改。** `agent_status` 的那一行保持最后一次上报的值，`AgentStatus`（共享层 `agentStatusSchema`）多两个可选字段：`hostOffline?: true`、`hostLost?: true`。`GET` 状态读取、会话列表与 `agent.status` 帧都带；缺省不出现。
+- 标记变化时对每个有 `agent_status` 行的节点各推一帧 `agent.status`（带或不带 `hostOffline`）。这些帧不是节点自己的上报：出队泵不把它们当「一轮开始 / 结束」（不确认投递、不清扇出计数），只在回来时当「空出来了」。
+- 页面据此在节点头显示机器标识与「主机离线」覆盖，**不清屏、不画成已退出**；显示由界面批做（W7b），这里只给字段与事件。
+
+### 153.2 `send` 与排队
+
+- 目标所在的电脑断着时，`send`（以及唤醒、回流、`open-agent --task`）**不立即失败**：门链前先问一次，直接排队，回执 `outcome: "queued"`、`reason: "host_offline"`、`targetState: "starting"`（`reason` 才是判别字段）。`--no-queue` 当场拒绝 `host_offline`（503，`retryable: true`）。
+- 回来的那一刻（`host.status online: true`）叫醒这些节点的出队泵；排着的投递按原顺序一次一条补投，重新走完整条门链（读屏、状态、租约），不绕过。
+- 一直等不到：60 秒清扫里，目标断着的节点其排队项的原因改记 `host_offline`（排队时可能是 `TARGET_BUSY`），然后照 TTL（5 分钟）过期；回执写在发送方收件箱，`code: "host_offline"`，正文说明「对方所在的电脑一直不在线，消息没有送达；电脑回来后请重发」。
+- 新的 `open-agent --host` 对断着的主机立即答 `host_offline`（503），不排队（§152.2 第 2 步，W5 已有）。
+
+### 153.3 `wait` 的 `hostOffline`
+
+- `status` 多一个值 `hostOffline`（§15.5 的五值变六值）：本次 `--timeout` 到点时，成员所在的电脑仍断着，且本该答 `running` / `blocked` / `needsInput`，改答 `hostOffline`，`reason: "host_offline"`。**不是 `failed`**：没有证据说它失败，会话在那边照常跑；协调者自己决定继续等还是改派。期间电脑回来了就照常答。
+- 答复多 `hostOffline: { hostId, permanent, cause? }`。`permanent: true`（不必再等）的情形与 `cause`：`removed`（这台电脑已不在登记表里）、`disabled`（控制端把它的执行主机开关关了）、`host_disabled` / `host_forbidden`（对端在最近一次连接里拒绝：被控端关了「允许我的其他电脑在这里运行」，或撤销了设备）。其余按暂时。
+- `wait` 不会因为断线答 `done`：状态保持最后一次上报的值，「这一轮干净结束」的判据只认投递之后的真实上报。排给成员的投递因离线过期时，`wait` 答 `failed`、`reason: "host_offline"`，`endReason: "start_failed"`。
+
+### 153.4 `host_lost`
+
+- 重连对账（§148）里目标机的 `term.list` 没有这个会话（目标机重启、会话被别处结束）：`worker` 后端发 `notices { type: "exited", reason: "host_lost" }`，终端管理器在结束该行前把节点记入内存里的「丢失」集合。之后清扫照常以 `endedBy: "terminated"` 收尾，状态上带 `hostLost: true`，结束方式（`END_REASONS`，`wait` / `child-done` 的 `endReason`）为新增的 **`host_lost`**，附一句固定英文「重新派活」，不是 `exited`（可原样重试）也不是 `lost`（没有证据）。节点下一次报 `working` 时撤掉标记。
+- 页面不把断线画成已退出：只有确认丢失才结束这一行。
+
+### 153.5 重连与 `child-done`
+
+链路恢复时先由 W2 的对账接回会话（`term.list`、`term.adopt`、重新 attach），同时叫醒出队泵。断开期间 CLI 的 Hook 事件丢失，不伪造中间事件。`child-done` 只在下级「报过 `working` 之后的第一次 `done`」触发（§ 下级回流），离线、重连与对账推的帧都不改变这条规则，所以一轮只回流一次；回流在上级断着时排队，回来后补投一次。
+
+### 153.6 没做
+
+重连后用 `capture` 与程序状态主动推断并修正 `agent_status`（设计 §3.8 第二行）：目前靠接回后终端回放触发的程序状态与既有的 60 秒清扫；ACP 节点的复活路径沿用 W4；core 重启后、第一次握手之前的「未知」不标离线。

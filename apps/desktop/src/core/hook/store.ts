@@ -9,6 +9,7 @@ import {
   type AgentEndedBy,
 } from "@armadra/shared";
 
+import { hostLostOf, hostOfflineOf } from "../agent/host-presence";
 import { limitSuspectOf } from "../agent/limit-suspect";
 import { cardNoticeOf, pendingCardOf } from "../agent/pending-cards";
 import { AGENT_STATE_SOURCES } from "../agent/state-source";
@@ -60,6 +61,8 @@ export interface AgentStatusRow {
   readonly blockResetsAt?: string;
   /** An unverified error-text feature matched (display level, in memory only). */
   readonly suspect?: AgentBlockReason;
+  readonly hostOffline?: true;
+  readonly hostLost?: true;
   /** When the row last entered `done` (RFC 3339); absent if it never has. */
   readonly doneAt?: string;
   /**
@@ -200,6 +203,12 @@ function statusFromRow(row: Row): AgentStatusRow {
     ...(limitSuspectOf(String(row.node_id)) === undefined
       ? {}
       : { suspect: limitSuspectOf(String(row.node_id)) as AgentBlockReason }),
+    ...(hostOfflineOf(String(row.node_id))
+      ? { hostOffline: true as const }
+      : {}),
+    ...(hostLostOf(String(row.node_id)) && row.ended_by === "terminated"
+      ? { hostLost: true as const }
+      : {}),
   };
 }
 

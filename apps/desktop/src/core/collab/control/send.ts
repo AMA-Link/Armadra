@@ -1,3 +1,4 @@
+import { hostOfflineOf } from "../../agent/host-presence";
 import { runDeliveryBridge } from "../../runs/registry";
 import { kickWake } from "./kick-wake";
 import { CHILD_DONE_SENDER } from "../child-done";
@@ -45,7 +46,7 @@ import {
 } from "../addressing";
 import { checkScreen } from "../screen";
 import { recordDelivery } from "../deliveries";
-import { MAX_BODY_CHARS } from "../mailbox";
+import { readBody, readKey } from "./send-args";
 import { unwatchSubmit, watchSubmit } from "../submit-confirm";
 import {
   type Caller,
@@ -55,13 +56,7 @@ import {
   loadSession,
   workspaceRoot,
 } from "../nodes";
-import {
-  type Args,
-  Refused,
-  collapseNewlines,
-  nonce,
-  stripControl,
-} from "../refusals";
+import { type Args, Refused, collapseNewlines, nonce } from "../refusals";
 import { MAX_HOPS, sendLimits } from "../send-limits";
 import {
   type QueueItem,
@@ -178,13 +173,20 @@ export const SEND_CODES = {
    * 是该执行的。主可以在自己的节点设置里显式打开这条路。
    */
   UPWARD_SEND_REFUSED: 403,
+  /**
+   * 目标所在的配对电脑断着（契约 §153）。不是目标的状态：会话还在那边跑，只是
+   * 够不着。默认排队，`--no-queue` 才拒绝；排到过期时回执原因就是它。
+   */
+  host_offline: 503,
 } as const satisfies Record<string, number>;
 
 export type SendCode = keyof typeof SEND_CODES;
 
 /** 这个码值不值得再来一次。回执里的 `retryable` 就是它。 */
 function isRetryable(code: SendCode): boolean {
-  return code === "RATE_LIMITED" || code === "QUEUE_FULL";
+  return (
+    code === "RATE_LIMITED" || code === "QUEUE_FULL" || code === "host_offline"
+  );
 }
 
 export function refuse(
@@ -212,6 +214,7 @@ type QueueReason =
   | "TARGET_AWAITING_APPROVAL"
   | "TARGET_INPUT_PENDING"
   | "TARGET_NOT_AT_PROMPT"
+  | "host_offline"
   | typeof LEASE_HELD_BY_HUMAN
   | typeof LEASE_HELD_BY_AGENT;
 
@@ -224,6 +227,7 @@ const QUEUE_MESSAGES: Record<QueueReason, string> = {
     "目标的输入行上有半截没提交的字；投进去就会接在那半行后面。",
   TARGET_NOT_AT_PROMPT:
     "目标的终端画面不是输入提示符（停在 CLI 的对话框上，或者还没画出提示符）；写进去再回车就是替人选了那个对话框的缺省项。",
+  host_offline: "目标所在的电脑不在线。",
   [LEASE_HELD_BY_HUMAN]: "有人正在这个终端里打字。",
   [LEASE_HELD_BY_AGENT]: "另一个 Agent 正在驱动它。",
 };
@@ -235,6 +239,8 @@ const QUEUE_STATE: Record<QueueReason, TargetState> = {
   TARGET_INPUT_PENDING: "idle",
   // 停在对话框上的目标在等人回答，与停在权限提示上是同一种「在等人」。
   TARGET_NOT_AT_PROMPT: "awaiting-approval",
+  // 够不着，不知道它此刻的状态：与「还没报过」同一类（回执的 `reason` 才是判别字段）。
+  host_offline: "starting",
   [LEASE_HELD_BY_HUMAN]: "idle",
   [LEASE_HELD_BY_AGENT]: "idle",
 };
@@ -470,6 +476,23 @@ export async function attempt(
 ): Promise<Outcome> {
   const now = nowSeconds(context);
   const nowMs = nowDate(context).getTime();
+
+  // 目标所在的配对电脑断着：门链要读它的终端与前台进程，够不着，读也读不出结论。
+  // 不立即失败，排队等它回来（设计 §3.8）；回来时 `host.status` 叫醒出队泵，一直不
+  // 回来就照 TTL 过期，回执写 `host_offline`。
+  if (hostOfflineOf(item.targetNodeId)) {
+    const offline = loadNode(context.database, item.targetNodeId);
+    if (offline !== undefined) {
+      return queueOrRefuse(
+        context,
+        item,
+        offline,
+        "host_offline",
+        options,
+        now,
+      );
+    }
+  }
 
   let live: LiveTarget;
   try {
@@ -1264,48 +1287,7 @@ async function peek(
 
 /* --------------------------------- 正文 ---------------------------------- */
 
-function readBody(args: Args): string {
-  const rawBody = args.text("body");
-  if (rawBody === undefined) {
-    throw new Refused(400, "bad_request", "send 需要 --body <正文>。");
-  }
-  return checkBody(rawBody, "--body");
-}
-
-/**
- * The one set of rules a body has to pass, whichever verb collected it.
- *
- * `open-agent --task` queues an item that the same code path will write into a
- * PTY, so it answers to the same length and the same control-character rule —
- * otherwise the first task of a node's life would be the single delivery in
- * this system with limits of its own (§8.3 第 4 条).
- */
-export function checkBody(raw: string, flag: string): string {
-  const body = stripControl(raw);
-  if (body.trim() === "") {
-    throw new Refused(400, "bad_request", `${flag} 的正文是空的。`);
-  }
-  if ([...body].length > MAX_BODY_CHARS) {
-    throw refuse(
-      "BODY_TOO_LONG",
-      `${flag} 的正文超过 ${MAX_BODY_CHARS} 个字符；把大产物写进文件，发路径。`,
-    );
-  }
-  return body;
-}
-
-function readKey(args: Args): string | undefined {
-  const key = args.text("key");
-  if (key === undefined) return undefined;
-  if (key.length > 128 || !/^[A-Za-z0-9\-_.:]+$/.test(key)) {
-    throw new Refused(
-      400,
-      "bad_request",
-      "幂等键只能是 1–128 个 ASCII 字母、数字、-、_、. 或 :。",
-    );
-  }
-  return key;
-}
+export { checkBody } from "./send-args";
 
 /**
  * 写进 PTY 的那段字节的**正文部分**（§3.6）。括号粘贴的包裹与 `\r` 由终端域的

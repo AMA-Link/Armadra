@@ -12,6 +12,8 @@ import {
 import { loadNode, type Caller } from "../nodes";
 import { type Args, Refused } from "../refusals";
 import { type CollabContext, nowDate } from "../service";
+import { hostOfflineOf } from "../../agent/host-presence";
+import { type HostOfflineInfo, hostOfflineInfo } from "../host-offline";
 import { type Outcome, result } from "./outcome";
 import { LAUNCH_FAILED_REASON } from "../send-queue";
 import { type EndReason, classifyEnd, endNote } from "../end-reason";
@@ -36,7 +38,11 @@ import {
  *   * `failed`：节点没了、投递没投成、这一轮出错或被中断；
  *   * `blocked`：成员停在一个权限请求上，带 `approvalId`。**只报告**——回答它
  *     是人的事，这个动词与 runner 都不替人回答；
- *   * `needsInput`：成员在等人回一个问题。
+ *   * `needsInput`：成员在等人回一个问题；
+ *   * `hostOffline`：成员所在的配对电脑断着（契约 §153）。不是 `failed`：会话在那边
+ *     照常跑，只是够不着；协调者自己决定等还是改派。只在本次 `--timeout` 到点时仍
+ *     断着才答，期间回来了就照常；带 `hostOffline: { hostId, permanent, cause? }`，
+ *     `permanent` 为真（解除配对、关了开关、对端拒绝）时不必再等。
  *
  * `events` 是游标之后的两种东西：成员发出、键以 `task:<taskId>` 开头的 `post`
  * （`sequence` 递增，不漏不重），以及状态变化（游标记着上一次报出去的状态，
@@ -54,6 +60,7 @@ export const WAIT_STATUSES = [
   "failed",
   "blocked",
   "needsInput",
+  "hostOffline",
 ] as const;
 export type WaitStatus = (typeof WAIT_STATUSES)[number];
 
@@ -138,6 +145,8 @@ export interface WaitAnswer {
    * `exited`、`lost`、`start_failed`、`stopped`。`lost` 不能自动重试。
    */
   readonly endReason?: EndReason;
+  /** `hostOffline`：哪台电脑、是不是永久（契约 §153）。 */
+  readonly hostOffline?: HostOfflineInfo;
   /**
    * 内部：声明了交付要求的成员干净结束却没有报告，调用方要先动一步再答
    * （`applyPending`）。`observe` 本身不写库；这个字段不进答复。
@@ -632,6 +641,22 @@ export async function wait(
   } finally {
     markWaiting(taskId, -1);
   }
+  // 目标所在的电脑到点仍断着：状态是最后一次上报的值，不能当 `running` 答（那会让
+  // 协调者无限等一个够不着的成员），也不是 `failed`（没有证据它失败了）。
+  if (
+    (answer.status === "running" ||
+      answer.status === "blocked" ||
+      answer.status === "needsInput") &&
+    hostOfflineOf(run.nodeId)
+  ) {
+    const info = hostOfflineInfo(context.database, run.nodeId);
+    answer = {
+      ...answer,
+      status: "hostOffline",
+      reason: "host_offline",
+      ...(info === undefined ? {} : { hostOffline: info }),
+    };
+  }
   if (settle(context.database, answer, nowDate(context).getTime())) {
     publishTask(context.database, context.publish, taskId);
     await interruptStoppedHelpers(context);
@@ -671,6 +696,10 @@ function sentence(answer: WaitAnswer): string {
         : `成员${LIMIT_PHRASES[answer.blockReason]}而停下，不是权限请求；不要重发任务，换人处理或上报给人。`;
     case "needsInput":
       return "成员在等人回一个问题。";
+    case "hostOffline":
+      return answer.hostOffline?.permanent === true
+        ? "成员所在的电脑不会再回来了（已解除配对或被拒绝）；改派，或交给人处理。"
+        : "成员所在的电脑不在线，它的会话在那边照常跑；排给它的消息会等电脑回来再投。可以继续等，也可以改派。";
     default:
       return answer.endReason === "unreported"
         ? "成员这一轮结束了但没有报告，已提醒一次。"

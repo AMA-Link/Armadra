@@ -1643,6 +1643,12 @@
                                           ],
                                           "type": "string"
                                         },
+                                        "hostOffline": {
+                                          "const": true
+                                        },
+                                        "hostLost": {
+                                          "const": true
+                                        },
                                         "stalled": {
                                           "enum": [
                                             "stalled",

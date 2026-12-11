@@ -116,6 +116,13 @@ export const agentStatusSchema = lazySchema(() =>
      */
     suspect: agentBlockReasonSchema.optional(),
     /**
+     * The paired machine this node runs on is unreachable (contract §153). The
+     * state is the last reported one, not a guess. Not a column.
+     */
+    hostOffline: z.literal(true).optional(),
+    /** The host no longer has this node's terminal (`end_reason = host_lost`). Not a column. */
+    hostLost: z.literal(true).optional(),
+    /**
      * The watchdog's mark on this node (contract §91). Absent means no mark;
      * any later report from the node drops it again.
      */

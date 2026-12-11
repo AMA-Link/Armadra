@@ -6,6 +6,7 @@ import {
 } from "@armadra/shared";
 
 import { rfc3339 } from "../workspaces/support";
+import { hostLostOf, hostOfflineOf } from "./host-presence";
 import { limitSuspectOf } from "./limit-suspect";
 import { cardNoticeOf, pendingCardOf } from "./pending-cards";
 
@@ -56,6 +57,10 @@ export interface AgentStatus {
   readonly blockResetsAt?: string;
   /** An unverified error-text feature matched (display level, in memory only). */
   readonly suspect?: AgentBlockReason;
+  /** 它所在的配对电脑断着；状态是最后一次上报的值（契约 §153，内存里）。 */
+  readonly hostOffline?: true;
+  /** 它的终端在目标机上已经没有了（`end_reason = host_lost`，内存里）。 */
+  readonly hostLost?: true;
 }
 
 interface StatusRow {
@@ -121,6 +126,10 @@ function statusOf(row: StatusRow): AgentStatus {
     ...optional("blockSource", row.block_source),
     ...optional("blockResetsAt", row.block_resets_at),
     ...optional("suspect", limitSuspectOf(row.node_id) ?? null),
+    ...(hostOfflineOf(row.node_id) ? { hostOffline: true } : {}),
+    ...(hostLostOf(row.node_id) && row.ended_by === "terminated"
+      ? { hostLost: true }
+      : {}),
   } as AgentStatus;
 }
 
