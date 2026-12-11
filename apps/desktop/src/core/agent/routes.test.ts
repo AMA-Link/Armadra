@@ -90,8 +90,11 @@ describe("GET /api/agents and the protocol minor", () => {
     }
   });
 
-  it("answers the same list to every page while the catalog is empty", async () => {
-    expect(await ids("?protocolMinor=54")).toEqual(await ids(""));
+  it("answers the same built-in list to every page; catalog rows only go to new ones", async () => {
+    const current = await ids("?protocolMinor=54");
+    const old = await ids("");
+    expect(current.filter((id) => !id.startsWith("acp:"))).toEqual(old);
+    expect(old.some((id) => id.startsWith("acp:"))).toBe(false);
   });
 });
 

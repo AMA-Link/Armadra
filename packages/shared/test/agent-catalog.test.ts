@@ -28,6 +28,7 @@ import {
   isAgentId,
   isCatalogAgentId,
   isVersionRange,
+  npmPinProblem,
   modelSuggestions,
   permissionModeOfAcpMode,
   roleFlags,
@@ -120,6 +121,40 @@ function catalogProblems(entries: readonly CatalogAgent[]): string[] {
 describe("catalog guard", () => {
   it("passes for every entry the catalog ships (the table starts empty)", () => {
     expect(catalogProblems(AGENT_CATALOG)).toEqual([]);
+  });
+
+  it("ships Gemini CLI and Qwen Code as preview entries with pinned npm installs", () => {
+    const shipped = AGENT_CATALOG.filter((item) =>
+      ["acp:gemini", "acp:qwen"].includes(item.id),
+    );
+    expect(shipped.map((item) => item.id).sort()).toEqual([
+      "acp:gemini",
+      "acp:qwen",
+    ]);
+    for (const item of shipped) {
+      expect(item.stage).toBe("preview");
+      expect(item.launch.args).toEqual(["--acp"]);
+      // 登录与额度没有账号核不到：留假，等 `--real-home` 的维护者核实。
+      expect(item.verified.login).toBe(false);
+      expect(item.verified.limits).toBe(false);
+      for (const source of item.install) {
+        if (source.kind === "npm") {
+          expect(npmPinProblem(source.package)).toBeNull();
+        }
+      }
+    }
+    // 核实过的版本里位生效，升级到区间外全部退回假。
+    const gemini = catalogAgent("acp:gemini")!;
+    expect(
+      effectiveVerified(gemini, { version: "0.73.0", status: "ok" }).mcp,
+    ).toBe(true);
+    expect(
+      effectiveVerified(gemini, { version: "1.0.0", status: "ok" }).mcp,
+    ).toBe(false);
+    const qwen = catalogAgent("acp:qwen")!;
+    expect(
+      effectiveVerified(qwen, { version: "0.29.9", status: "ok" }).models,
+    ).toBe(false);
   });
 
   it("accepts a well-formed entry", () => {
@@ -319,7 +354,7 @@ describe("the acp: id namespace", () => {
     expect(isCatalogAgentId("gemini")).toBe(false);
     expect(isCatalogAgentId(undefined)).toBe(false);
     // 写法对、表里没有：查表答 undefined。
-    expect(catalogAgent("acp:gemini")).toBeUndefined();
+    expect(catalogAgent("acp:not-in-table")).toBeUndefined();
     expect(CATALOG_PROTOCOL_MINOR).toBe(54);
   });
 

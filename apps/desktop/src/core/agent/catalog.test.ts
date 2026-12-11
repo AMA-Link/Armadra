@@ -114,8 +114,8 @@ afterEach(() => {
 });
 
 describe("the registry's view of an acp: id", () => {
-  it("answers 'none' for every acp: id while the catalog table is empty", () => {
-    expect(AGENT_CATALOG).toHaveLength(0);
+  it("answers 'none' for every acp: id the catalog table does not hold", () => {
+    expect(AGENT_CATALOG.map((item) => item.id)).not.toContain("acp:fixture");
     expect(definition("acp:fixture")).toBeUndefined();
     expect(dialectFor("acp:fixture")).toBeUndefined();
     expect(acpAdapter("acp:fixture")).toBeUndefined();
@@ -290,10 +290,11 @@ describe("GET /api/agents rows", () => {
     );
   });
 
-  it("is identical for old and new pages while the catalog is empty", () => {
+  it("differs between old and new pages only by the catalog rows", () => {
     const old = listAgents(options());
     const current = listAgents(options({ protocolMinor: 54 }));
-    expect(current).toEqual(old);
+    expect(current.filter((row) => !row.id.startsWith("acp:"))).toEqual(old);
+    expect(old.some((row) => row.id.startsWith("acp:"))).toBe(false);
   });
 
   it("sends catalog rows only to a page that reported protocol 54 or newer", () => {

@@ -1,0 +1,16 @@
+{
+  "measuredWith": "0.29.9",
+  "agentName": "qwen-code",
+  "protocolVersion": 1,
+  "loadSession": true,
+  "sessionCapabilities": ["list", "resume"],
+  "promptCapabilities": ["audio", "embeddedContext", "image"],
+  "mcpCapabilities": ["http", "sse"],
+  "authMethods": [
+    {
+      "id": "openai",
+      "type": "terminal",
+      "args": ["--auth-type=openai"]
+    }
+  ]
+}

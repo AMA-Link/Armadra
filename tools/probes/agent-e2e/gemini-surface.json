@@ -1,0 +1,27 @@
+{
+  "measuredWith": "0.73.0",
+  "agentName": "gemini-cli",
+  "protocolVersion": 1,
+  "loadSession": true,
+  "sessionCapabilities": ["close"],
+  "promptCapabilities": ["audio", "embeddedContext", "image"],
+  "mcpCapabilities": ["http", "sse"],
+  "authMethods": [
+    {
+      "id": "gateway",
+      "type": "agent"
+    },
+    {
+      "id": "gemini-api-key",
+      "type": "agent"
+    },
+    {
+      "id": "oauth-personal",
+      "type": "agent"
+    },
+    {
+      "id": "vertex-ai",
+      "type": "agent"
+    }
+  ]
+}
