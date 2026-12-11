@@ -403,6 +403,13 @@ describe("设置 → 机器：三组", () => {
     api.enablePairedHost.mockResolvedValue(pairedRow({ sourceId: NEW }));
     api.setPairedHostEnabled.mockResolvedValue(pairedRow({ enabled: false }));
     mount();
+    // 源表先画出各行，执行主机表晚一步才到；先等 Studio PC 的开关随登记状态变为开，再动手。
+    await loaded();
+    const studioSwitch = () =>
+      screen.getByRole("switch", { name: "Use as execution host: Studio PC" });
+    await waitFor(() =>
+      expect(studioSwitch().getAttribute("aria-checked")).toBe("true"),
+    );
     const fresh = await screen.findByRole("switch", {
       name: "Use as execution host: Office Mac",
     });
@@ -410,17 +417,13 @@ describe("设置 → 机器：三组", () => {
     await click(fresh);
     expect(api.enablePairedHost).toHaveBeenCalledWith(NEW);
 
-    const studio = screen.getByRole("switch", {
-      name: "Use as execution host: Studio PC",
-    });
-    expect(studio.getAttribute("aria-checked")).toBe("true");
-    await click(studio);
+    await click(studioSwitch());
     expect(api.setPairedHostEnabled).toHaveBeenCalledWith(`p-${PAIRED}`, false);
 
     api.setPairedHostEnabled.mockRejectedValue(
       new Error("workspaces still run here"),
     );
-    await click(studio);
+    await click(studioSwitch());
     await waitFor(() =>
       expect(toasts.error).toHaveBeenCalledWith(
         "Could not change the execution host",
