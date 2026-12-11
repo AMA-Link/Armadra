@@ -439,9 +439,29 @@ await h.run(async () => {
     return true;
   `);
   const tool = `${node(A)} [data-slot="timeline-tool"]`;
-  await page.click(`${tool} [data-slot="collapsible-trigger"]`);
+  // 时间线是虚拟列表，回合行量高后会把下面的行推一截：定位到点击之间行若又移了，
+  // 点击落在邻近的行上（#1167 实测落在用户气泡）。所以不赌一次点击，按可观察的
+  // 状态收敛：触发器 `aria-expanded` 还是 false 就再点一次，直到入参节点出现。
+  const trigger = `${tool} [data-slot="collapsible-trigger"]`;
+  const toolInput = `${tool} [data-slot="timeline-tool-input"]`;
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    const expanded = await page.evaluate(
+      `return document.querySelector(${JSON.stringify(trigger)})?.getAttribute("aria-expanded") === "true";`,
+    );
+    if (expanded) break;
+    await page.click(trigger);
+    try {
+      await page.waitFor(
+        `return document.querySelector(${JSON.stringify(trigger)})?.getAttribute("aria-expanded") === "true";`,
+        { what: "工具行触发器 aria-expanded=true", timeout: 3_000 },
+      );
+      break;
+    } catch (error) {
+      if (attempt === 5) throw error;
+    }
+  }
   await page.waitFor(
-    `return !!document.querySelector(${JSON.stringify(`${tool} [data-slot="timeline-tool-input"]`)});`,
+    `return !!document.querySelector(${JSON.stringify(toolInput)});`,
     { what: "工具行展开出结构化入参" },
   );
   const copied = await page.waitFor(
