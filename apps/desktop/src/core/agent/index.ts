@@ -42,6 +42,8 @@ import { secretsFor } from "../secrets";
 import { suggestDeps, suggestFor } from "../models/suggest";
 import { installHookBridge } from "./hook-bridge";
 import { installLaunchGate } from "./launch-gate";
+import { clearHostLost } from "./host-presence";
+import { applyHostStatus } from "./host-status";
 import {
   AdapterInstaller,
   installAdapterInstallRoutes,
@@ -256,11 +258,52 @@ export function install(context: CoreContext): CollabContext {
   const programFree = programFreeHook(pump);
   // 出队挂在 `agent.status` 的发布点上，不轮询（§4.6）。同一条事件回答两个
   // 问题：谁的一轮结束了（扇出计数清零），以及谁空出来了（该出队了）。
+  // 配对电脑的控制连接起落（契约 §153）：给它上面的节点标上或摘掉 `hostOffline`，
+  // 推一帧让页面刷新；回来的那一刻叫醒这些节点的出队泵（排着的投递按序补投）。
+  // 这些帧不是目标自己的上报，泵只当「空出来了」处理，不当「一轮结束 / 开始」。
+  let presenceFrame = false;
+  const hostPresence = (hostId: string, online: boolean): void => {
+    const database = assembled?.database;
+    if (database === undefined) return;
+    try {
+      applyHostStatus(database, hostId, online, {
+        emit: (workspaceId, status) => {
+          presenceFrame = true;
+          try {
+            context.bus.emit("workspace.event", {
+              workspaceId,
+              event: { type: "agent.status", status },
+            });
+          } finally {
+            presenceFrame = false;
+          }
+        },
+        free: (nodeId) => {
+          pump.noteFree(nodeId);
+        },
+      });
+    } catch (error) {
+      context.log.warn("主机离线标记没有写成", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
   context.bus.on("workspace.event", ({ event }) => {
+    if (event.type === "host.status") {
+      if (
+        typeof event.hostId === "string" &&
+        typeof event.online === "boolean"
+      ) {
+        hostPresence(event.hostId, event.online);
+      }
+      return;
+    }
     if (event.type === "agent.status") {
       const status = event.status as { nodeId?: unknown; state?: unknown };
       const nodeId = typeof status.nodeId === "string" ? status.nodeId : "";
       const state = typeof status.state === "string" ? status.state : undefined;
+      if (presenceFrame) return;
+      if (state === "working") clearHostLost(nodeId);
       pump.noteStatus(nodeId, state);
       return;
     }
