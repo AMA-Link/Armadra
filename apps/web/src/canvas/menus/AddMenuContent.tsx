@@ -71,7 +71,10 @@ export function AddMenuContent({ ctx, kind, spawnFrom }: AddMenuContentProps) {
             ctx.position,
           )
         : // 简洁模式只在菜单上收起：快捷键与命令面板照旧能建终端。
-          visibleAddMenu(buildAddMenu(ctx.agents, t, hosts, browser), simple),
+          visibleAddMenu(
+            buildAddMenu(ctx.agents, t, hosts, browser, true),
+            simple,
+          ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [ctx.agents, ctx.position, hosts, t, browser, driver, simple, spawnFrom],
   );
@@ -98,7 +101,7 @@ export function AddMenuContent({ ctx, kind, spawnFrom }: AddMenuContentProps) {
         const newGroup = previous !== item.group;
         return (
           <React.Fragment key={item.id}>
-            {newGroup && previous ? <Separator /> : null}
+            {(newGroup && previous) || item.divider ? <Separator /> : null}
             {newGroup && !spawnFrom ? (
               <Label className="px-2.5 pt-1.5 pb-1 text-caption font-medium text-muted-foreground">
                 {t(`add.group.${item.group}`)}

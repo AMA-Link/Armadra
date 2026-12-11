@@ -13,6 +13,9 @@ import { installWhiteboardInteractions } from "./interactions";
 import { ItemSelection } from "./ItemSelection";
 import { TextEditor } from "./TextEditor";
 
+import { useAgentMoreStore } from "../../menus/agent-more";
+
+const AgentMoreDialog = React.lazy(() => import("../../menus/AgentMoreDialog"));
 const ImportMermaidDialog = React.lazy(
   () => import("../../whiteboard/mermaid/ImportMermaidDialog"),
 );
@@ -29,6 +32,7 @@ export function BoardToolLayer() {
   const latest = React.useRef(readOnly);
   latest.current = readOnly;
   const mermaidOpen = useMermaidDialogOpen();
+  const moreOpen = useAgentMoreStore((state) => state.open);
 
   useClipboardCommands();
   useDefaultStyle();
@@ -49,6 +53,11 @@ export function BoardToolLayer() {
         <ItemSelection />
         <TextEditor />
       </Overlay>
+      {moreOpen ? (
+        <React.Suspense fallback={null}>
+          <AgentMoreDialog />
+        </React.Suspense>
+      ) : null}
       {mermaidOpen ? (
         <React.Suspense fallback={null}>
           <ImportMermaidDialog />

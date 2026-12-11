@@ -38,18 +38,34 @@ export function useAgentsQuery(scope: "current" | "local" = "current") {
 }
 
 /**
+ * 目录行（契约 §145）能不能进新建菜单：装了，`preview` 档还要人在设置里打开过。
+ * 没装的目录家没有「自定义启动命令」可配，不留。
+ */
+export function catalogListable(
+  agent: Pick<AgentInfo, "kind" | "installed" | "stage" | "catalogEnabled">,
+): boolean {
+  if (agent.kind !== "catalog") return true;
+  return (
+    agent.installed &&
+    (agent.stage !== "preview" || agent.catalogEnabled === true)
+  );
+}
+
+/**
  * 新建菜单里该出现的 Agent（§24.1 Agent 页的三态）。
  *
  * `default` 跟随本机检测，`enabled` 即使没检测到也保留（配合自定义启动命令），
- * `disabled` 一律不列。
+ * `disabled` 一律不列；目录家另按 {@link catalogListable}。
  */
 export function useEnabledAgents(): AgentInfo[] {
   const agents = useAgentsQuery();
   const modes = usePreferencesStore((state) => state.agentModes);
   return useMemo(
     () =>
-      (agents.data ?? []).filter((agent) =>
-        agentIsEnabled(modes[agent.id], agent.installed),
+      (agents.data ?? []).filter(
+        (agent) =>
+          catalogListable(agent) &&
+          agentIsEnabled(modes[agent.id], agent.installed),
       ),
     [agents.data, modes],
   );
