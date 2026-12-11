@@ -18,6 +18,10 @@ import {
   ResponsiveAlertDialogTitle,
 } from "@/panels/ResponsiveDialog";
 import { SettingsLoadable } from "../../SettingsLoadable";
+import { SettingsRow } from "../../SettingsRow";
+import { useRuntimeSettings } from "../../use-runtime-settings";
+import { LocalSourceBadge } from "../../local-source";
+import { Switch } from "@/ui/switch";
 import { sameOrigin, useRemoteAccess } from "../../remote-access";
 import { GatewayPanel } from "../gateway/GatewayPanel";
 import { PairingDialog } from "../gateway/PairingDialog";
@@ -48,6 +52,29 @@ type Confirming = "off" | "internet" | null;
 export function HostAccess() {
   const { member } = useAccess();
   return member ? null : <HostAccessBody />;
+}
+
+/**
+ * 被控端开关（契约 §144）：允许我的其他电脑在这里运行 Agent。存在这台机器的
+ * `worker-settings.json`，缺省关；关的那一刻 core 断开所有现存链路。
+ */
+export function HostExecuteRow() {
+  const t = useT();
+  const { settings, save } = useRuntimeSettings({ scope: "local" });
+  const on = settings.data?.host?.allowExecute === true;
+  return (
+    <SettingsRow label={t("remote.allowExecute")}>
+      <LocalSourceBadge path="host.allowExecute" />
+      <Switch
+        checked={on}
+        disabled={!settings.data || save.isPending}
+        aria-label={t("remote.allowExecute")}
+        onCheckedChange={(next) =>
+          save.mutate({ host: { allowExecute: next } })
+        }
+      />
+    </SettingsRow>
+  );
 }
 
 function HostAccessBody() {
@@ -201,6 +228,7 @@ function HostAccessBody() {
           status={status}
           internet={internet.on}
           busy={gateway.configure.isPending || internet.busy}
+          footer={<HostExecuteRow />}
           inUse={internetInUse}
           connectable={connectable}
           onToggle={toggle}
