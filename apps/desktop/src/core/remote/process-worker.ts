@@ -44,7 +44,10 @@
 
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { statSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
 
+import { parseCliVersion } from "../agent/probe";
 import { launchTargetOf, resolveCommand } from "../agent/registry";
 import { agentPath } from "../terminal/environment";
 import { DomainError, badRequest } from "../workspaces/support";
@@ -283,6 +286,11 @@ class ProcHost {
     entry.child.stdin?.end();
   }
 
+  /** 目标机自己的环境（探测程序用）。 */
+  get ambient(): NodeJS.ProcessEnv {
+    return this.environment;
+  }
+
   /** 结束进程树；已经没了也算成功。 */
   kill(procId: string): void {
     const entry = this.live.get(procId);
@@ -338,6 +346,133 @@ export function resolveProgram(
   return target === undefined
     ? { program: resolved, args: [] }
     : { program: target.program, args: target.args };
+}
+
+/* ------------------------------ 程序探测 ------------------------------ */
+
+/** 一次最多问这么多个程序。 */
+const MAX_PROBE_PROGRAMS = 32;
+const MAX_LOCATE = 8;
+/** `--version` 的截止时间与输出预算：与本机 `agent/probe.ts` 同一把尺。 */
+const VERSION_TIMEOUT_MS = 8_000;
+const VERSION_OUTPUT_BYTES = 64 * 1024;
+
+export interface ProgramProbe {
+  /** 目标机上解析到的程序；没有 `null`。 */
+  readonly path: string | null;
+  /** `<程序> --version` 解析出的 `x.y.z`；没问到或读不懂 `null`。 */
+  readonly version: string | null;
+}
+
+export interface ProgramsProbe {
+  /** Worker 这台机器的 `process.platform`。 */
+  readonly platform: string;
+  /** 以请求里的 `program` 为键。 */
+  readonly programs: Readonly<Record<string, ProgramProbe>>;
+}
+
+function isExecutableFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function versionOf(
+  resolved: { program: string; args: readonly string[] },
+  env: NodeJS.ProcessEnv,
+): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile(
+      resolved.program,
+      [...resolved.args, "--version"],
+      {
+        env,
+        timeout: VERSION_TIMEOUT_MS,
+        maxBuffer: VERSION_OUTPUT_BYTES,
+        windowsHide: true,
+        shell: false,
+      },
+      (_error, stdout, stderr) => {
+        // 有些 CLI 把横幅打在 stderr 上；两边都读，stdout 在前。
+        const output = `${String(stdout)}${String(stderr)}`;
+        resolve(output === "" ? null : parseCliVersion(output));
+      },
+    ).stdin?.end();
+  });
+}
+
+function probeRequests(args: Args): { program: string; locate: string[] }[] {
+  const value = args.programs;
+  if (!Array.isArray(value) || value.length > MAX_PROBE_PROGRAMS) {
+    throw badRequest("programs must be a list of at most 32 entries");
+  }
+  return value.map((entry) => {
+    const record =
+      entry !== null && typeof entry === "object"
+        ? (entry as Record<string, unknown>)
+        : {};
+    const program = programOf(record);
+    const locate = record.locate ?? [];
+    if (
+      !Array.isArray(locate) ||
+      locate.length > MAX_LOCATE ||
+      locate.some(
+        (item) =>
+          typeof item !== "string" ||
+          item === "" ||
+          CONTROL.test(item) ||
+          isAbsoluteOnAnyPlatform(item) ||
+          item.split(/[\\/]/u).includes(".."),
+      )
+    ) {
+      throw badRequest("locate must be a list of relative paths");
+    }
+    return { program, locate: locate as string[] };
+  });
+}
+
+/**
+ * `proc.probe`：目标机上装没装这些程序、各是什么版本（契约 §155）。只读：按目标机
+ * 的规则解析（PATH、`locate` 给的家目录相对路径、Windows 后缀与包装），对找到的
+ * 程序跑一次 `--version`（无 shell、stdin 关掉、有截止时间与输出预算）。
+ */
+export async function probePrograms(
+  args: Args,
+  environment: NodeJS.ProcessEnv,
+): Promise<ProgramsProbe> {
+  const requests = probeRequests(args);
+  const env: NodeJS.ProcessEnv = { ...environment };
+  delete env.ELECTRON_RUN_AS_NODE;
+  env.PATH = agentPath(env);
+  const programs: Record<string, ProgramProbe> = {};
+  for (const request of requests) {
+    let found = resolveCommand(request.program, env);
+    if (found === undefined && !isAbsolute(request.program)) {
+      for (const relative of request.locate) {
+        const candidate = join(homedir(), relative);
+        if (isExecutableFile(candidate)) {
+          found = candidate;
+          break;
+        }
+      }
+    }
+    if (found === undefined) {
+      programs[request.program] = { path: null, version: null };
+      continue;
+    }
+    const target = launchTargetOf(found, env);
+    const resolved =
+      target === undefined
+        ? { program: found, args: [] as readonly string[] }
+        : { program: target.program, args: target.args };
+    programs[request.program] = {
+      path: found,
+      version: await versionOf(resolved, env),
+    };
+  }
+  return { platform: process.platform, programs };
 }
 
 /* ------------------------------ 参数读取 ------------------------------ */
@@ -461,6 +596,13 @@ const op = (
     (await run(host(context, options), root, args)) ?? null,
 });
 
+const probeOperation: ProcOperation = {
+  // 只读，答复丢了可以再问一次。
+  replay: true,
+  run: async (context, _root, options, args) =>
+    await probePrograms(args, host(context, options).ambient),
+};
+
 export const PROC_OPERATIONS: Readonly<Record<string, ProcOperation>> = {
   "proc.spawn": op((proc, root, args) => ({
     pid: proc.start(
@@ -484,4 +626,5 @@ export const PROC_OPERATIONS: Readonly<Record<string, ProcOperation>> = {
   "proc.kill": op((proc, _root, args) => {
     proc.kill(procIdOf(args));
   }),
+  "proc.probe": probeOperation,
 };
