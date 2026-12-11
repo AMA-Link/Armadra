@@ -246,8 +246,8 @@ importers:
   apps/desktop:
     dependencies:
       '@armadra/platform-protocol':
-        specifier: file:../../tools/vendor/armadra-platform-protocol-0.27.0.tgz
-        version: file:tools/vendor/armadra-platform-protocol-0.27.0.tgz(@opentelemetry/api@1.9.1)(zod@4.6.7)
+        specifier: file:../../tools/vendor/armadra-platform-protocol-0.28.0.tgz
+        version: file:tools/vendor/armadra-platform-protocol-0.28.0.tgz(@opentelemetry/api@1.9.1)(zod@4.6.7)
       '@armadra/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -408,8 +408,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/board
       '@armadra/platform-protocol':
-        specifier: file:../../tools/vendor/armadra-platform-protocol-0.27.0.tgz
-        version: file:tools/vendor/armadra-platform-protocol-0.27.0.tgz(@opentelemetry/api@1.9.1)(zod@4.6.7)
+        specifier: file:../../tools/vendor/armadra-platform-protocol-0.28.0.tgz
+        version: file:tools/vendor/armadra-platform-protocol-0.28.0.tgz(@opentelemetry/api@1.9.1)(zod@4.6.7)
       '@armadra/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -652,8 +652,8 @@ importers:
   packages/shared:
     dependencies:
       '@armadra/platform-protocol':
-        specifier: file:../../tools/vendor/armadra-platform-protocol-0.27.0.tgz
-        version: file:tools/vendor/armadra-platform-protocol-0.27.0.tgz(@opentelemetry/api@1.9.1)(zod@4.6.7)
+        specifier: file:../../tools/vendor/armadra-platform-protocol-0.28.0.tgz
+        version: file:tools/vendor/armadra-platform-protocol-0.28.0.tgz(@opentelemetry/api@1.9.1)(zod@4.6.7)
       '@noble/curves':
         specifier: 2.4.0
         version: 2.4.0
@@ -684,9 +684,9 @@ packages:
     engines: {node: '>=22'}
     hasBin: true
 
-  '@armadra/platform-protocol@file:tools/vendor/armadra-platform-protocol-0.27.0.tgz':
-    resolution: {integrity: sha512-2G0xYpd6XxIpmraPsvnggGm+YHyS6/PeJ3I1feAuFAi24jNKveEozgKysYKgxjl9N/bHTOcAp1HTDspsD73yog==, tarball: file:tools/vendor/armadra-platform-protocol-0.27.0.tgz}
-    version: 0.27.0
+  '@armadra/platform-protocol@file:tools/vendor/armadra-platform-protocol-0.28.0.tgz':
+    resolution: {integrity: sha512-Z5jzpNdSQyoeM5Kgt5MU/4Z2ZraWO6woEnwTbnzQMEKFZB+f/PYJK/3mRPTeMJr6DYAKVN9qFdJbtTSasuBBUg==, tarball: file:tools/vendor/armadra-platform-protocol-0.28.0.tgz}
+    version: 0.28.0
     peerDependencies:
       zod: '>=4.0.0 <5'
 
@@ -7134,7 +7134,7 @@ snapshots:
 
   '@armadra/agent@0.28.0': {}
 
-  '@armadra/platform-protocol@file:tools/vendor/armadra-platform-protocol-0.27.0.tgz(@opentelemetry/api@1.9.1)(zod@4.6.7)':
+  '@armadra/platform-protocol@file:tools/vendor/armadra-platform-protocol-0.28.0.tgz(@opentelemetry/api@1.9.1)(zod@4.6.7)':
     dependencies:
       '@orpc/contract': 1.16.2(@opentelemetry/api@1.9.1)
       zod: 4.6.7

@@ -60,18 +60,18 @@
   },
   "platform": {
     "package": "@armadra/platform-protocol",
-    "version": "0.27.0",
+    "version": "0.28.0",
     "protocol": {
       "major": 1,
       "minor": 4
     },
     "tarball": {
-      "file": "armadra-platform-protocol-0.27.0.tgz",
-      "sha256": "af802338f8ad07d38c5b1aa3a90b8ca48457e14433569c9a6bfc457a11ac88f8"
+      "file": "armadra-platform-protocol-0.28.0.tgz",
+      "sha256": "55bf1e481ba580d716a27bac0487aad2f33e707ad74cf6ddc94044f012466612"
     },
     "images": {
-      "cloud": "ghcr.io/ama-link/armadra-cloud:0.27.0",
-      "relay": "ghcr.io/ama-link/armadra-relay:0.27.0"
+      "cloud": "ghcr.io/ama-link/armadra-cloud:0.28.0",
+      "relay": "ghcr.io/ama-link/armadra-relay:0.28.0"
     }
   },
   "mobile": {

@@ -2,6 +2,73 @@
 
 每个版本一节，按发布倒序。括号里是合入的 PR 编号（github.com/AMA-Link/Armadra，2026-10-11 前为 Owlbay/Armadra，旧编号照常跳转）。兼容范围以 `tools/release/compatibility.json` 为准，发布说明里的 `armadra-compatibility` 围栏由它渲染。桌面、服务器与手机 / 平板 App 共用一条版本线和一个标签 `vX.Y.Z`（规则见 `docs/guides/ci-release.md`「版本规则」）；有手机端改动的版本，在「手机与平板」小节里写，其余写在「桌面 / 服务器」下。2026-10-10 之前手机端曾单独编号（1.0.0、1.1.0），内容并入对应的 0.2.5、0.2.6。
 
+## 0.28.0（2026-12-11）
+
+版本统一：Armadra、armadra-cloud、armadra-agent 同为 0.28.0。随包 `@armadra/agent` 0.28.0（项目级工作流文件认交付字段，`task` 支持 `host` / `at` 跨机派活）与平台协议包 0.28.0（没有形状变化，云端协议仍是 1.4）；配套镜像 `armadra-cloud` / `armadra-relay` 0.28.0（仓内无改动）。本版两条主线：多 Agent 目录（总 Issue #1146）——除内置几家外，按目录接入走 ACP 的 Agent，首批 8 家以预览登记（Gemini CLI、Qwen Code、Cursor、Kimi Code、Kilo、Cline、Droid、Goose），可在设置里安装、登录与开关，也可自定义 ACP Agent，派活前统一预检；跨机器 Agent（总 Issue #1103）——配对的其他电脑可用作执行主机，终端、注入、Hook 中继与 ACP 都经配对通道在目标机上跑，`open-agent` / `team` 用 `--host` / `--at` 派到另一台电脑，离线时排队、重连后补投。核心库迁移到 0083，契约新增 §148–§155。
+
+Version aligned with armadra-cloud and armadra-agent (all three ship 0.28.0), with `@armadra/agent` 0.28.0 (project workflow files accept the delivery fields, `task` takes `host` / `at` for cross-machine dispatch) and platform protocol 0.28.0 (no shape changes, the cloud protocol is still 1.4); matching images `armadra-cloud` / `armadra-relay` 0.28.0 (no changes in that repository). Two headlines: the multi-agent catalog (umbrella issue #1146) — besides the built-in agents, ACP agents join through a catalog, with the first 8 registered as previews (Gemini CLI, Qwen Code, Cursor, Kimi Code, Kilo, Cline, Droid, Goose) that can be installed, signed in and switched on in settings, user-defined ACP agents, and one preflight before dispatch; and cross-machine agents (umbrella issue #1103) — other paired computers can serve as execution hosts, with terminals, injection, the hook relay and ACP all running on the target over the paired channel, `open-agent` / `team` dispatching to another computer with `--host` / `--at`, and work queued while a host is offline and delivered after it reconnects. The core database moves to 0083 and the contract gains §148–§155.
+
+### 桌面 / 服务器
+
+- 目录 Agent 的数据形状与 `acp:` 命名空间（#1153，A1）：共享层的目录条目、`acp:<名>` id、按「已核实或已打开的预览，且已装」给出可用 Agent；`agents.list` 带 `kind` 与目录行。
+  Catalog agent data model and the `acp:` namespace (#1153, A1): shared catalog entries, `acp:<name>` ids, and available agents limited to verified or switched-on previews that are installed; `agents.list` carries `kind` and catalog rows.
+- 目录 Agent 的 ACP 会话（#1166、#1171，A2）：目录家经 `adapterFor` 走完整的 ACP 节点生命周期，含版本下限、协议不支持、`session/load` 与 MCP 被拒的降级记录与登录记忆。
+  ACP sessions for catalog agents (#1166, #1171, A2): catalog agents go through the full ACP node lifecycle via `adapterFor`, including version floors, unsupported-protocol refusal, degraded records when `session/load` or MCP is refused, and remembered sign-in.
+- 目录 Agent 安装（#1168，A4）：npm 来源装到数据目录下的隔离前缀并固定 `--ignore-scripts`；归档来源 https 下载、整包校验 sha256 后自行解包（拒绝路径穿越与链接逃逸），只留当前与上一版本，失败回滚。
+  Catalog agent installs (#1168, A4): npm sources install into an isolated prefix under the data directory with `--ignore-scripts`; archive sources download over https, verify the whole file's sha256 and extract in-process (path traversal and link escapes refused), keep only the current and previous version, and roll back on failure.
+- 用户自定义 ACP Agent（#1173，A3）：设置 › 自定义 Agent 新增「类型」，可直接配置自己说 ACP 的命令、参数与环境变量，不借内置家；能力按声明减去失败记录。
+  User-defined ACP agents (#1173, A3): Settings › Custom agents gains a type, so an agent that speaks ACP itself can be configured with command, arguments and environment without borrowing a built-in agent; capabilities are what was declared minus recorded failures.
+- 目录首批 8 家（#1176、#1179、#1180，E1–E3）：Gemini CLI、Qwen Code、Cursor、Kimi Code、Kilo、Cline、Droid、Goose，全部为预览，能力位只开在隔离环境与回环假模型下实测成立的部分；附核实与漂移探针。
+  The first 8 catalog entries (#1176, #1179, #1180, E1–E3): Gemini CLI, Qwen Code, Cursor, Kimi Code, Kilo, Cline, Droid and Goose, all previews, with capability bits turned on only where proven in an isolated environment against a loopback fake model; verification and drift probes included.
+- 目录 Agent 的界面（#1174，U1）：设置 › Agent 列出目录行（版本、需登录、预览、安装 / 更新），详情页含安装、登录、能力三节；新建菜单按内置、目录与自定义分组，超过 8 家收进可搜索的「更多」。
+  Catalog agent UI (#1174, U1): Settings › Agents lists catalog rows (version, sign-in needed, preview, install / update) with install, sign-in and capability sections in the detail page; the new menu groups built-in, catalog and custom agents and folds more than 8 into a searchable "More".
+- `canvas agents` 与选前预检（#1169，契约 §151）：协调者派活前可查看每家 Agent 的安装、版本、登录、额度与可用形态；`open-agent` / `team` 建任何东西前先预检，不可用时 409 `agent_unavailable` 或 400 `target_surface_unsupported` 并给至多 3 家替代。技能修订号到 39。
+  `canvas agents` and preflight (#1169, contract §151): coordinators can see each agent's install, version, sign-in, quota and usable surfaces before dispatching; `open-agent` / `team` preflight before creating anything and answer 409 `agent_unavailable` or 400 `target_surface_unsupported` with up to 3 alternatives. Skills revision 39.
+- 预检按目标机判断（#1194，契约 §155）：带 `--host` 派到另一台电脑时，装没装、版本与 ACP 适配器经目标机 Worker 探测（只读的 `proc.probe`），目标机连不上答 503 `host_offline`。
+  Preflight checks the target host (#1194, contract §155): when dispatching to another computer with `--host`, install, version and the ACP adapter are probed by the target's Worker (read-only `proc.probe`), and an unreachable host answers 503 `host_offline`.
+- grok 提交对账与运行关联（#1177、#1181，G1、G2）：grok 终端节点按回合序号对账投递，`structuredInputAck` 成立时 grok 可参与运行关联。
+  grok submit reconciliation and run correlation (#1177, #1181, G1, G2): grok terminal nodes reconcile deliveries by turn number, and grok takes part in run correlation once `structuredInputAck` holds.
+- Worker 配对通道与机器登记（#1155，Closes #1104，迁移 0082）：控制端用已有配对凭据在对方 core 上开 Worker 通道；新权限 `host:execute`（仅 owner）与被控端开关 `host.allowExecute`（缺省关）。
+  Worker pairing channel and machine registry (#1155, Closes #1104, migration 0082): the controller opens a Worker channel on the peer core with existing pairing credentials; new permission `host:execute` (owner only) and the controlled-side switch `host.allowExecute` (off by default).
+- 执行主机上的终端、注入与 ACP（#1164、#1165、#1172，契约 §148–§150）：Worker 新增 `term.*` 与 `proc.*`，控制端新增 `worker` 终端后端与 stream 形态的 ACP 传输；Windows 执行主机支持注入与命名管道 Hook 中继；每个操作都要同时过 `host:execute` 与 `host.allowExecute`。
+  Terminals, injection and ACP on execution hosts (#1164, #1165, #1172, contracts §148–§150): the Worker gains `term.*` and `proc.*`, the controller gains a `worker` terminal backend and a stream ACP transport; Windows execution hosts get injection and a named-pipe hook relay; every operation must pass both `host:execute` and `host.allowExecute`.
+- 跨机派活（#1178、#1182，契约 §152，迁移 0083）：`open-agent` / `team` 的 `--host` / `--at` 与成员 `host=`，检出目录登记与仓库就绪核对；ama 的 `task(host, at)` 原样转给 core。
+  Cross-machine dispatch (#1178, #1182, contract §152, migration 0083): `--host` / `--at` on `open-agent` / `team` and per-member `host=`, with checkout registration and repository readiness checks; ama's `task(host, at)` is forwarded to core as is.
+- 主机离线语义（#1183，契约 §153）：配对电脑断线时节点带 `hostOffline`，`send` 照常排队，`wait` 多 `hostOffline` 状态，确认丢失的会话以 `host_lost` 结束，重连后按序补投。
+  Host-offline semantics (#1183, contract §153): nodes on a disconnected paired computer carry `hostOffline`, `send` still queues, `wait` gains a `hostOffline` status, confirmed-lost sessions end as `host_lost`, and queued items are delivered in order after reconnect.
+- 机器界面（#1175、#1184，W7a、W7b）：设置导航「SSH」改为「机器」，分这台电脑 / SSH 主机 / 我的其他电脑三组，可设「用作执行主机」；画布新建菜单可选「在 <机器> 上」，节点头与会话列表显示机器标识，离线时节点盖「主机离线」。
+  Machines UI (#1175, #1184, W7a, W7b): the settings nav entry "SSH" becomes "Machines", grouped as this computer / SSH hosts / my other computers, each usable as an execution host; the canvas new menu offers "On <machine>", node headers and the session list show a machine badge, and offline nodes get a "host offline" cover.
+- 配对主机上的自定义 ACP 条目（#1189，契约 §154）：起会话不再答 500 `has no canvas injection`。
+  Custom ACP entries on paired hosts (#1189, contract §154): starting a session no longer answers 500 `has no canvas injection`.
+- 跨机器验收（#1187）：场景 30 在同一台电脑起两个真 core 跑配对、派活、断线重连、就绪核对、跨机审批与 ACP，接入 CI；补 Windows 用例与真机清单。
+  Cross-machine acceptance (#1187): scenario 30 runs two real cores on one computer through pairing, dispatch, disconnect and reconnect, readiness checks, cross-host approval and ACP in CI; Windows cases and a real-device checklist are added.
+- 分派抽屉（#1154、#1170）：成员行显示换过的模型、可翻更早的报告、未报告时显示「已提醒」；新增列表 / 流程图切换。
+  Dispatch drawer (#1154, #1170): member rows show model changes, earlier reports can be paged in, and an unreported member shows "reminded"; a list / flow-chart switch is added.
+- 模板编辑器（#1160）：步骤表单支持交付要求与开始前汇合，上方显示随编辑更新的流程图（工作流功能开关仍关闭）。
+  Template editor (#1160): step forms support delivery requirements and integrate-before-start, with a live flow chart above the step list (the workflows feature flag stays off).
+- 交付产物回收补齐（#1193，契约 §133.10）：协调者节点或整板删除后立即回收其派发基线 ref，全面清扫兜底；显式 `--worktree` 有意不回收。
+  Delivery cleanup completed (#1193, contract §133.10): dispatch baseline refs are reclaimed as soon as their coordinator node or board is deleted, with a full sweep as fallback; explicit `--worktree` directories are intentionally kept.
+- 项目级工作流文件可写交付字段（#1196）：随 `@armadra/agent` 0.28.0，`.ama/workflows/*.md` 可写 `expect`、`integrate` 与 `worktree: "auto"`；导出时 `expect: null` / `integrate: null` 原样写回。
+  Project workflow files accept delivery fields (#1196): with `@armadra/agent` 0.28.0, `.ama/workflows/*.md` can carry `expect`, `integrate` and `worktree: "auto"`; export keeps `expect: null` / `integrate: null` as written.
+- 技能修订号到 41（`SKILLS_REVISION`）：`canvas` 技能随上述命令更新，已装的会话技能在下一次启动时重写。
+  Skills revision 41 (`SKILLS_REVISION`): the `canvas` skill is updated with the commands above and installed skills are rewritten on next start.
+- 测试与探针稳定性（#1186，Closes #1185；#1192；#1195；#1191）：机器设置页用例等数据到位再断言；场景 25 不再双起成员终端；acp-e2e 工具行展开按 `aria-expanded` 收敛；去掉 ama 事件名的类型转换。
+  Test and probe stability (#1186, Closes #1185; #1192; #1195; #1191): the machines settings test waits for its data; scenario 25 no longer starts member terminals twice; the acp-e2e tool row expansion converges on `aria-expanded`; the ama event-name cast is removed.
+
+### 随包 Agent
+
+- `@armadra/agent` 0.28.0（AMA-Link/armadra-agent#352、#354）：`task` 多出 `host` 与 `at`，跨机派活的拒绝码原样交给模型且不重试；工作流文件的 prompt 步骤可写 `expect`、collect 步骤可写 `integrate`、角色可写 `worktree: auto`。宿主 API 版本不变。
+  `@armadra/agent` 0.28.0 (AMA-Link/armadra-agent#352, #354): `task` gains `host` and `at`, and cross-machine refusal codes reach the model verbatim without retry; workflow files accept `expect` on prompt steps, `integrate` on collect steps and `worktree: auto` on roles. The host API version is unchanged.
+
+### 部署说明
+
+- 核心库迁移到 0083（新增 0082–0083）；云端协议（1.4）不变，没有新的 cloud 迁移。
+  The core database migrates to 0083 (0082–0083 are new); the cloud protocol (1.4) is unchanged and there are no new cloud migrations.
+- 配套镜像 `ghcr.io/ama-link/armadra-cloud:0.28.0`、`ghcr.io/ama-link/armadra-relay:0.28.0` 与协议包 0.28.0 同号（仓内无改动；控制台页面取自本版服务器壳镜像）；推送中继镜像 `ghcr.io/ama-link/armadra-push-relay:0.28.0` 与服务器壳镜像同号。发版顺序同 0.27.0：先打 Armadra `v0.28.0` 标签，服务器壳镜像推送完成后再打 armadra-cloud `v0.28.0`。
+  Matching images `ghcr.io/ama-link/armadra-cloud:0.28.0` and `ghcr.io/ama-link/armadra-relay:0.28.0` share the number with protocol package 0.28.0 (no changes in that repository; console pages come from this version's server shell image); the push-relay image `ghcr.io/ama-link/armadra-push-relay:0.28.0` shares the number with the server shell image. Release order as in 0.27.0: tag Armadra `v0.28.0` first, then tag armadra-cloud `v0.28.0` once the server shell image has been pushed.
+- 跨机器执行缺省关闭：被控端要在「远程访问 › 这台电脑」打开 `host.allowExecute`，控制端要在「机器」里把对方设为执行主机；目录 Agent 均为预览，要在设置里逐家打开。
+  Cross-machine execution is off by default: the controlled computer must turn on `host.allowExecute` under Remote access › This computer and the controller must mark it as an execution host under Machines; catalog agents are previews and must be switched on one by one in settings.
+
 ## 0.27.0（2026-12-10）
 
 版本统一：Armadra、armadra-cloud、armadra-agent 同为 0.27.0。随包 `@armadra/agent` 0.27.0（`task` 透传交付、帮手与分叉字段，宿主事件带 `error_kind`）与平台协议包 0.27.0（没有形状变化，云端协议仍是 1.4）；配套镜像 `armadra-cloud` / `armadra-relay` 0.27.0（仓内无改动）。本版的主线是多 Agent 交付可靠性（总 Issue #1126）：派发时声明交付要求与文件归属，并行写者缺省各有独立 worktree；交付校验与未报告；额度、限流与未登录能识别原因并在原会话上换模型接回；按编号引用而不复述；汇合到集成分支；成员加帮手与分叉上下文；工作流步骤同样支持交付与汇合。核心库迁移到 0081，契约新增 §133–§147。另修复 Windows 安装包在取不到下载目录时启动被拒的回归。
