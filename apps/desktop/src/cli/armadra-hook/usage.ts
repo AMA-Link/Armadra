@@ -62,7 +62,7 @@ export const CANVAS_USAGE = `CANVAS:
                                       [--after-turn current|next] [--ttl MIN]
                                       [--worktree NAME_OR_PATH] [--cwd DIR]
                                       [--resume SESSION_ID] [--origin TEXT]
-                                      [--candidate ID]
+                                      [--candidate ID] [--host MACHINE [--at BRANCH|COMMIT]]
                                       open an agent
                                       node, link it, and give it a first task
                                       once it reports idle; --worktree puts it
@@ -71,8 +71,11 @@ export const CANVAS_USAGE = `CANVAS:
                                       inside the workspace; --resume continues
                                       that CLI's own session; --candidate
                                       dispatches an accepted intake candidate
-                                      (auto sources only, not with --origin)
-  team --member "AGENT[@MODEL]|TITLE|TASK[|worktree=DIR][|cwd=DIR][|resume=ID]"...
+                                      (auto sources only, not with --origin);
+                                      --host opens it on another machine from
+                                      a pushed starting point (--at), in a
+                                      worktree there (--worktree NAME)
+  team --member "AGENT[@MODEL]|TITLE|TASK[|worktree=DIR][|cwd=DIR][|resume=ID][|host=M]"...
        [--chain] [--gather "AGENT|TITLE|TASK"] [--after ID] [--cwd DIR] [--candidate ID]
                                       open up to 6 agents at once; --chain
                                       makes each wait for the previous one,
@@ -127,6 +130,14 @@ export const CANVAS_USAGE = `CANVAS:
                                       (your checkout is never touched, nothing is
                                       pushed); a conflict goes back to the member,
                                       call again after it reports ready
+  host-checkout [--host M [--path DIR | --remove]]
+                                      where the project lives on another
+                                      machine: list, register (path is the
+                                      repository there, same remote as this
+                                      workspace) or remove; nothing is cloned
+                                      or pushed. open-agent / team --host M
+                                      [--at BRANCH|COMMIT] need it; every
+                                      refusal says what to ask the person
   agents [--agent ID]                  what each agent you may dispatch can do now:
                                       installed, per-driver availability, login,
                                       limits, models (read-only; look before

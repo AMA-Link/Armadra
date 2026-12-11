@@ -187,6 +187,7 @@ export const acp: MessageModule = {
     "acp.mcp.tool.canvas_model": "切换成员模型",
     "acp.mcp.tool.canvas_agents": "查看可派发的 Agent",
     "acp.mcp.tool.canvas_integrate": "汇合成员分支",
+    "acp.mcp.tool.canvas_host_checkout": "登记另一台电脑上的检出",
     "acp.mcp.tool.context_list": "列出连线",
     "acp.mcp.tool.context_summary": "读取摘要",
     "acp.mcp.tool.context_transcript": "读取记录",
@@ -404,6 +405,8 @@ export const acp: MessageModule = {
     "acp.mcp.tool.canvas_model": "Switch a member's model",
     "acp.mcp.tool.canvas_agents": "List agents you can dispatch",
     "acp.mcp.tool.canvas_integrate": "Integrate member branches",
+    "acp.mcp.tool.canvas_host_checkout":
+      "Register a checkout on another machine",
     "acp.mcp.tool.context_list": "List links",
     "acp.mcp.tool.context_summary": "Read summary",
     "acp.mcp.tool.context_transcript": "Read transcript",

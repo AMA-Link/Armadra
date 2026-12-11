@@ -18,18 +18,6 @@ import type { CollabContext } from "../service";
  * 区在执行主机上时，成员也起在那台主机上（G5-07）。
  */
 
-/** 远端工作区里成员节点要带的 `ssh`；本机工作区答 `undefined`。 */
-export function memberSsh(
-  context: CollabContext,
-  caller: Caller,
-): { readonly hostId: string } | undefined {
-  const hostId = getWorkspace(
-    context.database,
-    caller.node.workspaceId,
-  ).executionHostId;
-  return hostId === undefined || hostId === "" ? undefined : { hostId };
-}
-
 /** `--cwd` 的形状：去掉首尾空白，空、超长或带控制字符的当场拒绝。 */
 export function checkCwdText(raw: string, flag = "--cwd"): string {
   const value = raw.trim();

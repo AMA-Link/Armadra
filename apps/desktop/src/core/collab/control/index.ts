@@ -20,6 +20,7 @@ import { color, link, rename } from "./edits";
 import { interrupt } from "./interrupt";
 import { model } from "./model";
 import { ackEventVerb, events } from "./events";
+import { hostCheckout } from "./host-checkout";
 import { integrate } from "./integrate";
 import { intake } from "./intake";
 import { handback, items, report } from "./items";
@@ -114,6 +115,8 @@ export const VERBS = [
   "agents",
   // 汇合（契约 §138，#1122）：把一次运行里各成员分支合进一条集成分支。
   "integrate",
+  // 项目在别的电脑上的位置（契约 §152）：登记、查看、删除。
+  "host-checkout",
 ] as const;
 
 export type ControlVerb = (typeof VERBS)[number];
@@ -354,6 +357,8 @@ export async function run(
       return agents(context, caller, args);
     case "integrate":
       return integrate(context, caller, args);
+    case "host-checkout":
+      return hostCheckout(context, caller, args);
     default:
       throw Refusal.badRequest(`未知的画布动词 \`${verb}\`。`);
   }
