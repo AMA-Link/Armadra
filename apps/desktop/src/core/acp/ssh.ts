@@ -30,6 +30,7 @@ import type { SshHost } from "../settings/ssh-hosts";
 import { remoteDomain } from "../remote";
 import { executeRemote } from "../remote/execute";
 import { remoteArtifacts } from "../hook/install/remote";
+import { isInjected } from "../hook/install/inject";
 import { streamArgv } from "../terminal/ssh/argv";
 import type { AcpAdapter } from "./adapters";
 import { AcpError } from "./client";
@@ -255,6 +256,9 @@ export function remoteAcpInjection(
   readonly args: readonly string[];
   readonly profilePath?: string;
 } {
+  // 没有终端注入的 ACP 家（目录条目 `acp:`、自己说 ACP 的 `custom:` 条目）没有
+  // 产物可算：与本机 `canvas-launch` 同一个判断，只走 MCP（契约 §154）。
+  if (!isInjected(adapter.agentId)) return { env: [], args: [] };
   const injection = remoteArtifacts(root, adapter.agentId, {
     amaHost: true,
   }).injection;
