@@ -3,7 +3,12 @@ import { getWorkspace } from "../../workspaces/table";
 import type { Caller } from "../nodes";
 import { type Args, Refusal } from "../refusals";
 import type { CollabContext } from "../service";
-import { approveCrossHost, chooseHost, crossRefusal } from "./cross-host";
+import {
+  approveCrossHost,
+  chooseHost,
+  crossRefusal,
+  knownHost,
+} from "./cross-host";
 import { type Outcome, result } from "./outcome";
 
 /**
@@ -41,9 +46,13 @@ export async function hostCheckout(
   if (path !== undefined && remove) {
     throw Refusal.badRequest("--path 与 --remove 只能给一个。");
   }
-  const host = await chooseHost(wanted, "terminal").catch((failure) => {
-    throw crossRefusal(failure);
-  });
+  // 只有登记要连目标机核对仓库；查看与删除只认机器目录，主机不在线也能做。
+  const host =
+    path === undefined
+      ? knownHost(wanted)
+      : await chooseHost(wanted, "terminal").catch((failure) => {
+          throw crossRefusal(failure);
+        });
   if (host.kind === "local") {
     throw Refusal.badRequest("控制端本机不需要登记检出。");
   }
