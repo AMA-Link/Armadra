@@ -8,7 +8,7 @@ import {
   procLoopback,
   type ProcLoopback,
 } from "../remote/process-worker.fixture";
-import { ACP_ADAPTERS } from "./adapters";
+import { ACP_ADAPTERS, customAcpAdapter } from "./adapters";
 import { AcpError, type AcpExit } from "./client";
 import {
   type AcpHostSession,
@@ -179,6 +179,58 @@ describe("startPairedAdapter", () => {
         spawn: spawnOn(loop),
       }),
     ).rejects.toMatchObject({ code: "acp_spawn_failed" });
+  });
+});
+
+describe("a custom ACP entry on a paired host (#1188)", () => {
+  const custom = () =>
+    customAcpAdapter(
+      {
+        id: "custom:fxpaired",
+        launchCmd: process.execPath,
+        args: [fakeAcpAgentPath()],
+      },
+      { mcp: false, load: false },
+    );
+  const SECRET = "fx-secret-value-1188";
+
+  it("starts through proc.* with the entry's env sent along", async () => {
+    const loop = loopback();
+    const sent: RemoteSpawn[] = [];
+    const session = await startPairedAdapter(custom(), {
+      hostId: loop.hostId,
+      cwd: tmpdir(),
+      remoteEnv: [["FX_TOKEN", SECRET]],
+      spawn: async (hostId, spawn) => {
+        sent.push(spawn);
+        return await loop.client.spawn(hostId, spawn);
+      },
+    });
+    sessions.push(session);
+    const result = await session.process.prompt(session.sessionId, [
+      { type: "text", text: "hi" },
+    ]);
+    expect(result.stopReason).toBe("end_turn");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.env).toEqual([["FX_TOKEN", SECRET]]);
+    expect(sent[0]?.program).toBe(process.execPath);
+  });
+
+  it("keeps the env value out of the error text", async () => {
+    const loop = loopback();
+    const failure = await startPairedAdapter(
+      { ...custom(), program: "armadra-no-such-adapter" },
+      {
+        hostId: loop.hostId,
+        cwd: tmpdir(),
+        remoteEnv: [["FX_TOKEN", SECRET]],
+        spawn: spawnOn(loop),
+      },
+    ).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AcpError);
+    expect(
+      JSON.stringify([(failure as AcpError).message, failure]),
+    ).not.toContain(SECRET);
   });
 });
 

@@ -22,7 +22,7 @@ import {
 } from "../remote/operations";
 import type { SshHost } from "../settings/ssh-hosts";
 import { streamArgv } from "../terminal/ssh/argv";
-import { ACP_ADAPTERS } from "./adapters";
+import { ACP_ADAPTERS, customAcpAdapter } from "./adapters";
 import { AcpError } from "./client";
 import {
   type AcpCore,
@@ -278,6 +278,19 @@ describe("the launcher injection on an execution host (G5-06)", () => {
       env: [],
       args: [],
     });
+  });
+
+  it("has no injection to compute for an ACP-only entry (#1188)", () => {
+    // 自己说 ACP 的 `custom:` 条目没有终端注入：以前这里抛 `has no canvas injection`，
+    // 路由答 500。
+    const entry = customAcpAdapter(
+      { id: "custom:fxacp", launchCmd: "fxacp", args: [] },
+      { mcp: true, load: false },
+    );
+    expect(remoteAcpInjection(entry, ROOT)).toEqual({ env: [], args: [] });
+    expect(
+      remoteAcpInjection({ ...entry, agentId: "acp:fx" as never }, ROOT),
+    ).toEqual({ env: [], args: [] });
   });
 
   it.runIf(unix)(
