@@ -228,7 +228,11 @@ export const runtimeSettingsSchema = z.looseObject({
    * 没有 = 系统主机名。
    */
   host: z
-    .looseObject({ name: z.string().optional().catch(undefined) })
+    .looseObject({
+      name: z.string().optional().catch(undefined),
+      /** 允许我的其他电脑在这里运行 Worker（契约 §144）；缺省关。 */
+      allowExecute: z.boolean().optional().catch(undefined),
+    })
     .optional(),
   /** 汇合检查命令（`integrateChecks[工作区 id]`，契约 §138.7）；不合格的条目 core 已丢掉。 */
   collab: z
@@ -344,7 +348,7 @@ export interface RuntimeSettingsPatch {
   /** 界面语言的副本（契约 §57.6），给 core 生成终端侧文案。 */
   ui?: { locale?: "zh-CN" | "en" };
   /** 主机名称（契约 §61）；空串恢复成系统主机名。 */
-  host?: { name?: string };
+  host?: { name?: string; allowExecute?: boolean };
   /** 实时协同（契约 §16.2）：关掉就回到租约 + CAS。 */
   collab?: {
     realtime?: boolean;
@@ -489,6 +493,22 @@ export const settingsApiFor = (rpc: () => ArmadraClient) => ({
       `/api/execution-hosts/${query(hostId)}/resync`,
       executionHostSchema,
       { method: "POST" },
+    ),
+  /**
+   * 把一台配对电脑登记并开为执行主机（契约 §144）。只有我自己的配对电脑能开，
+   * 其余答 409 `not_pairable`；已登记的只把开关打开。
+   */
+  enablePairedHost: (sourceId: string) =>
+    request("/api/execution-hosts/paired", executionHostSchema, {
+      method: "POST",
+      ...json({ sourceId }),
+    }),
+  /** 开关一台已登记的配对电脑；关时还有工作空间在上面运行答 409。 */
+  setPairedHostEnabled: (hostId: string, enabled: boolean) =>
+    request(
+      `/api/execution-hosts/paired/${query(hostId)}`,
+      executionHostSchema,
+      { method: "PATCH", ...json({ enabled }) },
     ),
   /** 可携带的主机表；里面没有任何能用来认证的东西。 */
   exportExecutionHosts: () =>

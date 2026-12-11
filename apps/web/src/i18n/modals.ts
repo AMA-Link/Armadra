@@ -37,7 +37,7 @@ export const modals: MessageModule = {
     "settings.section.workspace": "工作空间",
     "settings.section.archive": "归档",
     "settings.section.service": "本机服务",
-    "settings.section.machines": "SSH", // i18n-exempt
+    "settings.section.machines": "机器",
     "settings.section.forge": "代码托管",
     "settings.section.remoteAccess": "远程访问",
     "settings.section.security": "账号与设备",
@@ -329,7 +329,7 @@ export const modals: MessageModule = {
     "settings.section.workspace": "Workspace",
     "settings.section.archive": "Archive",
     "settings.section.service": "Local service",
-    "settings.section.machines": "SSH",
+    "settings.section.machines": "Machines",
     "settings.section.forge": "Code hosting",
     "settings.section.remoteAccess": "Remote access",
     "settings.section.security": "Account & devices",

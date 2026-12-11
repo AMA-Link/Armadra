@@ -90,10 +90,12 @@ export interface GatewayPanelProps {
   onScan(): void;
   /** 「互联网访问」那一行；开关开着才画。 */
   children?: React.ReactNode;
+  /** 卡片末尾的行（被控端开关）；与上面的开关无关，总是画。 */
+  footer?: React.ReactNode;
 }
 
 /**
- * 设置 → 远程访问 → 这台电脑（#301、#675，设计系统 §5.12）：只有三行。
+ * 设置 → 远程访问 → 这台电脑（#301、#675，设计系统 §5.12）：三行，外加调用方给的末行。
  *
  * 「允许其他设备访问这台电脑」开关；开着时「互联网访问」一行（{@link children}，
  * 登记到 Armadra 云即互联网可达）；有路可连时「连接手机」，一张二维码、地址、
@@ -110,6 +112,7 @@ export function GatewayPanel({
   onToggle,
   onScan,
   children,
+  footer,
 }: GatewayPanelProps) {
   const t = useT();
   const locale = usePreferencesStore((state) => state.locale);
@@ -146,6 +149,7 @@ export function GatewayPanel({
             </Button>
           </SettingsRow>
         )}
+        {footer}
       </SettingsGroup>
 
       {status !== null && lan && status.error && (

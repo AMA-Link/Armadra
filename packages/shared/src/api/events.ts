@@ -360,6 +360,16 @@ export const workspaceEventSchema = lazySchema(() =>
       label: z.string(),
       platform: z.string(),
     }),
+    /**
+     * 一台执行主机的控制连接起落（契约 §144）；不进 outbox，重连从机器列表补。
+     * `outdated` 是握手见到的 Worker 过旧。
+     */
+    z.object({
+      type: z.literal("host.status"),
+      hostId: z.string(),
+      online: z.boolean(),
+      outdated: z.boolean(),
+    }),
     /** 设备钥登记变了（批准、拒绝、撤销、改名，契约 §77）；不进 outbox。 */
     z.object({
       type: z.literal("devices.changed"),

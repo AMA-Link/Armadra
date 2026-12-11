@@ -9,13 +9,15 @@ import { usePreferencesStore } from "../../app/preferences-store";
  * 把「是哪一类、编辑的是谁」放进这一个字符串里，页头的标题就能由 id 推出来，
  * 不必让页面把文案回传给对话框。
  */
-export type SubpageKind = "ssh" | "agent" | "executionHosts" | "cli";
+export type SubpageKind =
+  "ssh" | "agent" | "executionHosts" | "cli" | "machine";
 
 const SUBPAGE_KINDS: readonly SubpageKind[] = [
   "ssh",
   "agent",
   "executionHosts",
   "cli",
+  "machine",
 ];
 
 export function subpageId(kind: SubpageKind, ref: string): string {
@@ -46,6 +48,8 @@ export function subpageTitleKey(subpage: string): string {
     return isNew ? "ssh.dialog.add" : "ssh.dialog.edit";
   }
   if (parsed.kind === "executionHosts") return "executionHosts.switch.title";
+  // 机器子页的页名是那台电脑的名字，由页面经 `title` 给；这里只兜底。
+  if (parsed.kind === "machine") return "settings.section.machines";
   if (parsed.kind === "cli")
     return agentDefinition(parsed.ref)?.label ?? "settings.section.agents";
   return isNew ? "settings.customAgent.new" : "settings.customAgent.edit";

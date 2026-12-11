@@ -366,7 +366,7 @@ async function scenario(ctx) {
 
   await attempt(ctx, "01-remote-workspace", async () => {
     // SSH 主机表里点名称进这台机器的子页：在那台机器上打开项目在那里。
-    await openSettings(page, "SSH");
+    await openSettings(page, "机器");
     await page.click('[role="dialog"] table button', HOST_NAME, {
       exact: true,
     });
@@ -1318,7 +1318,7 @@ async function scenario(ctx) {
       "集成状态给出 outdatedHosts（同一构建的 Worker 不在其中）",
       JSON.stringify(integration.outdatedHosts),
     );
-    await openSettings(page, "SSH");
+    await openSettings(page, "机器");
     await page.click('[role="dialog"] table button', HOST_NAME, {
       exact: true,
     });
