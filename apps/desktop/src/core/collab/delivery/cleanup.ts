@@ -2,7 +2,10 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { gitService } from "../../git/index";
 import { invalidate } from "../../git/discovery";
-import { BASELINE_REF_PREFIX } from "../../git/repository/baseline";
+import {
+  BASELINE_REF_PREFIX,
+  validBaselineSlug,
+} from "../../git/repository/baseline";
 import { startOperation } from "../../git/repository/queue";
 import type {
   DropBaselineOutcome,
@@ -14,6 +17,7 @@ import { parseWorktrees } from "../../git/repository/parse";
 import {
   type TaskRun,
   setTaskTerminalListener,
+  setWorkItemsOrphanedListener,
   taskRun,
 } from "../../workflow/task-runs";
 import { canonicalize } from "../../workspaces/roots";
@@ -43,7 +47,9 @@ import { integrationRun } from "./integration-store";
  *
  * 任何一条不成立就什么都不删，只把原因记下来（{@link CleanupReport.kept}），下
  * 一次清扫再看。工作项仍有任一行在跑、所在运行的汇合还没合完时，基线 ref 也留着。
- * 用户自己建的 worktree、分支与 ref 不在账上，从不碰。判断在 Git 队列的仓库锁里
+ * 用户自己建的 worktree（含显式 `--worktree <名字>` 的检出）、分支与 ref 不在账上，
+ * 从不碰。账上已没有可见工作项的基线 ref（协调者节点或整板被删）随删除即时回收，
+ * 清扫再兜底：连续两次看到、相隔 1 小时才删。判断在 Git 队列的仓库锁里
  * 再核一遍（`git/repository/reclaim.ts`），所以重复调用、与成员同时动手都不会误删。
  *
  * 时机：任务行结束时（{@link DeliveryCleaner.reclaimTask}），以及启动后与之后的
@@ -54,6 +60,12 @@ import { integrationRun } from "./integration-store";
 export const DELIVERY_RETENTION_MS = 14 * 24 * 3_600_000;
 /** 验证者帮手结束后，它的终端还开着时等多久再回收一次性快照：1 小时。 */
 const VERIFIER_GRACE_MS = 3_600_000;
+/**
+ * 基线 ref 的工作项在账上找不到（协调者节点被删、整板被删）、又没有走「删除即清理」
+ * 的通知时，清扫要连续两次看到它、且相隔不短于这么久才删：派发先拍快照后落账，
+ * 中间那一小段不能当孤儿。
+ */
+const ORPHAN_GRACE_MS = 3_600_000;
 /** 定时清扫的间隔。 */
 const CLEANUP_INTERVAL_MS = 30 * 60_000;
 /** 启动之后第一次清扫的延迟，让装配先走完。 */
@@ -81,6 +93,7 @@ export interface CleanerOptions {
   readonly database: () => DatabaseSync | undefined;
   readonly retentionMs?: number | undefined;
   readonly verifierGraceMs?: number | undefined;
+  readonly orphanGraceMs?: number | undefined;
   readonly now?: (() => number) | undefined;
   readonly log?:
     ((message: string, detail: Record<string, unknown>) => void) | undefined;
@@ -128,6 +141,8 @@ export class DeliveryCleaner {
   private first: NodeJS.Timeout | undefined;
   private chain: Promise<unknown> = Promise.resolve();
   private stopped = false;
+  /** 孤儿基线 ref 第一次被看到的时间，键是「仓库 + 名字」。 */
+  private readonly orphanSeen = new Map<string, number>();
 
   constructor(private readonly options: CleanerOptions) {}
 
@@ -137,6 +152,10 @@ export class DeliveryCleaner {
 
   private get grace(): number {
     return this.options.verifierGraceMs ?? VERIFIER_GRACE_MS;
+  }
+
+  private get orphanGrace(): number {
+    return this.options.orphanGraceMs ?? ORPHAN_GRACE_MS;
   }
 
   private now(): number {
@@ -154,6 +173,11 @@ export class DeliveryCleaner {
     setTaskTerminalListener((taskId) => {
       if (!this.stopped) void this.reclaimTask(taskId).catch(() => undefined);
     });
+    setWorkItemsOrphanedListener((workspaceId, taskIds) => {
+      if (!this.stopped) {
+        void this.reclaimOrphaned(workspaceId, taskIds).catch(() => undefined);
+      }
+    });
     if (this.timer !== undefined) return;
     this.first = setTimeout(() => {
       void this.sweep().catch(() => undefined);
@@ -168,6 +192,7 @@ export class DeliveryCleaner {
   stop(): void {
     this.stopped = true;
     setTaskTerminalListener(undefined);
+    setWorkItemsOrphanedListener(undefined);
     if (this.first !== undefined) clearTimeout(this.first);
     if (this.timer !== undefined) clearInterval(this.timer);
     this.first = undefined;
@@ -182,6 +207,65 @@ export class DeliveryCleaner {
   /** 任务行刚结束：只看这一行（验证者帮手在终端放手后立刻回收）。 */
   reclaimTask(taskId: string): Promise<CleanupReport> {
     return this.enqueue(() => this.run([taskId], false));
+  }
+
+  /**
+   * 工作项随协调者节点或整板被删：账上已经没有它们的可见行，立刻清掉各自的派发基线
+   * ref。名字是已知的工作项 id 派生的，不存在「刚派发还没落账」的误判；别处还有可见
+   * 行用同一个名字，或所在运行的汇合没合完，就留着。
+   */
+  reclaimOrphaned(
+    workspaceId: string,
+    taskIds: readonly string[],
+  ): Promise<number> {
+    return this.enqueue(async () => {
+      const database = this.options.database();
+      if (database === undefined) return 0;
+      const visible = this.visibleSlugs(database);
+      const slugs = new Set<string>();
+      for (const taskId of taskIds) {
+        const slug = itemSlug(taskId);
+        if (visible.has(slug) || !validBaselineSlug(slug)) continue;
+        const row = taskRun(database, taskId);
+        if (
+          row !== undefined &&
+          this.baselineInUse(database, row) !== undefined
+        )
+          continue;
+        slugs.add(slug);
+      }
+      if (slugs.size === 0) return 0;
+      const place = await this.place(database, workspaceId);
+      if (place === undefined) return 0;
+      let dropped = 0;
+      try {
+        const outcome = await this.act<DropBaselineOutcome>(place, {
+          kind: "dropBaseline",
+          slugs: [...slugs].slice(0, 64),
+        });
+        dropped = outcome.dropped;
+        if (dropped > 0) {
+          this.options.log?.("回收了被删工作项的基线 ref", { dropped });
+        }
+      } catch (error) {
+        this.options.log?.("被删工作项的基线 ref 回收失败，下次清扫再试", {
+          workspaceId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      return dropped;
+    });
+  }
+
+  /** 全库里还有可见行（协调者节点与板都在）的工作项名字。 */
+  private visibleSlugs(database: DatabaseSync): Set<string> {
+    const rows = database
+      .prepare(
+        "SELECT r.task_id AS task_id FROM workflow_task_runs r " +
+          "JOIN nodes n ON n.id = r.coordinator_node_id JOIN boards b ON b.id = n.board_id",
+      )
+      .all() as { task_id: string }[];
+    return new Set(rows.map((row) => itemSlug(row.task_id)));
   }
 
   /** 全面清扫：全部终态工作项、汇合记录与基线 ref。 */
@@ -217,6 +301,8 @@ export class DeliveryCleaner {
     const workspaces = new Set([
       ...byWorkspace.keys(),
       ...integrationRuns.map((run) => run.workspaceId),
+      // 全面清扫还要看没有候选的工作区：它的基线 ref 可能全是孤儿。
+      ...(everything ? this.allWorkspaces(database) : []),
     ]);
     let budget = MAX_PER_SWEEP;
     for (const workspaceId of workspaces) {
@@ -276,6 +362,16 @@ export class DeliveryCleaner {
       out.push({ run, workspaceId: row.workspace_id });
     }
     return out;
+  }
+
+  private allWorkspaces(database: DatabaseSync): string[] {
+    try {
+      return (
+        database.prepare("SELECT id FROM workspaces").all() as { id: string }[]
+      ).map((row) => row.id);
+    } catch {
+      return [];
+    }
   }
 
   private expiredIntegrations(database: DatabaseSync) {
@@ -445,7 +541,42 @@ export class DeliveryCleaner {
         "--format=%(refname)",
         BASELINE_REF_PREFIX.replace(/\/$/, ""),
       ])
-    ).map((name) => name.slice(BASELINE_REF_PREFIX.length));
+    )
+      .map((name) => name.slice(BASELINE_REF_PREFIX.length))
+      // 只认合法名字；嵌套名之类不是我们建的，不动。
+      .filter((slug) => validBaselineSlug(slug));
+    if (everything) {
+      // 孤儿：账上（全库）没有可见行。连续两次清扫都看到、相隔够久才删。
+      const visible = this.visibleSlugs(database);
+      const present = new Set(
+        refs.map((slug) => `${place.repository}\0${slug}`),
+      );
+      for (const key of this.orphanSeen.keys()) {
+        if (key.startsWith(`${place.repository}\0`) && !present.has(key))
+          this.orphanSeen.delete(key);
+      }
+      const orphans: string[] = [];
+      for (const slug of refs) {
+        const key = `${place.repository}\0${slug}`;
+        if (visible.has(slug)) {
+          this.orphanSeen.delete(key);
+          continue;
+        }
+        const seen = this.orphanSeen.get(key);
+        if (seen === undefined) this.orphanSeen.set(key, this.now());
+        else if (this.now() - seen >= this.orphanGrace) orphans.push(slug);
+        else note("baseline", slug, "orphan_grace");
+      }
+      for (let at = 0; at < orphans.length; at += 32) {
+        const outcome = await this.act<DropBaselineOutcome>(place, {
+          kind: "dropBaseline",
+          slugs: orphans.slice(at, at + 32),
+        });
+        tally.baselines += outcome.dropped;
+      }
+      for (const slug of orphans)
+        this.orphanSeen.delete(`${place.repository}\0${slug}`);
+    }
     if (refs.length === 0) return;
     const after = await registered();
     const branchesAfter = new Set(
@@ -465,7 +596,7 @@ export class DeliveryCleaner {
     const droppable: string[] = [];
     for (const slug of refs) {
       const rows = bySlug.get(slug);
-      // 账上没有这个工作项：可能是刚派发还没落账，也可能是被删了。不碰。
+      // 账上没有可见的工作项：由上面的孤儿判断（带宽限）处理，这里不动。
       if (rows === undefined) continue;
       if (
         !everything &&
