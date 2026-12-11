@@ -2,7 +2,7 @@
 
 多台电脑当执行主机（契约 §144、§148–§150、§152、§153，设计见[跨机器 Agent](../design/cross-machine-agents.md)）的验收分两层：
 
-- **回环探针（自动）**：`node tools/probes/agent-e2e.mjs <输出目录> --only 30`，CI 条目 `link-e2e`。同一台电脑起两个真 core（控制端 A、执行主机 B，各自 `ARMADRA_DATA_DIR=/tmp/armadra-w8-{a,b}-<随机>` 与临时 HOME，只听 `127.0.0.1`），覆盖配对与开关、跨机派活、投递与回报、断线排队与重连、就绪核对、跨机审批、ACP。前置：`pnpm libs:build`、`pnpm --filter @armadra/desktop build`、tmux、git。
+- **回环探针（自动）**：`node tools/probes/agent-e2e.mjs <输出目录> --only 30`，CI 条目 `link-e2e`。同一台电脑起两个真 core（控制端 A、执行主机 B，各自 `ARMADRA_DATA_DIR=/tmp/armadra-w8-{a,b}-<随机>` 与临时 HOME，只听 `127.0.0.1`），覆盖配对与开关、跨机派活、投递与回报、断线排队与重连、就绪核对、跨机审批、ACP（内置适配器位与自定义 ACP 条目各一格）。前置：`pnpm libs:build`、`pnpm --filter @armadra/desktop build`、tmux、git。
 - **真机（手动，本页）**：回环探针替代不了的项。下面每条由维护者在两台真电脑上做，做完在 PR 或 Issue 里记结果。
 
 回环探针没有覆盖、也没有在 CI 里跑的：
@@ -11,7 +11,6 @@
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | 经中继（端到端通道）重复派活与投递           | 要 armadra-cloud 的中继，探针环境里没有；只在真机清单第 1 条的中继路线验                                                                 |
 | Windows 作业里的探针场景（B 侧 sessionHost） | CI 的 Windows 作业没有 tmux，场景 30 只在 Linux、macOS 上跑；Windows 只有单元用例（命名管道中继、`.cmd` 适配器解析、根登记取规范长路径） |
-| 自定义 ACP 条目在配对主机上                  | 没有画布注入，起会话答 500（`custom:… has no canvas injection`），探针改用内置 `claude` 的适配器位；是否要支持另议                       |
 
 ## 通用约定
 

@@ -7561,3 +7561,14 @@ ama 的 `task` 工具以 `host`（机器名）与 `at`（起点）两个参数�
 ### 153.6 没做
 
 重连后用 `capture` 与程序状态主动推断并修正 `agent_status`（设计 §3.8 第二行）：目前靠接回后终端回放触发的程序状态与既有的 60 秒清扫；ACP 节点的复活路径沿用 W4；core 重启后、第一次握手之前的「未知」不标离线。
+
+## 154. 自定义 ACP 条目在配对主机上（`#1188`，总 Issue `#1103`、`#1146`）
+
+> 状态：缺陷修复契约。不加端点、迁移与 Worker 能力；协议与 `CONTRACT_VERSION` 不变。
+
+自己说 ACP 的 `custom:` 条目（`kind: "acp"`，契约 §26 / A3 的 `customAcpAdapter`）在配对主机上与目录条目走同一条路径：适配器经目标机 Worker 的 `proc.*` 起（§150），节点归属与派活照 §152。
+
+- **根因**：配对主机上的画布注入准备（`preparePairedCanvas` → `remoteAcpInjection`）对每个适配器都按终端注入的产物表算远端注入；`custom:` 与 `acp:` 条目没有终端注入，算到 `has no canvas injection`（`InstallError`，不是 `AcpError`），会话路由答 500。本机的 `canvas-launch` 早按 `isInjected` 跳过它们，SSH 与配对路径漏了同一个判断。
+- **行为**：没有终端注入的适配器（`isInjected(adapter.agentId)` 为假）远端注入为空，只带画布 MCP（`adapter.injection.mcp` 为真时）与节点身份环境；会话照常起。借内置 CLI 的 `custom:` 条目按基础 CLI 的适配器算，行为不变。
+- **程序与环境**：`launchCmd` 与 `args` 原样交给目标机 `proc.spawn`，程序按目标机的规则解析，找不到答 `acp_not_installed`（§150）。条目的 `env` 随 `proc.spawn` 的 `env` 下发，叠在节点身份之后（条目的值优先）；值不进错误消息与日志，也不回传（`agents.list` 照旧不带 `env`）。
+- **没做**：选前预检（§151）与 `canvas agents` 的 `installed` 仍按控制端本机解析程序，对目录条目与自定义条目一视同仁；程序只装在目标机上时预检按本机答 `not_installed`。让预检按目标机探测是另一件事，列为后续。
