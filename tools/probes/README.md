@@ -697,3 +697,12 @@ ARMADRA_CLAUDE_ACP_BIN=/tmp/claude-agent-acp/node_modules/.bin/claude-agent-acp 
 ```
 
 core 单测里 `ARMADRA_CLAUDE_PROBE=1`（同样读 `ARMADRA_CLAUDE_BIN`）时额外跑引擎的 `claude plugin validate` 与 `claude plugin test`（`claude-mod/template.test.ts`）。
+
+## 目录 Agent 核实与漂移（agent-e2e）
+
+目录条目（`packages/shared/src/agent-catalog/*`）的 `verified` 六位只写实测成立的。
+
+- `node tools/probes/agent-e2e/catalog-verify.mjs acp:<名> [--program <路径>] [--prompt] [--mock-openai] [--authenticate <方法id>] [--env NAME=VALUE] [--home-file 相对路径=内容]`：默认在新建的临时 HOME 里跑，子进程环境只放行 `PATH` 等白名单变量；输出一份 JSON，`bits` 里每一位是 `true`（实测成立）或 `false`（没核到或不成立），`detail` 写原因。判定：stdio MCP 用 `catalog-mcp-stub.mjs`（只记录 `initialize` / `tools/list` 是否到达），`--mock-openai` 起回环假模型（`catalog-mock-openai.mjs`，OpenAI 与 Gemini 两种形状）再看模型请求里有没有桩的工具；`session/load` 用一轮对话（`--prompt`）后另起进程回放，对比助手文本与用户块，并核未知会话报错；模式逐个 `session/set_mode` 切过去（核完回到起始模式）；模型目录至少两个才核 `session/set_model`；登录方法只列出，`--authenticate` 才逐个调用（不会替人点登录，也不拉浏览器）。`login` 只在 `--real-home` 且各方法都走通时为真，`limits` 本工具不核。
+- `--real-home` 用真实 HOME 与真实登录，只由维护者在自己的机器上跑，不进 CI、自动化代理不用；脚本不读任何凭据文件。隔离下需要登录才有的位用占位值（`--env`、`--home-file` 写进临时 HOME）走到 `session/new`，占位值不是账号。
+- `node tools/probes/agent-e2e/catalog-drift.mjs [acp:<名> …] [--update]`：只握手（`initialize`），把答复形状与 `agent-e2e/<名>-surface.json` 比；没装的记 skipped，有漂移以 1 退出；CLI 升级后看过差异再 `--update`。
+- 用例（`catalog-verify.test.mjs`、`catalog-drift.test.mjs`）用 A2 的 `catalog-agent.fixture.mjs` 与 `catalog-verify-agent.fixture.mjs`，不依赖网络与真实 CLI。

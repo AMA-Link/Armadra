@@ -1,3 +1,5 @@
+import { GEMINI_AGENT } from "./gemini.js";
+import { QWEN_AGENT } from "./qwen.js";
 import {
   CATALOG_AGENT_ID_PATTERN,
   type CatalogAgent,
@@ -5,10 +7,12 @@ import {
 } from "./types.js";
 
 /**
- * 目录里的 Agent，一家一个文件，在这里登记。首批表是空的：A1 只立数据形状与
- * id 命名空间，条目随后续批次进来（设计 §11.1）。
+ * 目录里的 Agent，一家一个文件，在这里登记（设计 §11.1）。
  */
-export const AGENT_CATALOG: readonly CatalogAgent[] = [];
+export const AGENT_CATALOG: readonly CatalogAgent[] = [
+  GEMINI_AGENT,
+  QWEN_AGENT,
+];
 
 /** 写法对不对（`acp:` 加小写字母、数字、连字符）；不查表里有没有这一家。 */
 export function isCatalogAgentId(value: unknown): value is CatalogAgentId {
