@@ -16,7 +16,11 @@ import { AgentRow } from "@/panels/settings/pages/AgentsPage";
 import { AgentDetailPage } from "@/panels/settings/pages/AgentDetailPage";
 import { Card } from "@/ui/card";
 import { Table, TableBody } from "@/ui/table";
+import { LocalMachine } from "@/panels/settings/pages/execution-hosts/LocalMachine";
+import { MachineDetail } from "@/panels/settings/pages/execution-hosts/MachineDetail";
 import { MachinesTable } from "@/panels/settings/pages/execution-hosts/MachinesTable";
+import { PairedMachines } from "@/panels/settings/pages/execution-hosts/PairedMachines";
+import { PAIRED_FLEET } from "../fixtures/machines";
 import { integrationKey } from "@/panels/settings/pages/integration/use-integration";
 import { CLI_GROUP, FLEET, idleJob } from "../fixtures/integration";
 import {
@@ -257,6 +261,33 @@ export default function IntegrationSection() {
         <Sample caption={t("executionHosts.showcase.compact")}>
           <div className="w-full max-w-[390px]">
             <MachinesTable {...table} compact />
+          </div>
+        </Sample>
+      </div>
+      <div className="flex min-w-0 flex-col gap-6">
+        <Sample caption={t("machines.showcase.list")}>
+          <div className="flex min-w-0 flex-col gap-(--space-section)">
+            <LocalMachine name="" />
+            <MachinesTable {...table} title={t("machines.group.ssh")} />
+            <PairedMachines
+              machines={PAIRED_FLEET}
+              busy={null}
+              onToggle={noop}
+              onOpen={noop}
+            />
+          </div>
+        </Sample>
+      </div>
+      <div className="flex min-w-0 flex-col gap-6">
+        <Sample caption={t("machines.showcase.detail")}>
+          <div className="flex min-w-0 flex-col gap-(--space-section)">
+            <MachineDetail
+              machine={PAIRED_FLEET[0]!}
+              busy={false}
+              resyncing={false}
+              onToggle={noop}
+              onResync={noop}
+            />
           </div>
         </Sample>
       </div>
