@@ -14,8 +14,12 @@ import { ItemSelection } from "./ItemSelection";
 import { TextEditor } from "./TextEditor";
 
 import { useAgentMoreStore } from "../../menus/agent-more";
+import { useCheckoutDialogStore } from "../../../machines/checkout-store";
 
 const AgentMoreDialog = React.lazy(() => import("../../menus/AgentMoreDialog"));
+const CheckoutDialog = React.lazy(
+  () => import("../../../machines/CheckoutDialog"),
+);
 const ImportMermaidDialog = React.lazy(
   () => import("../../whiteboard/mermaid/ImportMermaidDialog"),
 );
@@ -33,6 +37,9 @@ export function BoardToolLayer() {
   latest.current = readOnly;
   const mermaidOpen = useMermaidDialogOpen();
   const moreOpen = useAgentMoreStore((state) => state.open);
+  const checkoutOpen = useCheckoutDialogStore(
+    (state) => state.request !== null,
+  );
 
   useClipboardCommands();
   useDefaultStyle();
@@ -56,6 +63,11 @@ export function BoardToolLayer() {
       {moreOpen ? (
         <React.Suspense fallback={null}>
           <AgentMoreDialog />
+        </React.Suspense>
+      ) : null}
+      {checkoutOpen ? (
+        <React.Suspense fallback={null}>
+          <CheckoutDialog />
         </React.Suspense>
       ) : null}
       {mermaidOpen ? (
