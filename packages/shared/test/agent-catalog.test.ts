@@ -181,6 +181,38 @@ describe("catalog guard", () => {
     ).toBe(false);
   });
 
+  it("ships Kilo, Cline, Droid and Goose as preview entries; only Kilo has bits on", () => {
+    const rows = ["kilo", "cline", "droid", "goose"].map((name) =>
+      catalogAgent(`acp:${name}`)!,
+    );
+    for (const item of rows) {
+      expect(item.stage).toBe("preview");
+      expect(item.verified.login).toBe(false);
+      expect(item.verified.limits).toBe(false);
+      expect(item.verified.models).toBe(false);
+      expect(item.verified.modes).toBe(false);
+      for (const source of item.install) {
+        if (source.kind === "npm") {
+          expect(source.ignoreScripts).toBeUndefined();
+          expect(npmPinProblem(source.package)).toBeNull();
+        }
+      }
+    }
+    const [kilo, cline, droid, goose] = rows;
+    expect([kilo!.verified.load, kilo!.verified.mcp]).toEqual([true, true]);
+    for (const item of [cline!, droid!, goose!]) {
+      expect(item.verified.load).toBe(false);
+      expect(item.verified.mcp).toBe(false);
+    }
+    expect(goose!.install).toEqual([{ kind: "detect" }]);
+    expect(cline!.launch.env).toEqual({ CLINE_NO_AUTO_UPDATE: "1" });
+    expect(droid!.launch.args).toEqual([
+      "exec",
+      "--output-format",
+      "acp-daemon",
+    ]);
+  });
+
   it("accepts a well-formed entry", () => {
     expect(catalogProblems([entry()])).toEqual([]);
   });
