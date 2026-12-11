@@ -16,7 +16,10 @@
  *     `resume_unsupported`) is dropped and the call repeated, so the member
  *     starts in the workspace root or fresh instead of not at all.
  *   * `wait()` loops the `wait` verb until `done` or `failed`; `blocked` and
- *     `needsInput` only update ama's status line — **the runner never answers
+ *     `needsInput` only update ama's status line. `hostOffline` (contract
+ *     §153.3) is told to ama explicitly: a permanent loss ends the task as
+ *     failed with the cause, a temporary one is announced once and the wait
+ *     goes on — **the runner never answers
  *     an approval**, a person does, on the canvas or in the member's terminal.
  *   * `send` = `send --to <node>` (queued like any other delivery); `stop` and
  *     an aborted `signal` = `interrupt` — the node stays on the board.
@@ -215,8 +218,11 @@ export interface RunnerDeps {
 }
 
 interface WaitAnswer {
-  status: "running" | "done" | "failed" | "blocked" | "needsInput";
+  status:
+    "running" | "done" | "failed" | "blocked" | "needsInput" | "hostOffline";
   since: string;
+  /** Present with `status: "hostOffline"` (contract §153.3). */
+  hostOffline?: { hostId?: string; permanent?: boolean; cause?: string };
   events: {
     type: string;
     state?: string;
@@ -264,6 +270,8 @@ class CanvasTask implements RunnerHandle {
   private round = 1;
   private turns = 0;
   private lastState = "";
+  /** The host-offline notice for this stretch was already handed to ama. */
+  private offlineTold = false;
 
   constructor(
     readonly id: string,
@@ -329,7 +337,29 @@ class CanvasTask implements RunnerHandle {
         }
         this.since = body.since;
         this.report(body);
+        if (body.status !== "hostOffline") this.offlineTold = false;
         switch (body.status) {
+          case "hostOffline": {
+            const offline = body.hostOffline ?? {};
+            const where =
+              offline.hostId === undefined ? "its host" : offline.hostId;
+            if (offline.permanent === true) {
+              // The host is not coming back (removed, switched off, refused
+              // the link): waiting longer only hides it. Say so and end.
+              const cause =
+                offline.cause === undefined ? "" : ` (${offline.cause})`;
+              return this.finish(
+                "failed",
+                `The canvas member's host ${where} is offline for good${cause}; the task cannot finish there. Re-dispatch it to another host.`,
+                true,
+              );
+            }
+            if (!this.offlineTold) {
+              this.offlineTold = true;
+              this.notifyOffline(where);
+            }
+            continue;
+          }
           case "done": {
             const text =
               body.result?.text ??
@@ -356,6 +386,18 @@ class CanvasTask implements RunnerHandle {
     return `${STATUS_KEY}:${this.key}`;
   }
 
+  /** A temporary host loss is told once per stretch; the wait goes on. */
+  private notifyOffline(where: string): void {
+    try {
+      this.request.onEvent({
+        type: "text",
+        delta: `The canvas member's host ${where} is offline for now; the session keeps running there and ama keeps waiting.\n`,
+      });
+    } catch {
+      // A listener's failure is not the task's.
+    }
+  }
+
   /** Status line and progress events; `blocked` is shown, never answered. */
   private report(answer: WaitAnswer): void {
     if (answer.status === "blocked") {
@@ -367,6 +409,11 @@ class CanvasTask implements RunnerHandle {
       this.deps.setStatus(
         this.statusKey(),
         `${this.request.taskId ?? "task"}: 等人回复 / awaiting input`,
+      );
+    } else if (answer.status === "hostOffline") {
+      this.deps.setStatus(
+        this.statusKey(),
+        `${this.request.taskId ?? "task"}: 主机离线 / host offline`,
       );
     } else {
       this.deps.setStatus(this.statusKey());

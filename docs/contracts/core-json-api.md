@@ -7546,6 +7546,7 @@ ama 的 `task` 工具以 `host`（机器名）与 `at`（起点）两个参数�
 
 - `status` 多一个值 `hostOffline`（§15.5 的五值变六值）：本次 `--timeout` 到点时，成员所在的电脑仍断着，且本该答 `running` / `blocked` / `needsInput`，改答 `hostOffline`，`reason: "host_offline"`。**不是 `failed`**：没有证据说它失败，会话在那边照常跑；协调者自己决定继续等还是改派。期间电脑回来了就照常答。
 - 答复多 `hostOffline: { hostId, permanent, cause? }`。`permanent: true`（不必再等）的情形与 `cause`：`removed`（这台电脑已不在登记表里）、`disabled`（控制端把它的执行主机开关关了）、`host_disabled` / `host_forbidden`（对端在最近一次连接里拒绝：被控端关了「允许我的其他电脑在这里运行」，或撤销了设备）。其余按暂时。
+- ama 的 runner（`agent-host/ama/runners.ts`）收到 `hostOffline` 时显式回报：`permanent: true` 就以失败结束这次任务，文本带机器 id 与 `cause`，让 ama 改派；暂时离线则对 ama 发一次「主机暂时离线」的文本事件（离线期间不重复）、状态行显示「主机离线」，继续等；电脑回来、答复不再是 `hostOffline` 后重新计一次。
 - `wait` 不会因为断线答 `done`：状态保持最后一次上报的值，「这一轮干净结束」的判据只认投递之后的真实上报。排给成员的投递因离线过期时，`wait` 答 `failed`、`reason: "host_offline"`，`endReason: "start_failed"`。
 
 ### 153.4 `host_lost`
