@@ -7465,3 +7465,50 @@ Worker 能力 `remote.integration.v3`（`core/remote/capabilities.ts::INTEGRATIO
 - 受限卡片下方给成员的建议行里，「其他 CLI」读 `otherAgents`：目录家也会出现，已被本表挡掉的不出现；`login` 不是 `ok` 的标「未核实登录」。
 - §135.1 `canvas model --list` 的 `others` 每项多 `login`（`ok` / `unknown`，`required` 的已被挡掉），`verifiedLogin` 保留，等价于 `login === "ok"`。
 - `settings.agents.probes[<id>].auth` 的**写**（`session/new` 答 `acp_auth_required` 时记、成功时清）是 ACP 宿主的事，不在本节；本节只读它。
+
+## 152. 跨机派活：`--host` / `--at`、检出登记与就绪核对（`#1105`、`#1107`、`#1108`，总 Issue `#1103`）
+
+> 状态：实施契约（跨机器 Agent 批 W5）。加一张表（迁移 `0083_host_checkouts`）、两个路由与一个动词（`host-checkout`）；Worker 协议、`CONTRACT_VERSION` 不变（同 §144）。把 W2 的 Worker 终端（§148）、W3 的注入与中继（§149）、W4 的 ACP stream（§150）接进 `open-agent` / `team` 的入口。ama 侧的 `task(host=…)` 属 W5b（`armadra-agent#346`），形状在 §152.7 定死，本批不实现。
+
+### 152.1 `nodeHostOf`
+
+`nodeHostOf(data, workspace?)`（`core/terminal/node-host.ts`）答节点分派在哪台机器：`{ kind: "local" | "ssh" | "paired", hostId }`，本机的 `hostId` 是空串。节点数据里 `ssh.hostId` 是 SSH 主机，`host.hostId`（`p-` 加 32 位十六进制）是配对主机；只有传了 `workspace` 才回退到工作空间的执行主机。W3 中继对 `hook.request` 的冒名核对（§149.4）读它：节点的归属主机与发来请求的链路不是同一台一律拒绝。
+
+### 152.2 选项与解析顺序
+
+- `open-agent --host <机器> [--at <分支或提交>]`、`team --host … [--at …]`（全队缺省）与 `team` 成员的 `host=<机器>`（覆盖全队的 `--host`）。机器写名字或 id；`local` 是控制端本机。起点旗标叫 `--at`，不叫 `--ref`：`--ref` 在 `open-agent` 上另有含义。不给 `--host` 就是工作空间的缺省主机（今天的行为，没有就绪核对）；给了 `--at` 而没给 `--host` 是 400。
+- 没有新的 HTTP 动词路径：仍是 `POST /api/hook/control/open-agent`、`…/team`，答复多 `host`（`{ id, name, kind }`）与跨机时的 `worktree`。
+- 顺序（先中先拒，什么都没写）：
+  1. 机器不认识 404 `host_unknown`；没开成执行主机或没配 Worker 403 `host_disabled`；
+  2. Worker 不在线 503 `host_offline`；
+  3. 版本主次号与本机不同、Worker 过旧、缺能力（`remote.git.v1`、`remote.git.operations.v1`，配对加 `remote.terminal.v1`（终端）或 `remote.process.v1`（ACP），Windows 加 `remote.integration.v3`）409 `host_outdated`；
+  4. 就绪核对（§152.4）：409 `checkout_missing` / `repo_mismatch` / `ref_not_pushed` / `ref_unavailable` / `ref_mismatch`；
+  5. 跨机 `worktree=<名字>` 在目标机建：409 `worktree_conflict`；
+  6. `--cwd` 交给目标机 Worker 按检出根判定（同工作空间在远端时的 `files.list` 规则）。
+- `--task-id` 对应的任务已经在另一台机器上：409 `task_conflict`。`--resume <原始会话 id>` 与显式的 `--host` 并用：400 `resume_unsupported`（会话文件在原来那台机器上）；给同一台机器上的节点 id 照旧。
+
+### 152.3 节点数据与派发
+
+配对主机的节点：`data.host = { hostId, ref: { branch, commit } }`，`cwd` 是目标机上的原生绝对路径（`worktree=` 时是 `.worktrees/<名字>`）。SSH 主机仍是 `data.ssh`。核心一律自己启动配对主机上的节点（终端走 `worker` 后端，`backend_ref = <hostId>:<内层类型>:<内层引用>`；ACP 走 `startPairedAdapter`，`mcpServers`、`profilePath` 与注入参数来自 `preparePairedCanvas`），不等界面。跨机的 worktree 不在画布上建 Frame：节点直接开在目标目录里。交付看板读节点分支时经该主机的 Worker（`branchAt` 带目标）；`expect` 的文件与提交检查对跨机成员仍跳过并标 `remote_host`。
+
+### 152.4 检出登记与就绪核对
+
+- 表 `host_checkouts(workspace_id, host_id, root_path, repo_key, updated_at_ms)`，主键 `(workspace_id, host_id)`；删工作空间级联。工作空间本身就在那台机器上时不登记（检出就是工作空间根），再登记答 409 `conflict`。
+- 登记时核对目标机检出的主 remote 与工作空间是同一个仓库（`repoKeyOf`：去凭据、去 `.git`、主机名小写，路径按 `remoteSegments` 归一），否则 409 `repo_mismatch`。
+- 派活前三条由控制端核对，不满足就拒绝，**不自动 push、不自动 clone**：目标机有登记的检出（`checkout_missing`）；起点已推送（`ref_not_pushed`；发起者在本机时用 `git branch -r --contains`，在别的机器上只认分支表，是近似判断）；目标机能拿到这个提交——已有就不动网络，没有就经它自己的 Git 队列 fetch 主 remote 再确认（`ref_unavailable`）。不建 worktree 时检出根的 HEAD 必须就是起点（`ref_mismatch`），不替人切分支。
+- 读取也带 `execute`（派活本身就是在那台机器上执行；不带则 Git 面会拒绝 `remote`、`worktree list` 这类查询）。
+- worktree：`.worktrees/<名字>`，名字只认 `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`，从起点提交起同名分支；已存在则只在它的 HEAD 包含起点时复用，否则 409 `worktree_conflict`。
+
+### 152.5 路由与动词（`settings:*`，owner）
+
+- `GET | PUT | DELETE /api/execution-hosts/{hostId}/checkouts/{workspaceId}`：读、登记（`{ rootPath }`）、删除。机器不认识 404 `host_unknown`。
+- `POST /api/execution-hosts/{hostId}/checkouts/{workspaceId}/readiness`（`{ at? }`）：答 `{ ok: true, ref: { branch, commit, pushed } }` 或 §152.4 的 409 码；不建 worktree 的情形不核对根的 HEAD。路由处理在 `core/remote/checkout-routes.ts`。
+- 动词 `host-checkout`（MCP `canvas_host_checkout`，`execute` 类）：无选项列出登记；`--host M` 看这台；`--host M --path DIR` 登记；`--host M --remove` 删除。不克隆。
+
+### 152.6 跨机审批
+
+派发者本身在配对主机上、目标又是另一台机器时，`open-agent`、`team`、`host-checkout` 都先走 `control.confirm`（`verb` 为动词名，同 `close` 的确认通道，130 秒）：人拒绝、超时或界面没连接一律 403 `host_forbidden`，之后什么都不做。派发者在控制端本机时不额外问（那是今天的 `open-agent`）。
+
+### 152.7 留给 W5b（`task(host=…)`）与后续
+
+ama 的 `task` 工具以 `host`（机器名）与 `at`（起点）两个参数映射到 `--host` / `--at`，其余、答复与拒绝码原样沿用本节，不另开动词。`worktree` 在 `host` 给出时只认名字。未做：Windows 目标机的真机验收；经中继（非局域网）的跨机路径；发起者在别的机器上时「已推送」的精确判断；`--resume` 跨机。

@@ -26,7 +26,7 @@ export function isPairedHostId(hostId: string): boolean {
 }
 
 /** 节点数据里的 `host.hostId`；不是配对节点答 `undefined`。 */
-export function pairedHostOfData(
+function pairedHostOfData(
   data: Record<string, unknown> | undefined,
 ): string | undefined {
   const host = data?.host;

@@ -114,6 +114,7 @@ import {
   createTargetWorktree,
   crossRefusal,
   hostIdOf,
+  inheritedHost,
   planPlacement,
 } from "./cross-host";
 import { type TargetWorktree } from "../../remote/host-checkouts";
@@ -393,9 +394,10 @@ async function openAgentHeld(
     // 同一个任务 id 换了 `--host`：旧节点在另一台机器上，不能当同一件事（契约 §152）。
     const asked = args.text("host");
     if (
-      asked !== undefined &&
-      hostIdOf(asked) !==
-        nodeHostOfNode(context.database, previous.nodeId).hostId
+      (asked === undefined
+        ? inheritedHost(context, caller).hostId
+        : hostIdOf(asked)) !==
+      nodeHostOfNode(context.database, previous.nodeId).hostId
     ) {
       throw new Refused(
         409,

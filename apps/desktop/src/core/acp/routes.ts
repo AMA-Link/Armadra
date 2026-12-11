@@ -1224,7 +1224,11 @@ export function installRoutes(context: CoreContext, deps: AcpRouteDeps): void {
           ? await wiring.manager.spawn({
               workspaceId: node.workspaceId,
               // 终端侧本机跑的是 `ssh`：从本机能进的目录起。
-              cwd: ssh ? (hostKindOf(sshHostId as string) === "ssh" ? context.dataDir : cwd) : deps.cwdOf(cwd),
+              cwd: ssh
+                ? hostKindOf(sshHostId as string) === "ssh"
+                  ? context.dataDir
+                  : cwd
+                : deps.cwdOf(cwd),
               shell: text(node.data.shell),
               kind: "terminal",
               ownerNodeId: nodeId,
@@ -1241,7 +1245,8 @@ export function installRoutes(context: CoreContext, deps: AcpRouteDeps): void {
                 : {
                     ...terminalHostOf(sshHostId),
                     // SSH 终端本机跑的是 `ssh`，从数据目录起；配对主机的 PTY 在目标机上，起点是那边的目录。
-                    cwd: hostKindOf(sshHostId) === "ssh" ? context.dataDir : cwd,
+                    cwd:
+                      hostKindOf(sshHostId) === "ssh" ? context.dataDir : cwd,
                   }),
             });
       const resumable =

@@ -121,3 +121,19 @@ export const GIT_AVATAR_ROUTES: readonly RouteEntry[] = [
     implemented: true,
   },
 ];
+
+/** 项目在别的电脑上的检出（契约 §152）：登记、读、删，与就绪核对。 */
+export const CHECKOUT_ROUTES: readonly RouteEntry[] = [
+  {
+    path: "/api/execution-hosts/{hostId}/checkouts/{workspaceId}",
+    methods: ["GET", "PUT", "DELETE"],
+    surface: "runtime",
+    implemented: true,
+  },
+  {
+    path: "/api/execution-hosts/{hostId}/checkouts/{workspaceId}/readiness",
+    methods: ["POST"],
+    surface: "runtime",
+    implemented: true,
+  },
+];

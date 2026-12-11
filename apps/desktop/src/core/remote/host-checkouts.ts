@@ -110,17 +110,6 @@ export class HostCheckouts {
   }
 }
 
-/** 这个工作空间在这台机器上的检出根：工作空间自己就在那台机器上时是工作空间根。 */
-export function checkoutRoot(
-  database: DatabaseSync,
-  workspaceId: string,
-  hostId: string,
-): string | undefined {
-  const workspace = getWorkspace(database, workspaceId);
-  if ((workspace.executionHostId ?? "") === hostId) return workspace.rootPath;
-  return new HostCheckouts(database).get(workspaceId, hostId)?.rootPath;
-}
-
 /* --------------------------------- 仓库标识 -------------------------------- */
 
 /**
@@ -148,9 +137,12 @@ function gitCall(
   operation: string,
   args: Record<string, unknown>,
 ): Promise<unknown> {
+  // 派活本身就是在那台机器上执行（起 Agent、建 worktree、fetch），所以读取也带
+  // `execute`：不带的话 Git 面会拒绝 `remote`、`worktree list` 这类要跑仓库配置的查询。
+  const withGrant = { ...args, execute: true };
   return hostId === ""
-    ? executeOn({ rootPath: root }, operation, args)
-    : executeRemote(hostId, operation, root, args);
+    ? executeOn({ rootPath: root }, operation, withGrant)
+    : executeRemote(hostId, operation, root, withGrant);
 }
 
 /** 目标机上这个路径不是 Git 仓库或不存在，与主机不可达分开。 */
@@ -175,7 +167,7 @@ function notGit(failure: unknown): DomainError {
   );
 }
 
-export async function remoteUrls(
+async function remoteUrls(
   hostId: string,
   root: string,
 ): Promise<{ name: string; url: string }[]> {
@@ -191,7 +183,7 @@ export async function remoteUrls(
 }
 
 /** 一个检出的主 remote：名字与规范化标识；没有 remote 答 `undefined`。 */
-export async function mainRemote(
+async function mainRemote(
   hostId: string,
   root: string,
 ): Promise<{ name: string; key: string } | undefined> {
@@ -207,7 +199,7 @@ export async function mainRemote(
  * 控制端工作空间的仓库标识：Git 面板里选中的 remote（与 PR 绑定同一个选法，
  * #947），没有仓库服务时直接读工作空间根的主 remote。
  */
-export async function workspaceRepoKey(
+async function workspaceRepoKey(
   database: DatabaseSync,
   workspaceId: string,
 ): Promise<string | undefined> {
@@ -300,7 +292,7 @@ function relativeTo(root: string, cwd: string): string {
  * 发起者在本机时用 `git branch -r --contains`；在别的机器上只认分支表（上游没有
  * 领先、或某个远端分支正好指向它）。
  */
-export async function resolveRef(
+async function resolveRef(
   initiator: { hostId: string; root: string; cwd: string },
   at: string | undefined,
 ): Promise<RefFacts> {
@@ -436,7 +428,7 @@ async function head(hostId: string, root: string): Promise<ExpectedState> {
  * 目标机的检出里确认 `commit` 可达：已经有就不动网络；没有就经它的仓库队列 fetch
  * 主 remote 再确认，还没有答 `ref_unavailable`（原因原样、已脱敏）。
  */
-export async function ensureCommit(
+async function ensureCommit(
   hostId: string,
   root: string,
   commit: string,
@@ -467,7 +459,7 @@ export async function ensureCommit(
 }
 
 /** 检出根此刻的 HEAD 是不是这个提交。 */
-export async function rootAt(
+async function rootAt(
   hostId: string,
   root: string,
   commit: string,

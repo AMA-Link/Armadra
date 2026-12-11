@@ -43,7 +43,7 @@ export interface HostDirectory {
 }
 
 /** 连接失败 → 跨机派活的拒绝码。 */
-export function hostFailure(failure: unknown): RemoteError {
+function hostFailure(failure: unknown): RemoteError {
   if (failure instanceof RemoteError) {
     if (failure.code === "host_disabled") return failure;
     if (failure.code === "host_outdated" || failure.code === "unsupported") {
