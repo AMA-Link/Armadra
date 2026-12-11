@@ -137,8 +137,8 @@ export function TerminalNode({ id, node, selected, collapsed }: NodeBodyProps) {
   // 节点在别的机器上：头部标机器；那台机器掉线时节点体盖「主机离线」。
   const machines = useMachines(nodeHostId(data) !== null);
   const machine = machineOfNode(data, machines);
-  const hostOffline = nodeHostOffline(machine);
   const agentStatus = useAgentStatus(id);
+  const hostOffline = nodeHostOffline(machine, agentStatus);
   // 零注入（契约 §113）：没有 hook，审批答不了、画布工具与协作消息都没有。
   const bare = useBareLaunch(agent?.id);
   // 终端程序自报的状态（契约 §53）。普通终端也有：一个跑部署脚本

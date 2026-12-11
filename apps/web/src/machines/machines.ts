@@ -65,9 +65,14 @@ export function machineOfNode(
 }
 
 /**
- * 节点是否该盖上「主机离线」。单点切换：W6 的节点级 `hostOffline` 合入后，
- * 这里改读节点自己的状态；现在按机器的连接状态判断，只对配对电脑生效。
+ * 节点是否该盖上「主机离线」（契约 §153）：优先读节点自己的状态里 core 给的
+ * `hostOffline`；状态里没有（core 还没推过这个节点的帧）时回落到机器的连接状态，
+ * 只对配对电脑生效。
  */
-export function nodeHostOffline(machine: Machine | null): boolean {
+export function nodeHostOffline(
+  machine: Machine | null,
+  status?: { readonly hostOffline?: true | undefined } | undefined,
+): boolean {
+  if (status?.hostOffline === true) return true;
   return machine?.kind === "paired" && machine.status === "offline";
 }

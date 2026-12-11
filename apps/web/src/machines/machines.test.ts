@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ExecutionHost } from "@armadra/shared";
 
 import {
+  type Machine,
   machineOfNode,
   machinesOf,
   nodeHostId,
@@ -130,5 +131,20 @@ describe("nodeHostId / machineOfNode", () => {
         status: "offline",
       }),
     ).toBe(false);
+  });
+
+  it("优先读节点状态里的 hostOffline，没有时回落到机器连接状态", () => {
+    const online = machineOfNode({ host: { hostId: PAIRED } }, machines);
+    expect(nodeHostOffline(online, { hostOffline: true })).toBe(true);
+    expect(nodeHostOffline(null, { hostOffline: true })).toBe(true);
+    expect(nodeHostOffline(online, {})).toBe(false);
+    const down: Machine = {
+      hostId: PAIRED,
+      name: "x",
+      kind: "paired",
+      status: "offline",
+    };
+    expect(nodeHostOffline(down, undefined)).toBe(true);
+    expect(nodeHostOffline(down, {})).toBe(true);
   });
 });
