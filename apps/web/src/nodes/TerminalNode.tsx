@@ -64,6 +64,14 @@ import { StalledBadge } from "./StalledBadge";
 import { MemoryBadge, MemoryMenuLabel } from "@/panels/resources/MemoryBadge";
 import { openHandoff } from "@/agent/handoff/handoff-targets";
 import { useSshHosts } from "@/panels/settings/ssh-hosts";
+import { HostOfflineCover } from "@/machines/HostOfflineCover";
+import { MachineChip } from "@/machines/MachineChip";
+import {
+  machineOfNode,
+  nodeHostId,
+  nodeHostOffline,
+} from "@/machines/machines";
+import { useMachines } from "@/machines/use-machines";
 import { GithubReferenceBadge } from "@/panels/github/GithubReferenceBadge";
 import { NodeShell, type NodeShellProps } from "./NodeShell";
 import { NodeStatusPopover } from "./NodeStatusPopover";
@@ -126,6 +134,10 @@ export function TerminalNode({ id, node, selected, collapsed }: NodeBodyProps) {
     ? (hosts.find((host) => host.id === data.ssh?.hostId)?.name ??
       data.ssh.hostId)
     : null;
+  // 节点在别的机器上：头部标机器；那台机器掉线时节点体盖「主机离线」。
+  const machines = useMachines(nodeHostId(data) !== null);
+  const machine = machineOfNode(data, machines);
+  const hostOffline = nodeHostOffline(machine);
   const agentStatus = useAgentStatus(id);
   // 零注入（契约 §113）：没有 hook，审批答不了、画布工具与协作消息都没有。
   const bare = useBareLaunch(agent?.id);
@@ -505,8 +517,10 @@ export function TerminalNode({ id, node, selected, collapsed }: NodeBodyProps) {
    * Agent 名与 SSH 主机名挪进了 `···`：用户的原话是「只想看内存」，而那两样
    * 多数时刻只是一句重复的品牌名。
    */
+  const machineChip = machine ? <MachineChip machine={machine} /> : null;
   const headerChips = (
     <>
+      {machineChip}
       {agent && bare && (
         <Badge
           variant="outline"
@@ -819,6 +833,7 @@ export function TerminalNode({ id, node, selected, collapsed }: NodeBodyProps) {
         headerChips={
           simple ? (
             <>
+              {machineChip}
               {awaitingDriver}
               {bareApproval}
               {questionButton}
@@ -848,7 +863,7 @@ export function TerminalNode({ id, node, selected, collapsed }: NodeBodyProps) {
         {/* 换驱动时节点体淡入（设计系统 §5.1），尺寸不变。 */}
         <div
           key={sessionBody ? "session" : driver}
-          className="h-full w-full"
+          className="relative h-full w-full"
           data-driver={driver}
           {...(sessionBody ? { "data-body": "session" } : {})}
           style={{
@@ -879,6 +894,9 @@ export function TerminalNode({ id, node, selected, collapsed }: NodeBodyProps) {
               onFind={onFind}
             />
           )}
+          {hostOffline && machine ? (
+            <HostOfflineCover name={machine.name} />
+          ) : null}
         </div>
       </NodeShell>
     </div>
