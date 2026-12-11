@@ -41,6 +41,7 @@ import { useCompactLayout } from "@/platform/layout";
 import { IconButton } from "@/ui/icon-button";
 import { ExternalLink, X } from "lucide-react";
 import type { AgentInfo, Workspace } from "@armadra/shared";
+import { catalogListable } from "@/app/use-agents";
 import { AddMenuContent } from "@/canvas/menus/AddMenuContent";
 import {
   DropdownMenu,
@@ -237,10 +238,11 @@ function AgentsSample() {
 
 const catalogAgent = (
   name: string,
+  label: string,
   extra: Partial<AgentInfo> = {},
 ): AgentInfo => ({
   id: `acp:${name}` as AgentInfo["id"],
-  label: name,
+  label,
   color: "#5b5bd6",
   launchCmd: name,
   promptMode: "argv",
@@ -255,15 +257,23 @@ const catalogAgent = (
 
 /** 目录 Agent（契约 §145）：内置之后一个分组行，四种状态与 preview 开关。 */
 const CATALOG_SAMPLE: readonly AgentInfo[] = [
-  catalogAgent("gemini"),
-  catalogAgent("qwen", { installed: false, resolvedPath: null }),
-  catalogAgent("kimi", { stage: "preview" }),
-  catalogAgent("cursor", { stage: "preview", catalogEnabled: true }),
+  catalogAgent("gemini", "Gemini CLI"),
+  catalogAgent("qwen", "Qwen Code", { installed: false, resolvedPath: null }),
+  catalogAgent("kimi", "Kimi Code", { stage: "preview" }),
+  catalogAgent("cursor", "Cursor", { stage: "preview", catalogEnabled: true }),
+  catalogAgent("cline", "Cline"),
+  catalogAgent("kiro", "Kiro"),
 ];
 
 function AgentsCatalogSample() {
   const t = useT();
-  const states = ["ready", "installNeeded", "preview", "loginNeeded"] as const;
+  const states = [
+    "ready",
+    "installNeeded",
+    "preview",
+    "ready",
+    "ready",
+  ] as const;
   const builtin = CLI_GROUP.slice(0, 2).map(({ agent, integration }) => ({
     agent,
     state: agentState(agent, integration, "default"),
@@ -298,10 +308,9 @@ const MENU_WORKSPACE = {
 
 /** 新建菜单里的 Agent：内置在前，分隔线，目录家在后，超出一屏的收进「更多」。 */
 function AddMenuCatalogSample() {
-  const builtins = CLI_GROUP.map(({ agent }) => agent).slice(0, 4);
-  const directory = ["gemini", "qwen", "kimi", "cursor", "cline"].map((name) =>
-    catalogAgent(name),
-  );
+  const builtins = CLI_GROUP.map(({ agent }) => agent);
+  // 与设置页同一份数据，再按菜单的条件过滤（已装；preview 要已打开）。
+  const directory = CATALOG_SAMPLE.filter(catalogListable);
   const agents = [...builtins, ...directory];
   return (
     <div className="h-[760px]">
