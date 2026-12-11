@@ -78,6 +78,17 @@ export const errors: MessageModule = {
     "error.npmPackageInvalid": "包名不合法", // i18n-exempt
     "error.npmVersionMissing": "包缺少版本号", // i18n-exempt
     "error.npmVersionNotExact": "包版本要写成确切的版本号", // i18n-exempt
+    "error.host.unknown": "没有这台电脑", // i18n-exempt
+    "error.host.disabled": "这台电脑还没有用作执行主机", // i18n-exempt
+    "error.host.offline": "这台电脑不在线", // i18n-exempt
+    "error.host.outdated": "这台电脑的 Armadra 需要升级", // i18n-exempt
+    "error.host.forbidden": "这台电脑拒绝了请求", // i18n-exempt
+    "error.host.checkoutMissing": "项目在这台电脑上还没有目录", // i18n-exempt
+    "error.host.repoMismatch": "这个目录不是同一个仓库", // i18n-exempt
+    "error.host.refNotPushed": "当前提交还没有推送", // i18n-exempt
+    "error.host.refMismatch": "这台电脑上的分支与这里不一致", // i18n-exempt
+    "error.host.refUnavailable": "这台电脑取不到当前提交", // i18n-exempt
+    "error.host.worktreeConflict": "同名工作树已存在", // i18n-exempt
 
     /* 投递的拒绝码（`agent-delivery.md` §3.5）。机器码本身不翻译，这里给的是
        「发生了什么」，因为看着画布的人不该去读 core 的中文句子。 */
@@ -181,6 +192,18 @@ export const errors: MessageModule = {
     "error.npmPackageInvalid": "The package name is not valid",
     "error.npmVersionMissing": "The package has no version",
     "error.npmVersionNotExact": "The package version must be exact",
+    "error.host.unknown": "This computer is not known",
+    "error.host.disabled": "This computer is not enabled as an execution host",
+    "error.host.offline": "This computer is offline",
+    "error.host.outdated": "Armadra on this computer needs an upgrade",
+    "error.host.forbidden": "This computer refused the request",
+    "error.host.checkoutMissing": "The project has no folder on this computer",
+    "error.host.repoMismatch": "This folder is a different repository",
+    "error.host.refNotPushed": "The current commit is not pushed",
+    "error.host.refMismatch": "The branch on this computer differs from here",
+    "error.host.refUnavailable":
+      "This computer cannot fetch the current commit",
+    "error.host.worktreeConflict": "A worktree with that name already exists",
 
     "error.delivery.LOOP_DETECTED":
       "These two nodes are feeding each other — stopped",

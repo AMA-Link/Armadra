@@ -21,6 +21,7 @@ import { MachineDetail } from "@/panels/settings/pages/execution-hosts/MachineDe
 import { MachinesTable } from "@/panels/settings/pages/execution-hosts/MachinesTable";
 import { PairedMachines } from "@/panels/settings/pages/execution-hosts/PairedMachines";
 import { PAIRED_FLEET } from "../fixtures/machines";
+import { MachinesCanvasSamples } from "./machines-canvas";
 import { integrationKey } from "@/panels/settings/pages/integration/use-integration";
 import { CLI_GROUP, FLEET, idleJob } from "../fixtures/integration";
 import {
@@ -289,6 +290,11 @@ export default function IntegrationSection() {
               onResync={noop}
             />
           </div>
+        </Sample>
+      </div>
+      <div className="flex min-w-0 flex-col gap-6 lg:col-span-2">
+        <Sample caption={t("machines.showcase.canvas")}>
+          <MachinesCanvasSamples />
         </Sample>
       </div>
       <ForgeSamples />

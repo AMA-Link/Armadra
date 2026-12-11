@@ -53,6 +53,7 @@ import { beginCoalesce, endCoalesce } from "../../store/canvas/history";
 import { layoutDirection } from "../layout-direction";
 import { featureEnabled, type FeatureFlag } from "../../lib/features";
 import { openAgentMore } from "./agent-more";
+import type { MachineLaunch } from "../../machines/launch";
 
 /**
  * 新建菜单（§13.3）。
@@ -229,6 +230,8 @@ export function createAgentNode(
   agent: AgentInfo,
   t: Translate,
   attach?: { sessionId: string; cwd?: string },
+  /** 落在另一台机器上：节点数据带 `host`（或 `ssh`）与那台机器上的目录（契约 §152.3）。 */
+  launch?: MachineLaunch,
 ): void {
   const wanted = usePreferencesStore.getState().defaultPermissionMode;
   const supported = supportedPermissionModes(
@@ -247,6 +250,7 @@ export function createAgentNode(
     data: {
       kind: "terminal",
       ...(attach?.cwd === undefined ? {} : { cwd: attach.cwd }),
+      ...(launch ?? {}),
       agent: {
         id: agent.id,
         ...(permissionMode !== "default" ? { permissionMode } : {}),
@@ -262,6 +266,17 @@ export function createAgentNode(
           : { driver: "acp" as const, sessionId: attach.sessionId }),
       },
     },
+  });
+}
+
+/** 另一台机器上的终端：节点数据带机器与那台机器上的目录。 */
+export function createMachineTerminal(
+  context: AddMenuContext,
+  launch: MachineLaunch,
+): void {
+  create(context, "terminal", {
+    position: nodeDropPosition("terminal", { anchor: context.position }),
+    data: { kind: "terminal", ...launch },
   });
 }
 

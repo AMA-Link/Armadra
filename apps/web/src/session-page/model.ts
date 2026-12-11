@@ -12,6 +12,7 @@ import {
   type SessionRow,
 } from "@/agent/sessions";
 import { displayNameOf } from "@/canvas/supervision";
+import { nodeHostId } from "@/machines/machines";
 import type { StartingSession } from "./store";
 
 /** 会话页里的一条：一个带 Agent 的终端节点，不论它在画布上还是会话板上。 */
@@ -217,6 +218,46 @@ export function filterTree(
     nodes.flatMap((node) => {
       const children = walk(node.children);
       return hit(node.item) || children.length > 0
+        ? [{ item: node.item, children }]
+        : [];
+    });
+  return walk(tree);
+}
+
+/** 机器筛选：全部、本机，或一台机器的 id。 */
+export const MACHINE_ALL = "all";
+export const MACHINE_LOCAL = "local";
+
+/** 会话在哪台机器上；本机是空串。 */
+export function itemHostId(item: AgentSessionItem): string {
+  return nodeHostId(item.data) ?? "";
+}
+
+/** 列表里出现过的非本机机器（按首次出现的次序）。 */
+export function hostsInTree(tree: readonly AgentSessionNode[]): string[] {
+  const seen = new Set<string>();
+  const walk = (nodes: readonly AgentSessionNode[]) => {
+    for (const node of nodes) {
+      const hostId = itemHostId(node.item);
+      if (hostId !== "") seen.add(hostId);
+      walk(node.children);
+    }
+  };
+  walk(tree);
+  return [...seen];
+}
+
+/** 按机器筛选：命中的会话保留，命中会话的上级一并保留（同文字过滤）。 */
+export function filterByMachine(
+  tree: readonly AgentSessionNode[],
+  machine: string,
+): AgentSessionNode[] {
+  if (machine === MACHINE_ALL) return [...tree];
+  const want = machine === MACHINE_LOCAL ? "" : machine;
+  const walk = (nodes: readonly AgentSessionNode[]): AgentSessionNode[] =>
+    nodes.flatMap((node) => {
+      const children = walk(node.children);
+      return itemHostId(node.item) === want || children.length > 0
         ? [{ item: node.item, children }]
         : [];
     });

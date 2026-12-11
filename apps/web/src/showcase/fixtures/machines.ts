@@ -1,3 +1,7 @@
+import type { HostCheckout } from "@/api/settings";
+import type { CheckoutApi } from "@/machines/CheckoutDialog";
+import { type Machine, machinesOf } from "@/machines/machines";
+import type { ExecutionHost } from "@armadra/shared";
 import type { PairedMachine } from "@/panels/settings/pages/execution-hosts/paired";
 
 /** 「机器」分区的假数据：三台配对电脑各一种状态，外加一台没开的。 */
@@ -65,3 +69,66 @@ export const PAIRED_FLEET: PairedMachine[] = [
     health: [],
   },
 ];
+
+/** 画布上选机器与机器标识的假数据（W7b）：执行主机表里的三台配对电脑，名字与上面一致。 */
+export const CANVAS_HOSTS: ExecutionHost[] = [
+  {
+    executionHostId: "p-a1",
+    name: "Studio PC",
+    kind: "paired",
+    enabled: true,
+    platform: "win32",
+    online: true,
+    workerConfigured: true,
+    workspaceCount: 0,
+  },
+  {
+    executionHostId: "p-a2",
+    name: "Office Mac",
+    kind: "paired",
+    enabled: true,
+    platform: "darwin",
+    online: true,
+    workerConfigured: true,
+    workspaceCount: 0,
+    worker: {
+      version: "0.26.1",
+      capabilities: [],
+      outdated: true,
+      connected: true,
+      checkedAt: "2026-12-11T09:00:00.000Z",
+    },
+  },
+  {
+    executionHostId: "p-a3",
+    name: "Lab Linux",
+    kind: "paired",
+    enabled: true,
+    platform: "linux",
+    online: false,
+    workerConfigured: true,
+    workspaceCount: 0,
+  },
+];
+
+export const CANVAS_MACHINES: Machine[] = machinesOf(CANVAS_HOSTS);
+
+const CHECKOUT: HostCheckout = {
+  workspaceId: "showcase",
+  hostId: "p-a1",
+  rootPath: "C:\\src\\armadra",
+  repoKey: "github.com/ama-link/armadra",
+  updatedAtMs: 1_765_000_000_000,
+};
+
+/** 检出对话框的假接口：已登记、就绪。 */
+export const FAKE_CHECKOUT_API: CheckoutApi = {
+  hostCheckout: async () => CHECKOUT,
+  registerHostCheckout: async () => CHECKOUT,
+  removeHostCheckout: async () => true,
+  hostReadiness: async () => ({
+    ok: true,
+    ref: { branch: "main", commit: "c1d2e3f", pushed: true },
+    fetchNeeded: false,
+  }),
+};

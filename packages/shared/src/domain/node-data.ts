@@ -225,6 +225,23 @@ export const sshTargetSchema = lazySchema(() =>
   }),
 );
 
+/**
+ * The paired computer a terminal node runs on (contract §152.3): `hostId` is
+ * `p-<sourceId>`; `ref` is the branch and commit the dispatch was checked
+ * against. Absent means the local machine (or `ssh`).
+ */
+export const pairedHostTargetSchema = lazySchema(() =>
+  z.object({
+    hostId: z.string().min(1).max(64),
+    ref: z
+      .object({
+        branch: z.string().max(512),
+        commit: z.string().max(64),
+      })
+      .optional(),
+  }),
+);
+
 export const terminalNodeDataSchema = lazySchema(() =>
   z.object({
     kind: z.literal("terminal"),
@@ -235,6 +252,7 @@ export const terminalNodeDataSchema = lazySchema(() =>
     cwd: z.string().max(4_000).optional(),
     shell: z.string().max(1_024).optional(),
     ssh: sshTargetSchema.optional(),
+    host: pairedHostTargetSchema.optional(),
     agent: terminalAgentSchema.optional(),
     lastExitCode: z.number().int().nullable().optional(),
   }),
@@ -556,6 +574,7 @@ export type AgentDriver = (typeof AGENT_DRIVERS)[number];
 export type AgentView = (typeof AGENT_VIEWS)[number];
 export type ContentSource = z.infer<typeof contentSourceSchema>;
 export type SshTarget = z.infer<typeof sshTargetSchema>;
+export type PairedHostTarget = z.infer<typeof pairedHostTargetSchema>;
 export type PendingLaunch = z.infer<typeof pendingLaunchSchema>;
 export type CanvasNodeData = z.infer<typeof canvasNodeDataSchema>;
 export type TerminalNodeData = z.infer<typeof terminalNodeDataSchema>;

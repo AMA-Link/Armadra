@@ -19,6 +19,8 @@ import { buildAddMenu, buildSpawnItems, type AddMenuContext } from "./add-menu";
 import { useDefaultDriverSync } from "@/acp/driver";
 import { usePrestartOnOpen } from "@/acp/api";
 import { useSimpleMode, visibleAddMenu } from "@/acp/simple-mode";
+import { useMachines } from "@/machines/use-machines";
+import { MachineMenu } from "@/machines/MachineMenu";
 
 /**
  * 把 `buildAddMenu` 的规格渲染成 Radix 菜单项（§13.3）。
@@ -59,6 +61,7 @@ export function AddMenuContent({ ctx, kind, spawnFrom }: AddMenuContentProps) {
   // 两样都影响菜单：缺省驱动决定 Agent 项写什么，简洁模式决定留哪几项。
   const driver = useDefaultDriverSync();
   const simple = useSimpleMode();
+  const machines = useMachines(!spawnFrom);
   usePrestartOnOpen(ctx.agents);
   const items = React.useMemo(
     () =>
@@ -85,6 +88,9 @@ export function AddMenuContent({ ctx, kind, spawnFrom }: AddMenuContentProps) {
   const Shortcut =
     kind === "context" ? ContextMenuShortcut : DropdownMenuShortcut;
 
+  // 机器选择排在 Agent 与 SSH 组之后、内容组之前。
+  const machineAt = items.findIndex((item) => item.group === "content");
+
   return (
     <>
       {spawnFrom ? (
@@ -101,6 +107,12 @@ export function AddMenuContent({ ctx, kind, spawnFrom }: AddMenuContentProps) {
         const newGroup = previous !== item.group;
         return (
           <React.Fragment key={item.id}>
+            {index === machineAt && !spawnFrom && machines.length > 0 ? (
+              <>
+                {previous ? <Separator /> : null}
+                <MachineMenu ctx={ctx} machines={machines} kind={kind} />
+              </>
+            ) : null}
             {(newGroup && previous) || item.divider ? <Separator /> : null}
             {newGroup && !spawnFrom ? (
               <Label className="px-2.5 pt-1.5 pb-1 text-caption font-medium text-muted-foreground">
