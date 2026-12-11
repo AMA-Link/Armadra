@@ -5,6 +5,7 @@ import { loadNode, loadSession, type NodeRef } from "../collab/nodes";
 import { pendingFor } from "../collab/send-queue";
 import type { CollabContext } from "../collab/service";
 import { getAgentStatus } from "../agent/status";
+import { nodeCapability } from "../agent/node-capability";
 import { ControllerError } from "../controller/errors";
 import {
   ownsNode,
@@ -15,6 +16,12 @@ import { scopedPath } from "../controller/paths";
 import { getWorkspace } from "../workspaces/table";
 import { launchLine } from "../dependencies/launch";
 import { occupied } from "./store";
+
+/**
+ * 运行关联允许的 Agent（显式允许表，契约 §123 的补充）。能力位只回答「这个节点此刻
+ * 提交能不能和回合对上」，不等于「完成判定已按这家写好」，所以名单与能力位两个条件都要。
+ */
+export const RUN_AGENTS: readonly string[] = ["codex", "claude", "grok"];
 
 export interface FrozenConfig {
   node: NodeRef;
@@ -107,7 +114,16 @@ export function validateRun(
       node.nodeType !== "terminal" ||
       !node.agentId ||
       node.data.ssh ||
-      !["codex", "claude"].includes(node.agentId)
+      !RUN_AGENTS.includes(node.agentId) ||
+      nodeCapability(
+        {
+          database,
+          settings: collab.settings,
+          terminals: collab.terminals,
+        },
+        node,
+        "structuredInputAck",
+      ) !== undefined
     )
       throw new ControllerError(
         "completion_adapter_unavailable",

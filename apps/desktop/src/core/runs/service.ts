@@ -40,7 +40,12 @@ import {
 } from "./store";
 import { promptDigest, reportsAfter, sourceRevision } from "./reports";
 import { setRunDeliveryBridge, type RunDeliveryBridge } from "./registry";
-import { validateRun, type AgentRunProbe, type FrozenConfig } from "./validate";
+import {
+  RUN_AGENTS,
+  validateRun,
+  type AgentRunProbe,
+  type FrozenConfig,
+} from "./validate";
 
 export interface RunServiceOptions {
   /** Deterministic failure injection for embedded tests; no remote control surface. */
@@ -239,7 +244,7 @@ export class RunService implements RunDeliveryBridge {
       }).find((row) => row.id === agentId);
     return {
       installed: row?.installed === true,
-      trustedCompletion: ["codex", "claude"].includes(agentId),
+      trustedCompletion: RUN_AGENTS.includes(agentId),
     };
   }
   start(

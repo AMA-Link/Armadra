@@ -35,6 +35,7 @@ const SESSION = "mine";
 let home: string;
 let timers: FakeTimers;
 let reports: AgentEvent[];
+let options: unknown[];
 
 const eventsPath = () =>
   join(home, "sessions", encodeCwd(CWD), SESSION, "events.jsonl");
@@ -80,8 +81,9 @@ function open() {
     remote: () => false,
     env: () => undefined,
     screen: async () => undefined,
-    report: (event) => {
+    report: (event, opts) => {
       reports.push({ ...event });
+      options.push(opts);
       return true;
     },
     timers,
@@ -104,6 +106,7 @@ beforeEach(() => {
   home = tempDir("armadra-grok-ack-");
   timers = new FakeTimers(Date.parse("2026-12-11T08:00:00Z"));
   reports = [];
+  options = [];
   resetSubmitConfirms();
   writeFileSync(
     join(home, "active_sessions.json"),
@@ -200,6 +203,60 @@ describe("读取槽的提交对账", () => {
     deliver("q1", "做 A");
     slot.poke?.();
     expect(submitConfirms().size()).toBe(1);
+    slot.stop();
+  });
+
+  it("运行关联：新一轮的上报带终端绑定请求与提示正文，chunk 后到则压住再放", () => {
+    const slot = open();
+    slot.start();
+    appendFileSync(eventsPath(), turnStarted(0));
+    slot.poke?.();
+    expect(reports.filter((e) => e.kind === "state")).toEqual([]);
+    appendFileSync(updatesPath(), prompt("做 ", 0));
+    appendFileSync(updatesPath(), prompt("A", 0));
+    slot.poke?.();
+    const states = reports.filter((e) => e.kind === "state");
+    expect(states.map((e) => [e.state, e.newTurn, e.sessionId])).toEqual([
+      ["working", true, SESSION],
+    ]);
+    const at = reports.indexOf(states[0]!);
+    expect(options[at]).toEqual({
+      rawPayload: { prompt: "做 A" },
+      bind: true,
+    });
+    slot.stop();
+  });
+
+  it("运行关联：updates.jsonl 读得了而这一轮始终没有 chunk：压满期限后照常放行", () => {
+    const slot = open();
+    slot.start();
+    appendFileSync(eventsPath(), turnStarted(0));
+    slot.poke?.();
+    timers.advance(1_000);
+    slot.poke?.();
+    expect(reports.filter((e) => e.kind === "state")).toEqual([]);
+    timers.advance(1_001);
+    slot.poke?.();
+    const states = reports.filter((e) => e.kind === "state");
+    expect(states.map((e) => e.state)).toEqual(["working"]);
+    expect(options[reports.indexOf(states[0]!)]).toEqual({ bind: true });
+    slot.stop();
+  });
+
+  it("运行关联：回合结束的 done 也带终端绑定请求", () => {
+    const slot = open();
+    slot.start();
+    appendFileSync(updatesPath(), prompt("做 A", 0));
+    appendFileSync(eventsPath(), turnStarted(0));
+    slot.poke?.();
+    appendFileSync(
+      eventsPath(),
+      `${JSON.stringify({ ts: new Date(timers.now()).toISOString(), type: "turn_ended", turn_number: 0, reason: "end_turn" })}\n`,
+    );
+    slot.poke?.();
+    const at = reports.findIndex((e) => e.state === "done");
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(options[at]).toEqual({ bind: true });
     slot.stop();
   });
 });

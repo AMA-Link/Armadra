@@ -83,6 +83,8 @@ import {
  */
 
 /** How long a permission request must stay open before it counts as waiting. */
+const PROMPT_WAIT_MS = 2_000;
+
 export const PERMISSION_GRACE_MS = 300;
 const POLL_MS = 1_000;
 const REPLAY_BYTES = 2 * 1024 * 1024;
@@ -736,6 +738,10 @@ class GrokSlot implements StateSlot {
   private readonly cardTries = new Map<string, number>();
   /** 一次建记录正在进行（抓屏是异步的）。 */
   private cardBusy = false;
+  /** 新一轮上报在等提示正文的起点（毫秒）。 */
+  private promptWaitSince: number | undefined;
+  /** 上一次读取时两个会话文件都读得了（读不了就没有正文可等，不压）。 */
+  private ackReady = false;
   private unregisterCards: (() => void) | undefined;
   /** 提交对账（契约 §123 的补充）：登记的窗口取 §131 确认窗口的一半，上限 10 秒。 */
   private readonly feed = new GrokAckFeed(undefined, () =>
@@ -858,6 +864,7 @@ class GrokSlot implements StateSlot {
     }));
     const { ready, lapsed } = this.feed.poll(sessions, this.deps.now());
     for (const id of lapsed) submitConfirms().ackLapsed(id);
+    this.ackReady = ready;
     markNodeAckReady(this.context.nodeId, ready);
   }
 
@@ -1186,10 +1193,28 @@ class GrokSlot implements StateSlot {
     // closing lowers the sum, a new one raises it from nothing).
     let freshTurn = before === undefined;
     for (const id of ids) {
-      const turns = turnsOf(id);
-      if (turns > (this.seenTurns.get(id) ?? 0)) freshTurn = true;
-      this.seenTurns.set(id, turns);
+      if (turnsOf(id) > (this.seenTurns.get(id) ?? 0)) freshTurn = true;
     }
+    // 运行关联要这一轮的提示正文算 `promptHash`。两个文件落盘先后不定，chunk 还没
+    // 到就先压住这条上报（什么都不记，下一次读取重判）；压得太久（没有 chunk 的
+    // 回合）照常放行，运行那边会判 `completion_unknown`。
+    let prompt: string | undefined;
+    if (
+      next.state === "working" &&
+      freshTurn &&
+      this.current !== undefined &&
+      this.ackReady &&
+      settles === undefined
+    ) {
+      prompt = this.feed.ack.latestPrompt(this.current);
+      if (prompt === undefined) {
+        const now = this.deps.now();
+        this.promptWaitSince ??= now;
+        if (now - this.promptWaitSince < PROMPT_WAIT_MS) return;
+      }
+    }
+    this.promptWaitSince = undefined;
+    for (const id of ids) this.seenTurns.set(id, turnsOf(id));
     this.last = { state: key, turns: turnsKey, asking };
     const event: AgentEvent =
       next.state === "waiting"
@@ -1221,7 +1246,13 @@ class GrokSlot implements StateSlot {
       }
     }
     if (settles !== undefined) event.settlesApproval = settles;
-    this.send(event);
+    // 状态上报带终端绑定，运行关联才收得到；新一轮另带提示正文（只在内存里算摘要）。
+    this.send(
+      event,
+      undefined,
+      prompt === undefined ? undefined : { prompt },
+      true,
+    );
   }
 
   /**
@@ -1419,12 +1450,17 @@ class GrokSlot implements StateSlot {
     event: AgentEvent,
     sessionId?: string,
     rawPayload?: unknown,
+    bind = false,
   ): void {
     event.stateSource = STATE_SOURCE_TRANSCRIPT;
     if (sessionId !== undefined) event.sessionId = sessionId;
     this.context.report(
       event,
-      rawPayload === undefined ? undefined : { rawPayload },
+      rawPayload === undefined
+        ? bind
+          ? { bind: true }
+          : undefined
+        : { rawPayload, ...(bind ? { bind: true } : {}) },
     );
   }
 }

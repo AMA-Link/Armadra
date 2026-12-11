@@ -117,6 +117,18 @@ export class GrokAck {
     this.match(sessionId, promptIndex);
   }
 
+  /**
+   * 这个会话见过的最新回合的提示正文（运行关联用来算 `promptHash`）。回合没开始、
+   * 还没有 chunk、超限放弃时答 `undefined`。只在内存里取，不进库不进日志。
+   */
+  latestPrompt(sessionId: string): string | undefined {
+    const index = this.maxTurn.get(sessionId);
+    if (index === undefined) return undefined;
+    const turn = this.turns.get(sessionId)?.get(index);
+    if (turn === undefined || !turn.started || turn.oversize) return undefined;
+    return turn.chunks.length === 0 ? undefined : turn.chunks.join("");
+  }
+
   /** 文件被截断或换了 inode：游标归零，未确认的登记全丢，不确认。 */
   reset(sessionId: string): void {
     this.turns.delete(sessionId);

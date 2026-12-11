@@ -78,8 +78,8 @@ export const AGENT_STATE_SOURCES = [
  * 守着没有人绕开它。三档：
  *   * {@link stateSourceIsReported}：上报级——`hook`、`extension`、`acp`。能满足
  *     空闲门、能当休眠与投递的依据；
- *   * {@link stateSourceIsRunReport}：能进运行关联报告的上报——只有带终端绑定、
- *     验过节点令牌的 `hook` 与 `extension`（`acp` 不经这条路）；
+ *   * {@link stateSourceIsRunReport}：能进运行关联报告的上报——带终端绑定、
+ *     验过节点令牌的 `hook`、`extension`，以及 grok 对账器核对过的 `transcript`（`acp` 不经这条路）；
  *   * {@link stateSourceIsObserved}：观察级——`observed`，只是猜测，仅用于显示。
  */
 export const REPORTED_STATE_SOURCES = [
@@ -88,7 +88,11 @@ export const REPORTED_STATE_SOURCES = [
   "acp",
   "transcript",
 ] as const;
-export const RUN_REPORT_STATE_SOURCES = ["hook", "extension"] as const;
+export const RUN_REPORT_STATE_SOURCES = [
+  "hook",
+  "extension",
+  "transcript",
+] as const;
 
 export function stateSourceIsReported(
   source: string | null | undefined,
