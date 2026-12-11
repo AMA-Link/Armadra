@@ -7520,4 +7520,4 @@ Worker 能力 `remote.integration.v3`（`core/remote/capabilities.ts::INTEGRATIO
 
 ### 152.7 留给 W5b（`task(host=…)`）与后续
 
-ama 的 `task` 工具以 `host`（机器名）与 `at`（起点）两个参数映射到 `--host` / `--at`，其余、答复与拒绝码原样沿用本节，不另开动词。`worktree` 在 `host` 给出时只认名字。未做：Windows 目标机的真机验收；经中继（非局域网）的跨机路径；发起者在别的机器上时「已推送」的精确判断；`--resume` 跨机。
+ama 的 `task` 工具以 `host`（机器名）与 `at`（起点）两个参数映射到 `--host` / `--at`，其余、答复与拒绝码原样沿用本节，不另开动词。`worktree` 在 `host` 给出时只认名字。runner 一侧（`agent-host/ama/runners.ts`，W5b）照传：`host` / `at` 去空白后原样成为 `--host` / `--at`，没有 `host` 时不传 `at`；给了非 `local` 的 `host` 时不传 ama 的 `cwd`（派发者机器上的路径在目标机上没有意义，由目标机 Worker 定根）；拒绝码与 `message` 原样作为错误文本（`<message> (<code>)`）交给 ama，其中 `resume_unsupported` 在跨机时不再被当作可丢弃的参数重试。未做：Windows 目标机的真机验收；经中继（非局域网）的跨机路径；发起者在别的机器上时「已推送」的精确判断；`--resume` 跨机。

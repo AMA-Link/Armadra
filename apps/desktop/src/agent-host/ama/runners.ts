@@ -140,6 +140,24 @@ function forkArgs(request: SubagentRunRequest): Record<string, JsonValue> {
   return typeof fork === "string" && fork !== "" ? { fork } : {};
 }
 
+/**
+ * Cross-machine dispatch (contract §152.7): ama's `task(host=, at=)` becomes
+ * `open-agent --host --at`, verbatim. The machine name and the start point are
+ * the core's to resolve; every refusal (`host_offline`, `checkout_missing`, …)
+ * goes back to ama as the core worded it. `at` without `host` is not sent: the
+ * core would turn it down, and ama's own `task` already refuses that.
+ * Probing, like the fields above: an older ama has neither field.
+ */
+function hostArgs(request: SubagentRunRequest): Record<string, JsonValue> {
+  const present = request as { readonly host?: unknown; readonly at?: unknown };
+  const text = (value: unknown): string =>
+    typeof value === "string" ? value.trim() : "";
+  const host = text(present.host);
+  if (host === "") return {};
+  const at = text(present.at);
+  return { host, ...(at === "" ? {} : { at }) };
+}
+
 /** ama's permission mode → the canvas CLI's (§5.3's table). */
 export function canvasMode(mode: PermissionMode): string {
   switch (mode) {
@@ -425,7 +443,11 @@ function droppable(
   code: string,
   mode: string,
   present: Record<string, JsonValue>,
+  remote = false,
 ): string | undefined {
+  // On another machine the session file is not there (§152.2): the refusal is
+  // ama's to see, not something to start fresh over.
+  if (remote && code === "resume_unsupported") return undefined;
   const name =
     code === "permission_mode_unsupported" && mode !== "plan"
       ? "permission-mode"
@@ -470,7 +492,11 @@ export function canvasRunner(agentId: string, deps: RunnerDeps): HostRunner {
         ...(request.model === undefined ? {} : { model: request.model }),
         ...tierArg(request),
         ...deliveryArgs(request),
+        ...hostArgs(request),
       };
+      // A directory of the dispatcher's machine means nothing on another one:
+      // the target machine's worker picks the root (§152.2).
+      const remote = args.host !== undefined && args.host !== "local";
       const mode = canvasMode(request.mode);
       // What the core may turn down, each with its own code; dropping one is
       // never wider than keeping it (§5.3).
@@ -480,6 +506,7 @@ export function canvasRunner(agentId: string, deps: RunnerDeps): HostRunner {
         // `--worktree` 互斥）。
         ...(request.cwd === undefined ||
         request.cwd === "" ||
+        remote ||
         args.worktree === "auto"
           ? {}
           : { cwd: request.cwd }),
@@ -490,7 +517,7 @@ export function canvasRunner(agentId: string, deps: RunnerDeps): HostRunner {
       let answer = await deps.control("open-agent", { ...args, ...optional });
       for (;;) {
         if (answer.kind !== "refused") break;
-        const dropped = droppable(answer.code, mode, optional);
+        const dropped = droppable(answer.code, mode, optional, remote);
         if (dropped === undefined) break;
         deps.log("info", `${agentId}: ${FALLBACK_NOTES[dropped]}`);
         delete optional[dropped];
