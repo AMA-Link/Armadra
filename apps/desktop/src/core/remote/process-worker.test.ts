@@ -412,7 +412,10 @@ describe("proc.probe", () => {
         programs: [{ program: "fakecli" }, { program: "nothing-here" }],
       })) as {
         platform: string;
-        programs: Record<string, { path: string | null; version: string | null }>;
+        programs: Record<
+          string,
+          { path: string | null; version: string | null }
+        >;
       };
       expect(answer.platform).toBe(process.platform);
       expect(answer.programs.fakecli?.path).toBe(join(bin, "fakecli"));
