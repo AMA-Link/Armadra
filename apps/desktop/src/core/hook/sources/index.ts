@@ -12,6 +12,10 @@ import { type GrokDeps, grokSlotProvider, realGrokDeps } from "./grok-events";
  * where the slot found the record unreadable (`unbound`) — the delivery gate
  * then takes the observed path instead of waiting for a first report that cannot
  * come. Contract §123.
+ *
+ * The same slot also reconciles deliveries to turns (`grok-ack.ts`, §123 / §131.2a):
+ * it registers itself as the node's delivery watcher while it runs, so nothing else
+ * needs installing here.
  */
 export function installCoreStateSources(
   deps: GrokDeps = realGrokDeps,
