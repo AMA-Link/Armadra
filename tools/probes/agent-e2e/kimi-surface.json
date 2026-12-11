@@ -1,0 +1,22 @@
+{
+  "measuredWith": "2.10.0",
+  "agentName": "Kimi Code CLI",
+  "protocolVersion": 1,
+  "loadSession": true,
+  "sessionCapabilities": [
+    "additionalDirectories",
+    "close",
+    "delete",
+    "fork",
+    "list",
+    "resume"
+  ],
+  "promptCapabilities": ["audio", "embeddedContext", "image"],
+  "mcpCapabilities": ["http", "sse"],
+  "authMethods": [
+    {
+      "id": "login",
+      "type": "agent"
+    }
+  ]
+}
