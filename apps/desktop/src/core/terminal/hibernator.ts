@@ -237,7 +237,9 @@ export class Hibernator {
       agentId,
       resumable,
       providerSessionId: status?.sessionId,
-      remote: record.spec.sshHostId !== undefined,
+      remote:
+        record.spec.sshHostId !== undefined ||
+        record.spec.workerHostId !== undefined,
       state: status?.state,
       stateSource: status?.stateSource,
       attachedSockets: attached,

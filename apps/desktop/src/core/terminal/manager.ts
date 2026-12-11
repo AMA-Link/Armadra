@@ -77,7 +77,7 @@ import {
 import { destroyRowBackend, reapPersistent } from "./reap";
 import { LimitGate } from "./limits";
 import { insertSessionRow } from "./session-row";
-import { sshHostOfNode } from "./ssh-host";
+import { nodeHostOfNode } from "./node-host";
 import { type ObservedActivity } from "../agent/target-state";
 import {
   DriveBook,
@@ -308,7 +308,10 @@ export class TerminalManager {
     // 接回的 SSH 会话没有创建时的请求可查，主机取自节点数据（`data.ssh.hostId`），
     // 否则 `isRemote` 与休眠的「remote」挡板都会把它当本机会话。
     const ownerNode = (row.owner_node_id as string | null) ?? null;
-    const sshHostId = sshHostOfNode(this.database, ownerNode);
+    const remoteHost = nodeHostOfNode(this.database, ownerNode);
+    const sshHostId = remoteHost.kind === "ssh" ? remoteHost.hostId : undefined;
+    const workerHostId =
+      remoteHost.kind === "paired" ? remoteHost.hostId : undefined;
     this.remember({
       id,
       key,
@@ -338,6 +341,7 @@ export class TerminalManager {
         env: [],
         size: { cols: DEFAULT_COLS, rows: DEFAULT_ROWS },
         ...(sshHostId === undefined ? {} : { sshHostId }),
+        ...(workerHostId === undefined ? {} : { workerHostId }),
       },
     });
   }
@@ -400,8 +404,14 @@ export class TerminalManager {
         ...(request.sshHostId === undefined
           ? {}
           : { sshHostId: request.sshHostId }),
+        ...(request.workerHostId === undefined
+          ? {}
+          : { workerHostId: request.workerHostId }),
       };
-      const kind = request.backend ?? this.effective;
+      const kind: BackendKind =
+        request.workerHostId !== undefined
+          ? "worker"
+          : (request.backend ?? this.effective);
       const handle = await this.backend(kind).create(spec);
 
       const createdAt = this.now();
@@ -979,7 +989,8 @@ export class TerminalManager {
 
   /** 这个会话跑在 SSH 主机上（读不到本机文件的那一种）；不认识的会话答 `false`。 */
   isRemote(sessionId: string): boolean {
-    return this.records.get(sessionId)?.spec.sshHostId !== undefined;
+    const spec = this.records.get(sessionId)?.spec;
+    return spec?.sshHostId !== undefined || spec?.workerHostId !== undefined;
   }
 
   observedActivity(sessionId: string): ObservedActivity | undefined {

@@ -8,6 +8,7 @@
  * 下一代，用 CLI 自己的会话 id 接回，接不回就新开并如实答 `resumed: false`。
  */
 
+import { hostKindOf } from "../terminal/node-host";
 import type { DatabaseSync } from "node:sqlite";
 
 import { MAX_ACP_ATTACHMENTS } from "@armadra/shared";
@@ -319,6 +320,16 @@ function agentOf(node: { readonly data: Record<string, unknown> }) {
   return agent !== null && typeof agent === "object"
     ? (agent as Record<string, unknown>)
     : {};
+}
+
+/** 终端侧起在这台远端主机上要带的请求字段：SSH 主机经 `ssh`，配对主机经 `worker` 后端。 */
+function terminalHostOf(
+  hostId: string | undefined,
+): { sshHostId: string } | { workerHostId: string } | Record<string, never> {
+  if (hostId === undefined) return {};
+  return hostKindOf(hostId) === "ssh"
+    ? { sshHostId: hostId }
+    : { workerHostId: hostId };
 }
 
 /** 这个节点是不是 SSH 节点（节点还没落盘时不是）。 */
@@ -1213,12 +1224,12 @@ export function installRoutes(context: CoreContext, deps: AcpRouteDeps): void {
           ? await wiring.manager.spawn({
               workspaceId: node.workspaceId,
               // 终端侧本机跑的是 `ssh`：从本机能进的目录起。
-              cwd: ssh ? context.dataDir : deps.cwdOf(cwd),
+              cwd: ssh ? (hostKindOf(sshHostId as string) === "ssh" ? context.dataDir : cwd) : deps.cwdOf(cwd),
               shell: text(node.data.shell),
               kind: "terminal",
               ownerNodeId: nodeId,
               agentId,
-              ...(sshHostId === undefined ? {} : { sshHostId }),
+              ...terminalHostOf(sshHostId),
               env,
             })
           : await wiring.manager.revive(current.id, env, {
@@ -1227,7 +1238,11 @@ export function installRoutes(context: CoreContext, deps: AcpRouteDeps): void {
               command: null,
               ...(sshHostId === undefined
                 ? {}
-                : { sshHostId, cwd: context.dataDir }),
+                : {
+                    ...terminalHostOf(sshHostId),
+                    // SSH 终端本机跑的是 `ssh`，从数据目录起；配对主机的 PTY 在目标机上，起点是那边的目录。
+                    cwd: hostKindOf(sshHostId) === "ssh" ? context.dataDir : cwd,
+                  }),
             });
       const resumable =
         provider !== undefined &&

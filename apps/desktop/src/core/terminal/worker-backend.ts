@@ -82,6 +82,49 @@ export interface WorkerBackendOptions {
   /** 启动对账要问哪些主机：库里还有未结束 `worker` 行的那些。 */
   readonly hosts?: () => readonly string[];
   readonly listTimeoutMs?: number;
+  /**
+   * 目标机上的画布注入：备好产物、节点令牌与中继，答远端终端要带的环境
+   * （`remote/integration.ts::terminal`）。给了它，`term.create` 的环境只带这份
+   * 加上不属于画布的变量——控制端本机的 `ARMADRA_*`（数据目录、端点文件）在目标机
+   * 上没有意义；没备成（不是 Agent 终端、Worker 过旧）就不带画布变量，终端照常起。
+   */
+  readonly remote?: (
+    hostId: string,
+    env: readonly (readonly [string, string])[],
+  ) => Promise<readonly (readonly [string, string])[] | undefined>;
+  readonly remoteTimeoutMs?: number;
+}
+
+const REMOTE_PREPARE_TIMEOUT_MS = 20_000;
+
+/** 环境里带给目标机的部分：准备好的画布环境，加上不是 `ARMADRA_*` 的变量。 */
+export async function workerEnvironment(
+  options: Pick<WorkerBackendOptions, "remote" | "remoteTimeoutMs">,
+  hostId: string,
+  env: readonly (readonly [string, string])[],
+): Promise<readonly (readonly [string, string])[]> {
+  const prepare = options.remote;
+  if (prepare === undefined) return env;
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(
+      () => resolve(undefined),
+      options.remoteTimeoutMs ?? REMOTE_PREPARE_TIMEOUT_MS,
+    );
+    timer.unref?.();
+  });
+  try {
+    const prepared = await Promise.race([
+      prepare(hostId, env).catch(() => undefined),
+      late,
+    ]);
+    return [
+      ...env.filter(([name]) => !name.startsWith("ARMADRA_")),
+      ...(prepared ?? []),
+    ];
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 const LIST_TIMEOUT_MS = 10_000;
@@ -180,8 +223,29 @@ const hostLost = (): TerminalError =>
   new TerminalError(404, "host_lost", "目标机上已经没有这个会话");
 
 /** 终端域装配用：启动对账只问库里还有未结束行的主机。 */
-export function createWorkerBackend(database: DatabaseSync): WorkerBackend {
-  return new WorkerBackend({ hosts: () => workerHostsInUse(database) });
+export function createWorkerBackend(
+  { database }: { readonly database: DatabaseSync },
+  /** 远端域（装配时才有）：节点终端的注入由它在目标机上备好。 */
+  domain?: () =>
+    | {
+        readonly integration: {
+          terminal(
+            hostId: string,
+            env: readonly (readonly [string, string])[],
+          ): Promise<readonly (readonly [string, string])[] | undefined>;
+        };
+      }
+    | undefined,
+): WorkerBackend {
+  return new WorkerBackend({
+    hosts: () => workerHostsInUse(database),
+    ...(domain === undefined
+      ? {}
+      : {
+          remote: async (hostId, env) =>
+            await domain()?.integration.terminal(hostId, env),
+        }),
+  });
 }
 
 export class WorkerBackend implements AdoptableBackend {
@@ -300,7 +364,9 @@ export class WorkerBackend implements AdoptableBackend {
         shell: spec.shell,
         ...(spec.command === undefined ? {} : { command: spec.command }),
         args: [...spec.args],
-        env: spec.env.map(([name, value]) => [name, value]),
+        env: (
+          await workerEnvironment(this.options, spec.workerHostId, spec.env)
+        ).map(([name, value]) => [name, value]),
         cols: spec.size.cols,
         rows: spec.size.rows,
       },

@@ -221,10 +221,17 @@ export async function reviveSession(
       ...(options.sshHostId === undefined
         ? {}
         : { sshHostId: options.sshHostId }),
+      ...(options.workerHostId === undefined
+        ? {}
+        : { workerHostId: options.workerHostId }),
     };
     // 一个 ACP 行接回来仍是 ACP，终端行仍是终端；切换驱动时调用方点名。
+    // 配对主机上的终端接回仍是 `worker` 后端（契约 §152）。
     const kind: BackendKind =
-      options.backend ?? (row.backend_kind === "acp" ? "acp" : host.effective);
+      options.workerHostId !== undefined
+        ? "worker"
+        : (options.backend ??
+          (row.backend_kind === "acp" ? "acp" : host.effective));
     const handle = await host.backend(kind).create(spec);
     host.database
       .prepare(

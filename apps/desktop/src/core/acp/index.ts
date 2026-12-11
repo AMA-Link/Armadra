@@ -97,7 +97,9 @@ import { AcpFeed } from "./feed";
 import { AcpMirror, mirrorPath } from "./mirror";
 import { installRoutes } from "./routes";
 import { AcpSession, type AcpSessionSink } from "./session";
-import { sshHostOf, startRemoteAdapter } from "./ssh";
+import { startPairedAdapter } from "./host-paired";
+import { isPairedHostId } from "../terminal/node-host";
+import { preparePairedCanvas, sshHostOf, startRemoteAdapter } from "./ssh";
 
 export {
   ACP_ADAPTERS,
@@ -730,15 +732,40 @@ class AcpRuntime {
             : undefined) ??
           workspaceRoot(database, spec.workspaceId) ??
           spec.cwd;
-        host = await startRemoteAdapter(adapter, {
-          ...common,
-          onPhase,
-          cwd: remoteCwd,
-          hostId: sshHostId,
-          dataDir,
-          remoteEnv: Object.entries(custom?.env ?? {}),
-          nodeEnv: spec.env,
-        });
+        if (isPairedHostId(sshHostId)) {
+          // 配对主机（契约 §152）：适配器经目标机 Worker 的 `proc.*` 起，没有 `ssh`
+          // 与 shell 拼接；画布注入与 SSH 同一套准备。
+          const prepared = await preparePairedCanvas(
+            adapter,
+            sshHostId,
+            spec.env,
+            dataDir,
+          );
+          host = await startPairedAdapter(adapter, {
+            ...common,
+            onPhase,
+            cwd: remoteCwd,
+            hostId: sshHostId,
+            remoteEnv: [...prepared.env, ...Object.entries(custom?.env ?? {})],
+            mcpServers: prepared.mcpServers,
+            ...(prepared.profilePath === undefined
+              ? {}
+              : { profilePath: prepared.profilePath }),
+            ...(prepared.injectionArgs === undefined
+              ? {}
+              : { injectionArgs: prepared.injectionArgs }),
+          });
+        } else {
+          host = await startRemoteAdapter(adapter, {
+            ...common,
+            onPhase,
+            cwd: remoteCwd,
+            hostId: sshHostId,
+            dataDir,
+            remoteEnv: Object.entries(custom?.env ?? {}),
+            nodeEnv: spec.env,
+          });
+        }
       } else {
         const launch = this.localLaunch(agentId) as LocalLaunch;
         const processEnv: NodeJS.ProcessEnv = { ...process.env };

@@ -21,6 +21,8 @@ import {
 } from "../collab/nodes";
 import { enqueue } from "../collab/send-queue";
 import type { CollabContext, DriveActor } from "../collab/service";
+import { workerFleet } from "../remote/fleet";
+import { nodeHostOf } from "../terminal/node-host";
 import { DomainError, uuidV7 } from "../workspaces/support";
 import type { LaunchRow } from "./store";
 
@@ -167,11 +169,9 @@ export async function launchNode(
       stringField(node.data, "cwd") ??
       workspaceRoot(database, node.workspaceId);
     if (cwd === undefined) return { kind: "failed", reason: "noWorkspace" };
-    const ssh = node.data.ssh;
-    const sshHostId =
-      ssh !== null && typeof ssh === "object"
-        ? stringField(ssh as Record<string, unknown>, "hostId")
-        : undefined;
+    const host = nodeHostOf(node.data);
+    const sshHostId = host.kind === "ssh" ? host.hostId : undefined;
+    const workerHostId = host.kind === "paired" ? host.hostId : undefined;
     try {
       if (environment.run && !environment.run.allowed())
         return { kind: "failed", reason: "run_stopped" };
@@ -182,6 +182,7 @@ export async function launchNode(
         cwd,
         shell: stringField(node.data, "shell"),
         sshHostId,
+        workerHostId,
       });
       sessionId = started.sessionId;
       generation = started.generation;
@@ -210,7 +211,7 @@ export async function launchNode(
   // 启动闸门（契约 §52）：同一份配置目录上的 Codex 一个一个起。等不到也照敲，
   // 闸门是减速带不是门禁。
   const gate = activeLaunchGate();
-  if (gate !== undefined && node.data.ssh == null) {
+  if (gate !== undefined && nodeHostOf(node.data).kind === "local") {
     const base = baseAgent(collab.settings, agentId);
     await gate.acquire({
       agentId: base,
@@ -346,12 +347,19 @@ export function launchLine(
   }
   // 写成节点终端那个 shell 的方言：已经有终端就是它实际跑的那个，否则是
   // `spawnForNode` 马上要起的那个（节点指定的，或者本机缺省的）。
-  const ssh = data.ssh !== null && typeof data.ssh === "object";
+  const host = nodeHostOf(data);
+  const ssh = host.kind !== "local";
   return canvasLaunchLine({
     settings: collab.settings,
     dataDir: collab.dataDir,
     agentId,
-    dialect: nodeDialect(sessionShell ?? stringField(data, "shell"), ssh),
+    dialect: nodeDialect(
+      sessionShell ?? stringField(data, "shell"),
+      ssh,
+      host.kind === "paired"
+        ? workerFleet().status(host.hostId)?.platform
+        : undefined,
+    ),
     ssh,
     ...(permissionMode === undefined ? {} : { permissionMode }),
     ...(model === undefined ? {} : { model }),

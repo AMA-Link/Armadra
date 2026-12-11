@@ -116,6 +116,8 @@ export interface TerminalBridge {
     readonly cwd: string;
     readonly shell?: string | undefined;
     readonly sshHostId?: string | undefined;
+    /** 配对主机（`p-<sourceId>`）：会话的 PTY 在目标机上（契约 §152）。 */
+    readonly workerHostId?: string | undefined;
   }): Promise<{
     readonly sessionId: string;
     readonly generation: number;
