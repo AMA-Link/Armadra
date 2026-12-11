@@ -44,6 +44,7 @@ import { installHookBridge } from "./hook-bridge";
 import { installLaunchGate } from "./launch-gate";
 import { clearHostLost } from "./host-presence";
 import { applyHostStatus } from "./host-status";
+import { invalidateTargetInstalls } from "./target-install";
 import {
   AdapterInstaller,
   installAdapterInstallRoutes,
@@ -290,6 +291,10 @@ export function install(context: CoreContext): CollabContext {
   };
   context.bus.on("workspace.event", ({ event }) => {
     if (event.type === "host.status") {
+      // 目标机的安装探测不跨在线 / 离线保留（契约 §155）。
+      if (typeof event.hostId === "string") {
+        invalidateTargetInstalls(event.hostId);
+      }
       if (
         typeof event.hostId === "string" &&
         typeof event.online === "boolean"

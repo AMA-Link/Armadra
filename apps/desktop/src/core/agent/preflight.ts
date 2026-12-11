@@ -14,7 +14,13 @@ import { adapterFor } from "../acp/adapters";
 import { loadNode } from "../collab/nodes";
 import { usageDomain } from "../usage";
 import { capabilityOn } from "./node-capability";
-import { storedAuth, storedDegraded, storedProbe } from "./probe";
+import {
+  type AgentProbe,
+  storedAuth,
+  storedDegraded,
+  storedProbe,
+} from "./probe";
+import type { TargetInstall } from "./target-install";
 import {
   type AgentSettings,
   baseAgent,
@@ -77,6 +83,8 @@ export interface AgentFacts {
   /** 所有仍然有效的 state 档限额，每个有会话的受限节点一条。 */
   readonly limits: readonly LimitFact[];
   readonly suspect: AgentBlockReason | null;
+  /** 装没装、版本与适配器来自这台目标机（契约 §155）；本机路径缺席。 */
+  readonly host?: { readonly id: string; readonly name: string };
 }
 
 /** 取数的口子：用例注入；缺省读这台机器。 */
@@ -94,7 +102,7 @@ export interface PreflightDeps {
  * 装没装」一律答装了，免得每个派发用例都得先摆一个假程序。要测装没装的用例经
  * {@link setPreflightDepsForTest} 显式注入。
  */
-const SKIP_PROBES_ENV = "ARMADRA_PREFLIGHT_PROBES";
+export const SKIP_PROBES_ENV = "ARMADRA_PREFLIGHT_PROBES";
 
 const realDeps: PreflightDeps = {
   installed: (settings, agentId) => {
@@ -216,20 +224,37 @@ function floorOf(
     : { installed: outdated.installed, minimum: outdated.minimum };
 }
 
+/**
+ * `target` 给了：装没装、版本与适配器程序按那台目标机的探测算（契约 §155），本机的
+ * 探测缓存与 `PATH` 不参与；Node 版本门不判（Worker 的运行时不是用户的 Node）。登录
+ * 与限额仍是控制端的事实。
+ */
 export function agentFacts(
   context: { database: DatabaseSync; settings: AgentSettings },
   agentId: string,
+  target?: TargetInstall,
 ): AgentFacts {
   const { database, settings } = context;
   const kind = agentKind(agentId);
   const entry = catalogAgent(agentId);
   const now = deps.now();
-  const installed = deps.installed(settings, agentId);
-  const probe = storedProbe(agentId);
+  const installed =
+    target === undefined ? deps.installed(settings, agentId) : target.installed;
+  const probe: AgentProbe | undefined =
+    target === undefined
+      ? storedProbe(agentId)
+      : {
+          agentId,
+          launchCmd: "",
+          version: target.version,
+          status: target.installed && target.version !== null ? "ok" : "failed",
+          probedAt: new Date(now).toISOString(),
+        };
   const version =
     probe !== undefined && probe.status === "ok" ? probe.version : null;
   const outdated = installed ? floorOf(agentId, entry, version) : null;
   const nodeOutdated =
+    target === undefined &&
     entry?.node !== undefined &&
     !versionInRange(deps.nodeVersion(), entry.node);
   const effective =
@@ -263,7 +288,12 @@ export function agentFacts(
   // ACP 驱动：要适配器程序在、版本与 Node 够。
   const adapter = adapterFor(settings, agentId);
   const acpReasons: string[] = [];
-  if (adapter === undefined || !deps.programInstalled(adapter.program)) {
+  const adapterFound =
+    adapter !== undefined &&
+    (target === undefined
+      ? deps.programInstalled(adapter.program)
+      : target.adapter);
+  if (!adapterFound) {
     acpReasons.push("acp_missing");
   }
   if (outdated !== null) acpReasons.push("cli_outdated");
@@ -348,6 +378,9 @@ export function agentFacts(
     limit: limits[0] ?? null,
     limits,
     suspect: suspects[0] ?? null,
+    ...(target === undefined
+      ? {}
+      : { host: { id: target.hostId, name: target.hostName } }),
   };
 }
 
