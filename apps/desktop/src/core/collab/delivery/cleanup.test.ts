@@ -7,7 +7,12 @@ import {
   agentFixture,
   callerFor,
 } from "../../agent/fixture";
-import { finishTask, taskRun } from "../../workflow/task-runs";
+import {
+  finishTask,
+  notifyWorkItemsOrphaned,
+  taskIdsOfCoordinators,
+  taskRun,
+} from "../../workflow/task-runs";
 import { type ControlOutcome, controlDispatcher } from "../control";
 import { resetSendLimits } from "../send-limits";
 import { resetInboxWake } from "../wake";
@@ -28,7 +33,8 @@ let fixture: AgentFixture;
 let lead: string;
 let clock: number;
 
-const DAY = 24 * 3_600_000;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 const RETENTION = DELIVERY_RETENTION_MS;
 
 function git(cwd: string, ...args: string[]): string {
@@ -114,6 +120,7 @@ function cleaner(): DeliveryCleaner {
   return new DeliveryCleaner({
     database: () => fixture.database,
     retentionMs: RETENTION,
+    orphanGraceMs: HOUR,
     now: () => clock,
   });
 }
@@ -379,6 +386,122 @@ describe("delivery cleanup", () => {
       },
     };
     expect(autoWorktreeOf(elsewhere)).toBeUndefined();
+  });
+});
+
+describe("orphan baseline refs", () => {
+  /** 协调者节点被删：账上的工作项还在，但已经没有可见行。 */
+  function dropCoordinator(): string[] {
+    const ids = taskIdsOfCoordinators(fixture.database, [lead]);
+    fixture.database.prepare("DELETE FROM nodes WHERE id = ?").run(lead);
+    return ids;
+  }
+
+  it("drops them right away when the work items go with their coordinator, keeping checkouts", async () => {
+    const { members } = await team(2);
+    const [a, b] = members as [Member, Member];
+    main("update-ref", "refs/armadra/baseline/a/nested", "HEAD");
+    const cleanerNow = cleaner();
+    cleanerNow.start();
+    try {
+      notifyWorkItemsOrphaned(fixture.workspaceId, dropCoordinator());
+      await cleanerNow.idle();
+    } finally {
+      cleanerNow.stop();
+    }
+    expect(hasBaseline(a)).toBe(false);
+    expect(hasBaseline(b)).toBe(false);
+    // 不是账上工作项派生的名字（嵌套的）、检出与分支都不动。
+    expect(baselineRefs()).toEqual(["refs/armadra/baseline/a/nested"]);
+    expect(existsSync(a.cwd)).toBe(true);
+    expect(branches()).toEqual(expect.arrayContaining([a.branch, b.branch]));
+  });
+
+  it("keeps the baseline while another visible item shares the name", async () => {
+    const { members } = await team(2);
+    const [a] = members as [Member];
+    const cleanerNow = cleaner();
+    cleanerNow.start();
+    try {
+      // 通知里带的是仍然可见的工作项：什么都不删。
+      notifyWorkItemsOrphaned(fixture.workspaceId, [a.item]);
+      await cleanerNow.idle();
+    } finally {
+      cleanerNow.stop();
+    }
+    expect(hasBaseline(a)).toBe(true);
+  });
+
+  it("keeps the baseline while its run still has an open integration", async () => {
+    const { members } = await team(2);
+    const [a] = members as [Member];
+    fixture.database
+      .prepare(
+        "UPDATE workflow_task_runs SET run_id = 'run-open' WHERE task_id = ?",
+      )
+      .run(a.item);
+    const ids = dropCoordinator();
+    fixture.database
+      .prepare(
+        "INSERT INTO integration_runs (run_id, workspace_id, coordinator_node_id, branch, worktree_path, " +
+          "base_oid, head_oid, status, created_at, updated_at) " +
+          "VALUES ('run-open', ?, ?, 'x', '.worktrees/_integrate-run-open', 'a', 'a', 'idle', ?, ?)",
+      )
+      .run(fixture.workspaceId, lead, clock, clock);
+    const cleanerNow = cleaner();
+    cleanerNow.start();
+    try {
+      notifyWorkItemsOrphaned(fixture.workspaceId, ids);
+      await cleanerNow.idle();
+    } finally {
+      cleanerNow.stop();
+    }
+    expect(hasBaseline(a)).toBe(true);
+  });
+
+  it("sweeps leftovers as a fallback, only after two sweeps an hour apart, and only under refs/armadra/baseline", async () => {
+    const { members } = await team(2);
+    const [a, b] = members as [Member, Member];
+    main("update-ref", "refs/armadra/baseline/stray", "HEAD");
+    main("update-ref", "refs/armadra/other/keep", "HEAD");
+    main("branch", "armadra-baseline-lookalike");
+    dropCoordinator();
+    const sweeper = cleaner();
+
+    let report = await sweeper.sweep();
+    expect(report.baselines).toBe(0);
+    expect(hasBaseline(a)).toBe(true);
+
+    clock += 30 * 60_000;
+    report = await sweeper.sweep();
+    expect(report.baselines).toBe(0);
+
+    clock += HOUR;
+    report = await sweeper.sweep();
+    expect(report.baselines).toBe(3);
+    expect(baselineRefs()).toEqual([]);
+    expect(
+      main("for-each-ref", "--format=%(refname)", "refs/armadra/other/"),
+    ).toBe("refs/armadra/other/keep");
+    expect(branches()).toEqual(
+      expect.arrayContaining([
+        "main",
+        "armadra-baseline-lookalike",
+        a.branch,
+        b.branch,
+      ]),
+    );
+    expect(existsSync(a.cwd)).toBe(true);
+  });
+
+  it("does not treat a ref with a live work item as an orphan", async () => {
+    const { members } = await team(2);
+    const [a] = members as [Member];
+    const sweeper = cleaner();
+    await sweeper.sweep();
+    clock += 3 * HOUR;
+    await sweeper.sweep();
+    expect(hasBaseline(a)).toBe(true);
   });
 });
 
