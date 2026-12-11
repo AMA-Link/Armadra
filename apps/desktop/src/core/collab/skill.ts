@@ -155,6 +155,8 @@ This session is a node on an Armadra board; the \`armadra\` tools act on that bo
   Branch on \`outcome\` and \`code\`; never retry \`unknown\`; never answer a delivery with an automatic delivery.
 - 派活前先 \`canvas_agents\` 看哪家装了、登录了、没被额度挡住；被拒时答复里的 \`alternatives\` 是可改用的（\`topic\`: agents）。
   Before dispatching, call \`canvas_agents\`; on a refusal its \`alternatives\` lists what to use instead (\`topic\`: agents).
+- 派到另一台电脑：\`canvas_open_agent\` / \`canvas_team\` 带 \`host\`（机器名），起点 \`at\` 必须已推送；被 409 拒绝就停下用 \`canvas_ask\` 问人，别自己 push、clone 或换分支（\`topic\`: agents）。
+  To dispatch to another machine pass \`host\` (and a pushed \`at\`); on a 409 refusal stop and \`canvas_ask\` a person — never push, clone or switch branches yourself (\`topic\`: agents).
 - 成员被额度挡住时，协调者用 \`canvas_model\`（\`--list\` 看能换什么）就地换模型，不换 CLI。
   A supervisor switches a limited member's model in place with \`canvas_model\`.
 - 收件箱：\`canvas_inbox\` 读，处理完 \`canvas_ack\`；别轮询。
@@ -362,6 +364,14 @@ function agentsReference(): string {
 - \`models\`：最多 8 个。
 
 派发前 core 自己也会过一遍：没装、过旧、Node 不满足、未登录、这种形态带不了画布工具而你带了任务、这家有成员停在额度上（没指定 \`--model\`，或指定的就是被限的那个；未登录不分模型），都会被拒——\`agent_unavailable\`（\`reason\` 是 \`not_installed\` / \`cli_outdated\` / \`node_outdated\` / \`login_required\` / \`limited\`，\`limited\` 带 \`resetsAt\`）或 \`target_surface_unsupported\`，\`alternatives\` 里至多三家可以改用的，不会起任何进程。\`team\` 里一个角色被拒整次被拒，答复指明角色。知道限额刚恢复时用 \`--ignore-limit\` 跳过额度那一条，别的拒绝没有开关。放行时的 \`warnings\`：\`rate_limited\`、\`suspect_limit\`、\`login_unknown\`、\`version_unchecked\`，只是提醒。
+## 派到另一台电脑 / Dispatching to another machine
+
+\`open-agent\` / \`team\` 带 \`--host <机器>\`（\`team\` 的成员写 \`host=<机器>\`）把成员开在那台电脑上；\`--at <分支或提交>\` 是它的起点（缺省是你当前的分支与 HEAD）。\`worktree=<名字>\` 在那台电脑的检出旁建 worktree；不给就要求它的检出根正好在起点上。\`canvas host-checkout\` 看或登记项目在那台电脑上的位置，只登记不克隆。
+Pass \`--host\` (a member's \`host=\` in \`team\`) to open the member on that machine; \`--at\` is its starting point (default: your branch and HEAD); \`worktree=\` creates a worktree next to the checkout, otherwise the checkout root must already be at the starting point. \`canvas host-checkout\` shows or registers where the project lives there; it never clones.
+
+三条必须成立，由核心核对：那台电脑上登记了这个项目的检出；它的 remote 与这个工作空间是同一个仓库；起点已经推送。拒绝码（HTTP）：\`host_unknown\`（404）、\`host_disabled\`（403）、\`host_offline\`（503）、\`host_outdated\`（409）、\`checkout_missing\` / \`repo_mismatch\` / \`ref_not_pushed\` / \`ref_unavailable\` / \`ref_mismatch\` / \`worktree_conflict\`（409）、\`task_conflict\`（\`--task-id\` 换了主机）、\`resume_unsupported\`（\`--resume\` 不能跨机）、\`host_forbidden\`（人没有批准）。遇到 409 一律停下，用 \`ask\` 把原因转给人，**不要**自己 push、clone、切分支或换起点重试；你在另一台电脑上派活时，每次都要人确认。
+Three things must hold and the core checks them: a registered checkout of this project there, the same repository by remote, and a pushed starting point. On any 409 stop and relay the reason with \`ask\`; never push, clone, switch branches or retry with another starting point yourself. A dispatch you make from another machine is confirmed by a person each time.
+
 Before it dispatches, the core checks the same facts: not installed, outdated, Node too old, not logged in, a task the driver cannot carry canvas tools for, or a member of that agent stopped on a quota (when no \`--model\` is given, or it is the limited one; login is not per model) is refused with \`agent_unavailable\` (\`reason\`: not_installed / cli_outdated / node_outdated / login_required / limited, with \`resetsAt\`) or \`target_surface_unsupported\`, plus up to three \`alternatives\`; nothing is started. One refused role refuses the whole \`team\`. \`--ignore-limit\` skips only the quota refusal. Passing calls may carry \`warnings\`: rate_limited, suspect_limit, login_unknown, version_unchecked.
 `;
 }
