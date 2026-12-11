@@ -24,6 +24,34 @@ import {
 
 const DRIVERS: readonly NodeDriver[] = ["terminal", "acp"];
 
+describe("structuredInputAck 按节点成立（grok，契约 §123 的补充）", () => {
+  const grok = { agentId: "grok", driver: "terminal" as const };
+  const ack = (facts: Record<string, unknown>) =>
+    capabilityOn(NO_CUSTOM_AGENTS, { ...grok, ...facts }, "structuredInputAck");
+
+  it("终端、本机、绑定成立、读取槽报了就绪才成立", () => {
+    expect(ack({ ackReady: true })).toBeUndefined();
+  });
+
+  it("缺任一条件照静态表答 undeclared，不新增原因", () => {
+    expect(ack({})).toBe("undeclared");
+    expect(ack({ ackReady: false })).toBe("undeclared");
+    expect(ack({ ackReady: true, remote: true })).toBe("undeclared");
+    expect(ack({ ackReady: true, unbound: true })).toBe("undeclared");
+    expect(ack({ ackReady: true, driver: "acp" })).toBe("undeclared");
+  });
+
+  it("别的家不借这条路：没有声明就是没有", () => {
+    expect(
+      capabilityOn(
+        NO_CUSTOM_AGENTS,
+        { agentId: "agy", driver: "terminal", ackReady: true },
+        "structuredInputAck",
+      ),
+    ).toBe("undeclared");
+  });
+});
+
 describe("按驱动判能力：9 家 × 2 驱动 × 9 能力", () => {
   for (const agentId of AGENT_IDS) {
     for (const driver of DRIVERS) {

@@ -15,7 +15,14 @@ import { basename, dirname, join } from "node:path";
 import {
   STATE_SOURCE_TRANSCRIPT,
   markChannelUnbound,
+  markNodeAckReady,
 } from "../../agent/state-source";
+import {
+  registerDeliveryWatcher,
+  submitConfirmWindowMs,
+  submitConfirms,
+} from "../../collab/submit-confirm";
+import { ACK_WINDOW_MS, GrokAckFeed } from "./grok-ack";
 import { safeId } from "../../history/grok";
 import { expectedProcesses } from "../../agent/launch";
 import { SCREEN_SIGNATURES } from "../../agent/screen-gate";
@@ -408,6 +415,15 @@ export const realGrokDeps: GrokDeps = {
 
 /* ------------------------------- one session ------------------------------- */
 
+/** `turn_started.turn_number`（0 起）；不是这类行答 `undefined`。 */
+function turnNumberOf(record: unknown): number | undefined {
+  if (typeof record !== "object" || record === null) return undefined;
+  const line = record as { type?: unknown; turn_number?: unknown };
+  return line.type === "turn_started" && typeof line.turn_number === "number"
+    ? line.turn_number
+    : undefined;
+}
+
 type TailState = "idle" | "working" | "waiting";
 
 /** What reading a session's file says right now. */
@@ -721,6 +737,11 @@ class GrokSlot implements StateSlot {
   /** 一次建记录正在进行（抓屏是异步的）。 */
   private cardBusy = false;
   private unregisterCards: (() => void) | undefined;
+  /** 提交对账（契约 §123 的补充）：登记的窗口取 §131 确认窗口的一半，上限 10 秒。 */
+  private readonly feed = new GrokAckFeed(undefined, () =>
+    Math.min(ACK_WINDOW_MS, Math.floor(submitConfirmWindowMs() / 2)),
+  );
+  private unregisterWatcher: (() => void) | undefined;
 
   constructor(
     private readonly context: StateSlotContext,
@@ -734,6 +755,21 @@ class GrokSlot implements StateSlot {
         this.followed.get(sessionId)?.tail.outcomeAfter(offset) ?? "unknown",
       launch: (sessionId) => this.launchOf(sessionId),
     });
+    this.feed.ack.setSink((confirmation) => {
+      submitConfirms().confirmItem(confirmation.id);
+      // 只记回合序号与队列项 id，不记正文。
+      this.context.log.debug("grok submit acknowledged", {
+        item: confirmation.id,
+        turn: confirmation.turn,
+      });
+    });
+    this.unregisterWatcher = registerDeliveryWatcher(
+      this.context.nodeId,
+      (itemId, envelope, nowMs) => {
+        this.feed.ack.register(itemId, envelope, nowMs);
+        return true;
+      },
+    );
     // A record an earlier slot (or an earlier core run) left open cannot be
     // answered any more: the registry that checks it died with that slot. If the
     // card is still up, this slot makes a new record for it.
@@ -810,7 +846,19 @@ class GrokSlot implements StateSlot {
       }
       this.read(followed, home);
     }
+    this.reconcile(bound);
     this.report(bound.map((row) => row.sessionId));
+  }
+
+  /** 提交对账：读 `updates.jsonl`、配对、退还过期的登记，并登记节点事实。 */
+  private reconcile(bound: readonly ActiveRow[]): void {
+    const sessions = bound.map((row) => ({
+      sessionId: row.sessionId,
+      eventsPath: this.followed.get(row.sessionId)?.path,
+    }));
+    const { ready, lapsed } = this.feed.poll(sessions, this.deps.now());
+    for (const id of lapsed) submitConfirms().ackLapsed(id);
+    markNodeAckReady(this.context.nodeId, ready);
   }
 
   /**
@@ -901,6 +949,10 @@ class GrokSlot implements StateSlot {
     this.stopped = true;
     this.unregisterCards?.();
     this.unregisterCards = undefined;
+    this.unregisterWatcher?.();
+    this.unregisterWatcher = undefined;
+    for (const id of this.feed.clear()) submitConfirms().ackLapsed(id);
+    markNodeAckReady(this.context.nodeId, false);
     this.cancel();
     markChannelUnbound(this.context.nodeId, false);
   }
@@ -1003,6 +1055,7 @@ class GrokSlot implements StateSlot {
       }
       if (size < followed.offset) {
         // Truncated or replaced: start over.
+        this.feed.eventsReset(followed.row.sessionId);
         followed.offset = 0;
         followed.partial = "";
         followed.tail = new SessionTail();
@@ -1029,10 +1082,14 @@ class GrokSlot implements StateSlot {
         if (skipFirst && index === 0) return;
         if (line === "") return;
         try {
-          followed.tail.apply(
-            JSON.parse(line.startsWith("\u0000skip") ? line.slice(5) : line),
-            start,
+          const record: unknown = JSON.parse(
+            line.startsWith("\u0000skip") ? line.slice(5) : line,
           );
+          followed.tail.apply(record, start);
+          const turn = turnNumberOf(record);
+          if (turn !== undefined) {
+            this.feed.turnStarted(followed.row.sessionId, turn);
+          }
         } catch {
           followed.tail.unknownLines += 1;
         }
@@ -1066,6 +1123,8 @@ class GrokSlot implements StateSlot {
         this.current = undefined;
         this.followed.clear();
         this.seenTurns.clear();
+        for (const id of this.feed.clear()) submitConfirms().ackLapsed(id);
+        markNodeAckReady(this.context.nodeId, false);
       }
       return;
     }

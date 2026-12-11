@@ -57,6 +57,8 @@
 //      假 CLI 两角色（上级派活并回答、worker 提问），不要登录与真模型。
 //   21. 投递后的提交确认（#1093）：见 agent-e2e/scenario-21-submit-confirm.mjs；`--only 21`
 //      单跑，假 CLI 一个吞掉回车、一个正常回显，不要登录与真模型。
+//      另有 grok 一格（#1057，agent-e2e/scenario-21-grok-ack.mjs）：真 grok + 脚本化模型
+//      + 隔离的 `GROK_HOME`，投递按回合对账；没装 grok 就只记一条说明。
 //   22. 额度 / 限流的原因识别与全员空等（#1123）：见 agent-e2e/scenario-22-limit-reason.mjs；
 //      `--only 22` 单跑，假 CLI 一个报限流、两个报就绪，不要登录与真模型。
 //   23. 交付校验与未报告（#1120）：见 agent-e2e/scenario-23-delivery-checks.mjs；`--only 23`

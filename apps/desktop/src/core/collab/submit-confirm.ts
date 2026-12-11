@@ -28,6 +28,35 @@ export function submitConfirmWindowMs(): number {
 interface Pending {
   readonly item: QueueItem;
   readonly deadlineMs: number;
+  /**
+   * 有按回合对账的登记（grok，契约 §123 的补充）：`live` 时节点级的「新一轮」信号
+   * 不清它，等对账告诉是哪一条；`lapsed`（对账窗口过了没配上）退回今天的行为。
+   */
+  ack?: "live" | "lapsed";
+  /** 对账窗口里节点报过 `working`：窗口过了没配上，按今天的信号算确认。 */
+  sawWorking?: boolean;
+}
+
+/**
+ * 目标节点的读取槽登记「这条投递写进去了」：返回 `true` 表示它会按回合对账，这条
+ * 登记在对账期内不被节点级信号清掉。键是目标节点 id。
+ */
+export type DeliveryWatcher = (
+  itemId: string,
+  envelope: string,
+  nowMs: number,
+) => boolean;
+
+const watchers = new Map<string, DeliveryWatcher>();
+
+export function registerDeliveryWatcher(
+  nodeId: string,
+  watcher: DeliveryWatcher,
+): () => void {
+  watchers.set(nodeId, watcher);
+  return () => {
+    if (watchers.get(nodeId) === watcher) watchers.delete(nodeId);
+  };
 }
 
 export class SubmitConfirms {
@@ -45,6 +74,25 @@ export class SubmitConfirms {
     this.arm(nowMs);
   }
 
+  /** 对账登记：这一条在对账期内只由对账（或到期后的节点信号）确认。 */
+  markAcked(id: string): void {
+    const entry = this.pending.get(id);
+    if (entry !== undefined) entry.ack = "live";
+  }
+
+  /** 对账配上了：确认这一条（只这一条）。返回它是否还在表里。 */
+  confirmItem(id: string): boolean {
+    return this.pending.delete(id);
+  }
+
+  /** 对账窗口过了没配上：退回今天的信号；窗口里节点报过 `working` 的就算确认。 */
+  ackLapsed(id: string): void {
+    const entry = this.pending.get(id);
+    if (entry === undefined || entry.ack !== "live") return;
+    entry.ack = "lapsed";
+    if (entry.sawWorking === true) this.pending.delete(id);
+  }
+
   /** 写入失败：撤掉这一条的登记。 */
   forget(id: string): void {
     this.pending.delete(id);
@@ -55,6 +103,10 @@ export class SubmitConfirms {
     let cleared = 0;
     for (const [id, entry] of this.pending) {
       if (entry.item.targetNodeId !== targetNodeId) continue;
+      if (entry.ack === "live") {
+        entry.sawWorking = true;
+        continue;
+      }
       this.pending.delete(id);
       cleared += 1;
     }
@@ -126,10 +178,15 @@ export function watchSubmit(
   target: NodeRef,
   options: { readonly unverified?: boolean },
   nowMs: number,
+  envelope?: string,
 ): void {
   if (options.unverified === true || target.agentId === null) return;
   if (!hasSubmitSignal(baseAgent(context.settings, target.agentId))) return;
   shared.register(item, nowMs);
+  if (envelope === undefined) return;
+  if (watchers.get(target.id)?.(item.id, envelope, nowMs) === true) {
+    shared.markAcked(item.id);
+  }
 }
 
 /** 写入失败时撤销 {@link watchSubmit} 的登记。 */

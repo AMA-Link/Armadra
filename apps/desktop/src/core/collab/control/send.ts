@@ -805,7 +805,7 @@ export async function attempt(
       throw error;
     }
   }
-  watchSubmit(context, item, target, options, nowMs);
+  watchSubmit(context, item, target, options, nowMs, envelope);
   try {
     const submitted = await submit(
       live.session.sessionId,

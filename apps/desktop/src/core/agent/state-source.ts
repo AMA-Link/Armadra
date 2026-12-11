@@ -101,6 +101,22 @@ export function channelUnbound(nodeId: string): boolean {
   return unbound.has(nodeId);
 }
 
+/**
+ * 节点事实：这个节点上，提交可以和具体回合对上（`structuredInputAck`，契约 §123 的
+ * 补充）。由状态读取槽登记（与 {@link markChannelUnbound} 同一种做法）：绑定成立、
+ * 两个会话文件都读得了。槽停止时撤销。
+ */
+const ackReady = new Set<string>();
+
+export function markNodeAckReady(nodeId: string, value: boolean): void {
+  if (value) ackReady.add(nodeId);
+  else ackReady.delete(nodeId);
+}
+
+export function nodeAckReady(nodeId: string): boolean {
+  return ackReady.has(nodeId);
+}
+
 /* ---------------- 判 idle 之前补读一次（状态读取槽，契约 §123） ---------------- */
 
 const refreshers = new Map<string, () => void>();

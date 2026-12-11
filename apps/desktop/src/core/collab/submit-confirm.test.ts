@@ -10,6 +10,7 @@ import {
   SUBMIT_UNCONFIRMED,
   resetSubmitConfirms,
   submitConfirms,
+  registerDeliveryWatcher,
   watchSubmit,
 } from "./submit-confirm";
 
@@ -228,5 +229,58 @@ describe("submit confirmation", () => {
     resetSubmitConfirms();
     expect(pumpLater(60_000).checkSubmits()).toBe(0);
     expect(unconfirmedEvents()).toHaveLength(0);
+  });
+});
+
+describe("按回合对账的登记（grok，契约 §123 的补充）", () => {
+  const item = (id: string) => ({ id, targetNodeId: peer }) as never;
+
+  function target() {
+    const node = loadNode(fixture.database, peer);
+    if (node === undefined) throw new Error("no node");
+    return node;
+  }
+
+  it("读取槽接了投递就标记对账：节点级的新一轮不清它，对账只清配上的那一条", () => {
+    const seen: string[] = [];
+    const off = registerDeliveryWatcher(peer, (id, envelope) => {
+      seen.push(`${id}:${envelope}`);
+      return true;
+    });
+    watchSubmit(fixture.collab, item("q1"), target(), {}, 0, "正文一");
+    watchSubmit(fixture.collab, item("q2"), target(), {}, 0, "正文二");
+    expect(seen).toEqual(["q1:正文一", "q2:正文二"]);
+    expect(submitConfirms().confirm(peer)).toBe(0);
+    expect(submitConfirms().size()).toBe(2);
+    expect(submitConfirms().confirmItem("q1")).toBe(true);
+    expect(submitConfirms().size()).toBe(1);
+    off();
+  });
+
+  it("对账窗口过了没配上：窗口里节点报过 working 就算确认，没报过退回期限", () => {
+    const off = registerDeliveryWatcher(peer, () => true);
+    watchSubmit(fixture.collab, item("q1"), target(), {}, 0, "x");
+    watchSubmit(fixture.collab, item("q2"), target(), {}, 0, "y");
+    submitConfirms().confirm(peer);
+    submitConfirms().ackLapsed("q1");
+    expect(submitConfirms().size()).toBe(1);
+    // q2 退回今天的信号：之后的 working 清它。
+    submitConfirms().ackLapsed("q2");
+    submitConfirms().confirm(peer);
+    expect(submitConfirms().size()).toBe(0);
+    off();
+  });
+
+  it("没有读取槽登记、或不带正文：和今天一样，节点级信号清掉", () => {
+    watchSubmit(fixture.collab, item("q1"), target(), {}, 0, "x");
+    watchSubmit(fixture.collab, item("q2"), target(), {}, 0);
+    expect(submitConfirms().confirm(peer)).toBe(2);
+  });
+
+  it("对账期内没有任何确认：照旧到期出回执（对账不会让未提交的投递永远悬着）", () => {
+    const off = registerDeliveryWatcher(peer, () => true);
+    watchSubmit(fixture.collab, item("q1"), target(), {}, 0, "x");
+    expect(submitConfirms().takeDue(60_000)).toHaveLength(1);
+    off();
   });
 });

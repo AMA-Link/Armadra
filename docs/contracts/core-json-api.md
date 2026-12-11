@@ -6387,7 +6387,10 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 - **路径带空格**：1.0.92 实测，数据目录带空格时规则 `Bash(<含空格的绝对路径> canvas *)`（不转义、不加引号）既放行不转义也放行反斜杠转义的命令写法；写成反斜杠转义的规则反而什么都不放行，带引号的命令写法两种规则都不放行。所以规则照原样写、不转义；技能与 `--rules` 教的是裸名 `armadra-hook`，由裸名规则覆盖。
 - **启动器放置位**：`.launch` 的 `place=before-separator`（§13）。Windows 的 `armadra-launch.exe` 需要在 Windows 上真跑通过才能合入（本批的合并门）。
 
-**不做**：不声明 `structuredInputAck`（§127 不改这一条，移到 0.25 的 `#1057`）。审批代答与审批记录自 §127 起有，但缺省关、`answerKeys("grok")` 仍是空串（盲发键永远不发）。
+- **提交对账（`#1057`，自 `#1146` 的 G1 起）**：读取槽顺带读每个被跟会话的 `updates.jsonl`（与 `events.jsonl` 同目录），把「写进终端的那一条」对到「grok 开的那个回合」。`user_message_chunk`（`_meta.promptIndex = i`）与 `events.jsonl` 里 `turn_started.turn_number = i` 两样以回合序号为键攒齐，拼接后的正文去首尾空白的 SHA-256（与运行关联的 `promptDigest` 同一个算法）等于某条未确认投递登记的摘要、且 `i` 不小于登记时该会话已见过的最大回合序号加 1，就确认那一条（`hook/sources/grok-ack.ts`，纯状态；`grok-updates.ts`，读文件）。只认节点进程在 `active_sessions.json` 里绑定的会话，事件正文里的 sessionId 一律不用；`updates.jsonl` 必须是属主为当前用户的普通文件（`lstat`，不跟符号链接），否则这个节点不对账。哪个文件先落盘都行；多条相同正文按登记先后配，一个回合只被消费一次；文件被截断或换了 inode 时丢掉全部未确认登记。内存里每会话只留最近 8 个回合的 chunk 文本，单回合上限 256 KiB（超过放弃这个回合），文本只比摘要，不进库、不进日志。登记在对账窗口（§131 的确认窗口的一半，上限 10 秒）内没配上就丢掉，**不给否定结论**，退回 §131 原有的节点级信号。
+- **`structuredInputAck` 是节点事实，不进静态能力表**：grok 的 `capabilities` 仍不含它。`capabilityOn` 对 grok 终端节点在「终端驱动、本机（非 `remote`）、绑定成立（非 `unbound`）、读取槽报 `ackReady`（被跟会话非空且每个会话的两个文件都读得了）」同时成立时答成立；缺一条照静态表答 `undeclared`，不新增拒绝原因。`ackReady` 由读取槽经 `markNodeAckReady` 登记、槽停止时撤销（与 `markChannelUnbound` 同一种做法），`nodeFacts` 读它。**没有运行关联的消费者**：`runs/*` 的名单（`["codex", "claude"]`）与 `RUN_REPORT_STATE_SOURCES` 不变，放开 grok 单列一批（G2）。威胁模型不变：同机同用户的进程本来就能读节点令牌（§57.2、§102.1），伪造会话文件不是新的能力；属主与普通文件检查挡的是别的用户与符号链接。
+
+**不做**：不把 `structuredInputAck` 写进 grok 的静态声明，不放开运行关联（见上，G2）。审批代答与审批记录自 §127 起有，但缺省关、`answerKeys("grok")` 仍是空串（盲发键永远不发）。
 
 **旧客户端**：`agentStateSourceSchema` 在共享层是严格的 `z.enum`，没有升级的页面（含已装在手机上的）收到 `stateSource: "transcript"` 的 `agent.status` 解析不过。但它们本来就不认 `grok` 这个内置 id（§120：`AGENT_IDS` 多一项，`agents.list` 整张解析失败），所以这不是新增的不兼容；升级页面是前提，发版时手机端必须同步更新。协议 minor 升到 53，页面按 `min(自己的, core 的)` 谈，旧页面据此知道自己落后。`PROTOCOL_MAJOR` 不变。
 
@@ -6583,6 +6586,10 @@ core 不执行任何命令。带 `verify` 的 `collect` 步骤，汇总角色按
 - 待确认表只在进程内，以队列项 id 为键，带截止时刻（默认 20 秒；环境变量 `ARMADRA_SUBMIT_CONFIRM_MS` 可改，给 e2e 缩短用）。不落库，core 重启后表是空的：不会为重启前的投递补发回执（有意如此）。
 - 确认：目标上报新一轮——`SendPump.noteStatus` 看到该节点 `working`，或 hook 的 `newTurn` / `UserPromptSubmit` 到达 `hook/ingest.ts::settleReport`——就清掉该目标名下所有待确认。
 - 到期检查在三处：每条 `agent.status`（`SendPump.noteStatus`）、60 秒清扫（`sweep`）、待确认表自己的 `unref` 定时器（出队泵 `start()` 时挂上）。取走即删，所以每条最多一次回执。
+
+### 131.2a grok：按回合对账（`#1057`）
+
+grok 终端节点的投递，`send` 在登记点把写入的正文一并交给目标节点的读取槽（`watchSubmit(…, envelope)`，槽经 `registerDeliveryWatcher` 接）。槽按 §123 的提交对账把这一条对到具体的回合：配上了只确认**这一条**（`SubmitConfirms.confirmItem`），知道是哪一条被提交了。对账期内节点级的「新一轮」信号（`confirm(nodeId)`）不清这条登记，只记一笔「报过 `working`」；对账窗口过了没配上（`ackLapsed`）：窗口里报过 `working` 的算确认，没报过的退回 131.2 原有的期限与节点信号。因此对账只会更准、不会更松：从没有、也不会有「因为对账而漏报 `SUBMIT_UNCONFIRMED`」或「因为对账而多报」的新路径；没有读取槽登记（远程、Windows、绑不上、两个文件读不了）或没有正文的投递，行为与从前逐项相同。
 
 ### 131.3 回执
 
