@@ -24,6 +24,7 @@ const READ: Readonly<Record<string, readonly string[]>> = {
     "handoff-read",
     "items",
     "events",
+    "agents",
   ],
   // Every context verb reads a linked node; the budget is the core's.
   context: ["list", "summary", "transcript", "terminal"],

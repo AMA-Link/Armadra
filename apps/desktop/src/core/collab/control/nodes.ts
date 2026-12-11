@@ -84,6 +84,7 @@ import {
   ownsOverlapWarnings,
   readWorktreeDeclaration,
 } from "../delivery/plan";
+import { preflightAgent } from "./agents";
 import { newNodeView } from "./agent-driver";
 import {
   type CandidateLoad,
@@ -503,6 +504,16 @@ async function openAgentHeld(
       ...(surface === undefined ? {} : { surface }),
     }),
   );
+  // 选前预检（契约「`canvas agents` 与选前预检」）：没装、过旧、未登录、额度用尽、
+  // 这种形态派不了活，在建任何东西之前拒绝；display 档的事实放行并进 `warnings`。
+  for (const code of preflightAgent(context, agentId, {
+    driver: agent.driver === "acp" ? "acp" : "terminal",
+    model,
+    dispatch: task !== undefined,
+    ignoreLimit: args.flag("ignore-limit"),
+  })) {
+    warnings.push({ code });
+  }
   const data = {
     kind: "terminal",
     agent,

@@ -103,6 +103,7 @@ export const ARMADRA_TOOL_ICONS = {
   canvas_ask: CircleQuestionMark,
   canvas_reply: Reply,
   canvas_model: Cpu,
+  canvas_agents: Bot,
   canvas_integrate: GitMerge,
   context_list: ListOrdered,
   context_summary: ScanText,

@@ -24,6 +24,7 @@ import { integrate } from "./integrate";
 import { intake } from "./intake";
 import { handback, items, report } from "./items";
 import { resolvePullFlag } from "./pr-bind";
+import { agents } from "./agents";
 import { list, openAgent, openTerminal, sticky } from "./nodes";
 import { team } from "./team";
 import { notify } from "./notify";
@@ -109,6 +110,8 @@ export const VERBS = [
   "reply",
   // 就地换模型（契约 §135）：额度用尽或被限流的成员换一个模型接着干。
   "model",
+  // 选执行者的事实面（契约「`canvas agents` 与选前预检」）：每家 Agent 此刻能做什么。
+  "agents",
   // 汇合（契约 §138，#1122）：把一次运行里各成员分支合进一条集成分支。
   "integrate",
 ] as const;
@@ -347,6 +350,8 @@ export async function run(
       return reply(context, caller, args);
     case "model":
       return model(context, caller, args);
+    case "agents":
+      return agents(context, caller, args);
     case "integrate":
       return integrate(context, caller, args);
     default:

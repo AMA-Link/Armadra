@@ -95,19 +95,8 @@ export function newNodeView(
         `${agentId} 的 ACP 入口在这台机器上不可用；先装好它再派任务。`,
       );
     }
-    // 没有画布工具（`mcp` 没打开或失败过）的成员报不了结果：派活当场拒绝，宁可
-    // 少一个能派的（设计 D4）。人新建的空节点不受影响。
-    if (
-      options.withTask === true &&
-      capabilityOn(settings, { agentId, driver: "acp" }, "contextLink") !==
-        undefined
-    ) {
-      throw new Refused(
-        400,
-        "target_surface_unsupported",
-        `${agentId} 的 ACP 会话没有画布工具，收不到任务也报不了结果；先在设置里打开画布工具，或去掉任务只开一个空节点。`,
-      );
-    }
+    // 没有画布工具（`mcp` 没打开或失败过）的成员派不了活：由选前预检统一判
+    // （`agent/preflight.ts` 的 dispatch 事实，契约 §151），这里不再留第二份。
     return { driver: "acp" };
   }
   if (options.surface !== undefined) return { driver: options.surface };

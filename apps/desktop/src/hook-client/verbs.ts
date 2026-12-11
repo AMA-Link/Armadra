@@ -138,7 +138,7 @@ export const ENUMS = {
   /** `collab/router-replies.ts::REPLY_PURPOSES` */
   notifyPurposes: ["answer", "result", "attention"],
   /** `collab/skill.ts::SKILL_TOPICS` */
-  helpTopics: ["coordinator", "worker", "browser", "naming"],
+  helpTopics: ["coordinator", "worker", "browser", "naming", "agents"],
   /** `collab/wake.ts::INBOX_WAKE_MODES` */
   inboxWake: ["off", "notify", "deliver"],
   /** `collab/control/board.ts::NODE_PALETTE` */
@@ -202,6 +202,9 @@ const LAUNCH_OPTIONS: Record<string, JsonSchema> = {
   ),
   "no-carry": bool(
     "a new worktree starts from HEAD instead of carrying the dispatcher's uncommitted changes",
+  ),
+  "ignore-limit": bool(
+    "dispatch even though that CLI has a member stopped on a quota or login limit; only for when you know the limit has lifted. Every other preflight refusal stays",
   ),
 };
 
@@ -615,6 +618,13 @@ const CANVAS: Record<ControlVerb, Row> = {
       "dry-run": DRY_RUN,
     },
     required: ["to"],
+  },
+  agents: {
+    description:
+      "Read-only: the agents you may dispatch and what each can do right now: installed, version, per driver (terminal / acp) whether it is available and whether it can take a dispatched task, login, a quota or rate limit a running member is stopped on, and its models. Look before open-agent or team; a dispatch to an agent that cannot take it is refused with a reason and up to three alternatives, without starting anything.",
+    properties: {
+      agent: str("only this agent's row (an id from canvas_help's agents)"),
+    },
   },
   integrate: {
     description:

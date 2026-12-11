@@ -284,6 +284,10 @@ ACP 是同一个 Agent 节点的另一种驱动方式，不是第二条 Agent �
 - 检查命令仍只来自设置 `collab.integrateChecks`，`integrate.check` 只是开关；`verify.commands` 由汇总角色自己执行。验证退回后，被退回的来源重新提交、重新报告，下一轮再汇合一次，只合新的顶端。
 - 远端工作区与非 Git 工作区上带 `integrate` 的模板起跑即拒（`integrate_unsupported`）；只有 `expect` 的可以跑，`commit` / `files` 记「未核对」。
 
+### 选执行者：`canvas agents` 与选前预检
+
+协调者派活前先 `canvas agents`（MCP 工具 `canvas_agents`）：每家可用 Agent 的安装与版本、终端 / ACP 两种驱动各自能不能开、能不能作为成员被派活，登录态，以及有活着会话的成员此刻是否停在额度上。`open-agent` 与 `team` 在建任何节点之前对同一份事实预检：没装、版本过旧、未登录、额度用尽（按模型区分）或这种驱动带不了画布工具而又带着任务，都会被拒，答复里给至多三家可改用的 `alternatives`；限流、疑似限流等只放行并带 `warnings`。限额刚恢复时用 `--ignore-limit` 只跳过额度那一条。细则见契约 §151 与技能的 `--topic agents`。
+
 ## 对话交接
 
 交接把来源的一次阶段性工作整理成一份冻结的包交给另一个 Agent，设计见 [Agent 自动化设计 §7](../design/agent-automation-design.md)。入口在 Agent 终端「更多 → 交接到…」，目标二选一：画布上已连线的 Agent 节点（终端或 ACP 会话都可以，SSH 终端里的不行），或「新开 Agent…」——与 mailbox 一样，已有节点的授权依据是 core 里的链接文档，不是界面上的一张图。

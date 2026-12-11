@@ -12,8 +12,13 @@ const base: ModelSuggestion = {
     { id: "haiku", label: "Haiku", source: "builtin" },
   ],
   others: [
-    { agent: "codex", label: "Codex", verifiedLogin: true },
-    { agent: "gemini", label: "Gemini", verifiedLogin: false },
+    { agent: "codex", label: "Codex", login: "ok", verifiedLogin: true },
+    {
+      agent: "gemini",
+      label: "Gemini",
+      login: "unknown",
+      verifiedLogin: false,
+    },
   ],
 };
 
