@@ -7135,6 +7135,29 @@
                                   "type": "object",
                                   "properties": {
                                     "type": {
+                                      "const": "host.status"
+                                    },
+                                    "hostId": {
+                                      "type": "string"
+                                    },
+                                    "online": {
+                                      "type": "boolean"
+                                    },
+                                    "outdated": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "hostId",
+                                    "online",
+                                    "outdated"
+                                  ]
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
                                       "const": "devices.changed"
                                     },
                                     "deviceId": {
