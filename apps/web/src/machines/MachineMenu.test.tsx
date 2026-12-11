@@ -139,7 +139,7 @@ describe("新建菜单里的机器选择", () => {
   it("「目录」项直接打开检出对话框", async () => {
     mount();
     await openSub("在 办公室 PC 上");
-    fireEvent.click(await screen.findByText("目录"));
+    fireEvent.click(await screen.findByText("检出目录…"));
     expect(useCheckoutDialogStore.getState().request).toMatchObject({
       machine: online,
       workspaceId: "w1",
