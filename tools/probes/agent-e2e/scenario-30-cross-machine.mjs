@@ -432,12 +432,20 @@ export default async function run() {
       createdAt: at,
       updatedAt: at,
     };
+    // 声明了 Agent 的第二个节点：`canvas agents` 要调用者有画布连线能力（boss 没有声明 Agent）。
+    const scout = {
+      ...boss,
+      id: randomUUID(),
+      title: "scout",
+      position: { x: 0, y: 400 },
+      data: { kind: "terminal", agent: { id: "claude", driver: "terminal" } },
+    };
     must(
       await A.api(documentPath, {
         method: "PUT",
         body: {
           expectedUpdatedAt: initial.board.updatedAt,
-          nodes: [boss],
+          nodes: [boss, scout],
           edges: [],
           viewport: { x: 0, y: 0, zoom: 0.5 },
           whiteboard: "",
@@ -462,6 +470,24 @@ export default async function run() {
         method: "POST",
       }),
       "A 刷新协调者令牌",
+    );
+    const scoutTerminal = must(
+      await A.api("/api/terminals", {
+        method: "POST",
+        body: {
+          workspaceId: workspace.id,
+          cwd: repoA,
+          nodeId: scout.id,
+          shell: "/bin/sh",
+        },
+      }),
+      "A 起侦察节点终端",
+    );
+    must(
+      await A.api(`/api/terminals/${scoutTerminal.id}/node-token/refresh`, {
+        method: "POST",
+      }),
+      "A 刷新侦察节点令牌",
     );
     const context = { hook: HOOK, data: dataA, home: homeA.path };
     const asNode = (nodeId, ...argv) =>
@@ -490,6 +516,7 @@ export default async function run() {
         );
       });
     const asBoss = (...argv) => asNode(boss.id, "canvas", ...argv);
+    const asScout = (...argv) => asNode(scout.id, "canvas", ...argv);
     /** `wait` 一次最多 60 秒，成员还在做就再问，直到不再是「还在做」或到点。 */
     const waitSettled = async (args, limitMs = 150_000) => {
       const until = Date.now() + limitMs;
@@ -809,7 +836,7 @@ export default async function run() {
       offlineQueue,
     );
     // 第 9 步（离线窗口）：目标机连不上是 host_offline，不是「没装」。
-    const offlineAgents = await asBoss("agents", "--host", "B");
+    const offlineAgents = await asScout("agents", "--host", "B");
     s.check(
       "B 离线：canvas agents --host B 答 host_offline，不是没装",
       offlineAgents.code !== 0 &&
@@ -1084,8 +1111,8 @@ export default async function run() {
     // ------------------- 9. 预检按目标机判断（#1190，契约 §155） -------------------
     const lineOf = (text, id) =>
       text.split("\n").find((line) => line.startsWith(`- ${id}`)) ?? "";
-    const localOnly = await asBoss("agents");
-    const targetList = await asBoss("agents", "--host", "B");
+    const localOnly = await asScout("agents");
+    const targetList = await asScout("agents", "--host", "B");
     s.check(
       "只装在 B 上的 xmonly：本机清单答没装，--host B 的清单答已装",
       /（没装）/.test(lineOf(localOnly.text, "custom:xmonly")) &&
@@ -1107,21 +1134,26 @@ export default async function run() {
       },
     );
     const startsBefore = (traceText().match(/start pid=/g) ?? []).length;
-    const dispatched = await asBoss(
-      "open-agent",
-      "--agent",
-      "custom:xmonly",
-      "--title",
-      "only-on-b",
-      "--host",
-      "B",
-      "--worktree",
-      "w9",
-      "--task-id",
-      "xm-9",
-      "--task",
-      "only on b REPORT-ME",
-    );
+    let dispatched;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      dispatched = await asBoss(
+        "open-agent",
+        "--agent",
+        "custom:xmonly",
+        "--title",
+        "only-on-b",
+        "--host",
+        "B",
+        "--worktree",
+        "w9",
+        "--task-id",
+        "xm-9",
+        "--task",
+        "only on b REPORT-ME",
+      );
+      if (!/刚刚被改动/.test(dispatched.text)) break;
+      await sleep(1500);
+    }
     await waitSoft(
       () =>
         (traceText().match(/start pid=/g) ?? []).length > startsBefore
