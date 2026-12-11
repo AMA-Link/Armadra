@@ -125,6 +125,51 @@ source:
   proposedBy: ama
 ---
 `,
+  "valid-delivery-fields": `---
+version: 2
+title: Build in parallel and integrate
+roles:
+  - id: api
+    agentId: codex
+    worktree: auto
+  - id: ui
+    agentId: claude
+    worktree: auto
+  - id: notes
+    agentId: claude
+  - id: lead
+    agentId: codex
+steps:
+  - id: build-api
+    kind: prompt
+    role: api
+    prompt: Build the API.
+    expect:
+      commit: true
+      files: [src/server/index.ts]
+  - id: build-ui
+    kind: prompt
+    role: ui
+    prompt: Build the UI.
+    expect:
+      commit: true
+      note: true
+  - id: jot
+    kind: prompt
+    role: notes
+    prompt: Write a note.
+    expect: null
+  - id: merge
+    kind: collect
+    role: lead
+    from: [build-api, build-ui]
+    after: [build-api, build-ui, jot]
+    prompt: Review the integrated branch.
+    integrate:
+      into: armadra/feature
+      check: true
+---
+`,
 };
 
 const amaOf = (text: string) => parseWorkflowFile(text).workflow;

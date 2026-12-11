@@ -320,9 +320,15 @@ function documentOf(draft: WorkflowDraft): unknown {
     });
   }
   if (Array.isArray(doc.steps)) {
-    doc.steps = (doc.steps as Json[]).map((step) => {
+    const source = draft.steps as unknown as readonly Json[];
+    doc.steps = (doc.steps as Json[]).map((step, index) => {
       const { after, ...rest } = step;
-      return Array.isArray(after) && after.length === 0 ? rest : step;
+      const out = Array.isArray(after) && after.length === 0 ? rest : step;
+      // `expect: null` / `integrate: null` 是「关掉缺省」，与没写不同：pruned 去掉的 null 补回来（§142）。
+      for (const key of ["expect", "integrate"]) {
+        if (source[index]?.[key] === null) out[key] = null;
+      }
+      return out;
     });
   }
   // 空的 `contract` 不写（ama 拒绝 `{}`）；`source` 不导出，见 withoutSource。
