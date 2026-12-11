@@ -507,7 +507,7 @@ const CANVAS: Record<ControlVerb, Row> = {
   },
   wait: {
     description:
-      "Long-poll a task opened with open-agent --task-id: answers {status, since, events}; status is running, done, failed, blocked or needsInput. Once ended it also has endReason: reported, unreported, error, exited, lost, start_failed or stopped (error and exited may be retried once; lost must not be retried automatically). A member with declared expect requirements that ends a turn without reporting first answers running + endReason unreported (core nudged it once); a second quiet end answers failed + unreported and the item goes to a person. Never answer the member's approvals for it.",
+      "Long-poll a task opened with open-agent --task-id: answers {status, since, events}; status is running, done, failed, blocked, needsInput or hostOffline (the member's machine is unreachable: its session keeps running there, queued messages wait for it; hostOffline.permanent says whether to stop waiting and reassign). Once ended it also has endReason: reported, unreported, error, exited, lost, start_failed, stopped or host_lost (error and exited may be retried once; lost must not be retried automatically; host_lost means the machine no longer has the session, dispatch again). A member with declared expect requirements that ends a turn without reporting first answers running + endReason unreported (core nudged it once); a second quiet end answers failed + unreported and the item goes to a person. Never answer the member's approvals for it.",
     properties: {
       task: str("the task id given to open-agent --task-id"),
       node: str("the task's node id (optional check)"),
