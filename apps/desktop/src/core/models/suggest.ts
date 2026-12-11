@@ -8,6 +8,7 @@ import {
   resolveCommand,
 } from "../agent/registry";
 import { type Login, agentFacts, preflightVerdict } from "../agent/preflight";
+import type { TargetInstall } from "../agent/target-install";
 import { loadNode } from "../collab/nodes";
 import { nodeDriver } from "../agent/node-capability";
 import { type AgentModel, menuFor } from "./agents";
@@ -76,17 +77,26 @@ export interface SuggestDeps {
  */
 export function otherAgents(
   database: DatabaseSync,
-  deps: Pick<SuggestDeps, "settings" | "installed" | "loggedIn">,
+  deps: Pick<SuggestDeps, "settings" | "installed" | "loggedIn"> & {
+    /** 给了就按目标机的安装事实判（契约 §155），`installed` 也应是目标机的。 */
+    readonly target?: (agentId: string) => TargetInstall | undefined;
+    /** 候选名单；缺省是本机的 `availableAgentIds`。 */
+    readonly ids?: readonly string[];
+  },
   exclude: string,
   limit: number = MAX_SUGGESTIONS,
 ): OtherAgent[] {
   const ownBase = baseAgent(deps.settings, exclude);
   const others: OtherAgent[] = [];
-  for (const id of availableAgentIds(deps.settings)) {
+  for (const id of deps.ids ?? availableAgentIds(deps.settings)) {
     if (others.length >= limit) break;
     if (id === exclude || baseAgent(deps.settings, id) === ownBase) continue;
     if (!deps.installed(id)) continue;
-    const found = agentFacts({ database, settings: deps.settings }, id);
+    const found = agentFacts(
+      { database, settings: deps.settings },
+      id,
+      deps.target?.(id),
+    );
     const facts = {
       ...found,
       installed: true,

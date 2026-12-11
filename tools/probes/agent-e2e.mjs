@@ -71,7 +71,7 @@
 //   28. 按驱动判能力（#1010、#1016）：见 agent-e2e/scenario-28-driver-capability.mjs；`--only 28` 单跑，假 ACP Agent。
 //   29. 用户自定义 ACP Agent（契约 §145.7）：见 agent-e2e/scenario-29-custom-acp-agent.mjs；
 //       `--only 29` 单跑，目录批的假 ACP 代理作自定义命令：对话、审批、派活与报告、关 mcp 时派活被拒。
-//   30. 跨机器回环验收（契约 §144–§153）：见 agent-e2e/scenario-30-cross-machine.mjs；`--only 30` 单跑，
+//   30. 跨机器回环验收（契约 §144–§155）：见 agent-e2e/scenario-30-cross-machine.mjs；`--only 30` 单跑，
 //      两个真 core（控制端与执行主机，回环配对）、假 CLI 与假 ACP 代理，不要登录与真模型。
 //   26. 成员加帮手（#1124）：见 agent-e2e/scenario-26-helpers.mjs；`--only 26` 单跑，假 CLI：
 //      协调者派成员并调低帮手档，成员加验证者成功、加写者与再加帮手被拒，帮手的报告归成员，

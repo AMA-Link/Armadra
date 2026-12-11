@@ -65,12 +65,14 @@ describe("proc.* registration", () => {
     expect(names.sort()).toEqual([
       "proc.closeStdin",
       "proc.kill",
+      "proc.probe",
       "proc.spawn",
       "proc.stdin",
     ]);
     for (const name of names) {
       expect(OPERATIONS[name]).toBeDefined();
-      expect(OPERATIONS[name]!.replay).toBe(false);
+      // 只读的探测可以重放，其余是进程操作。
+      expect(OPERATIONS[name]!.replay).toBe(name === "proc.probe");
       expect(capabilityOf(name)).toBe(PROCESS_CAPABILITY);
     }
     expect(WORKER_CAPABILITIES).toContain(PROCESS_CAPABILITY);
@@ -386,5 +388,76 @@ describe("proc.kill and the session's end", () => {
     await session.dispose();
     await until(() => !alive(pid));
     expect(pushed.filter((event) => event.type === "proc.exit")).toEqual([]);
+  });
+});
+
+describe("proc.probe", () => {
+  it.skipIf(!unix)(
+    "answers path and version from the target's own PATH, null when absent",
+    async () => {
+      const bin = mkdtempSync(join(tmpdir(), "armadra-probe-"));
+      directories.push(bin);
+      writeFileSync(
+        join(bin, "fakecli"),
+        "#!/bin/sh\necho 'fakecli 2.5.1 (test)'\n",
+        { mode: 0o755 },
+      );
+      const { run } = harness({
+        process: {
+          admission: open,
+          environment: { PATH: bin, HOME: bin },
+        },
+      });
+      const answer = (await run("proc.probe", "/", {
+        programs: [{ program: "fakecli" }, { program: "nothing-here" }],
+      })) as {
+        platform: string;
+        programs: Record<
+          string,
+          { path: string | null; version: string | null }
+        >;
+      };
+      expect(answer.platform).toBe(process.platform);
+      expect(answer.programs.fakecli?.path).toBe(join(bin, "fakecli"));
+      expect(answer.programs.fakecli?.version).toBe("2.5.1");
+      expect(answer.programs["nothing-here"]).toEqual({
+        path: null,
+        version: null,
+      });
+    },
+  );
+
+  it("is refused by the same two doors as every proc.* operation", async () => {
+    const closed = harness(
+      {},
+      { executeGranted: () => true, switchOn: () => false },
+    );
+    await expect(
+      closed.run("proc.probe", "/", { programs: [{ program: "x" }] }),
+    ).rejects.toMatchObject({ status: 403, code: "host_disabled" });
+    const denied = harness(
+      {},
+      { executeGranted: () => false, switchOn: () => true },
+    );
+    await expect(
+      denied.run("proc.probe", "/", { programs: [] }),
+    ).rejects.toMatchObject({ status: 403, code: "host_forbidden" });
+  });
+
+  it("rejects relative paths, escaping locate entries and oversized lists", async () => {
+    const { run } = harness();
+    await expect(
+      run("proc.probe", "/", { programs: [{ program: "./x" }] }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      run("proc.probe", "/", {
+        programs: [{ program: "x", locate: ["../escape"] }],
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      run("proc.probe", "/", {
+        programs: Array.from({ length: 33 }, () => ({ program: "x" })),
+      }),
+    ).rejects.toMatchObject({ status: 400 });
   });
 });

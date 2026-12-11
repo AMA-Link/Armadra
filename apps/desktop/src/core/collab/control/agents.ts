@@ -7,10 +7,16 @@ import {
   preflightDeps,
   preflightVerdict,
 } from "../../agent/preflight";
+import {
+  type TargetInstall,
+  TargetProbeError,
+  targetInstalls,
+} from "../../agent/target-install";
 import { modelMenu, otherAgents } from "../../models/suggest";
 import type { Caller } from "../nodes";
 import { type Args, Refusal, Refused } from "../refusals";
 import type { CollabContext } from "../service";
+import { type MemberHost, chooseHost } from "./cross-host";
 import { type Outcome, result } from "./outcome";
 
 /**
@@ -62,14 +68,20 @@ const REASON_TEXT: Record<string, string> = {
  * {@link Refused}，`detail` 带 `reason`、`agent`、`alternatives`（至多三家，已过同
  * 一张表），不起任何进程。
  */
-export function preflightAgent(
+export async function preflightAgent(
   context: CollabContext,
   agentId: string,
   input: PreflightInput,
-): string[] {
+  host?: MemberHost,
+): Promise<string[]> {
+  const away = host !== undefined && host.explicit && host.kind !== "local";
+  const target = away
+    ? await targetOf(context, host, [agentId], agentId)
+    : undefined;
   const facts = agentFacts(
     { database: context.database, settings: context.settings },
     agentId,
+    target,
   );
   const verdict = preflightVerdict(facts, {
     driver: input.driver,
@@ -79,9 +91,21 @@ export function preflightAgent(
   });
   const refusal = verdict.refusal;
   if (refusal === undefined) return [...verdict.warnings];
+  const everywhere =
+    away && target !== undefined
+      ? await targetRoster(context, host)
+      : undefined;
   const alternatives = otherAgents(
     context.database,
-    suggestionDeps(context),
+    everywhere === undefined
+      ? suggestionDeps(context)
+      : {
+          ...suggestionDeps(context),
+          installed: (id: string) =>
+            everywhere.installs.get(id)?.installed === true,
+          target: (id: string) => everywhere.installs.get(id),
+          ids: everywhere.ids,
+        },
     agentId,
     MAX_ALTERNATIVES,
   ).map((other) => ({
@@ -90,19 +114,76 @@ export function preflightAgent(
     login: other.login,
   }));
   const who = input.role === undefined ? "" : `（${input.role}）`;
+  const reasonText =
+    refusal.reason === "not_installed" && target !== undefined
+      ? `机器「${target.hostName}」上没装`
+      : (REASON_TEXT[refusal.reason] ?? refusal.reason);
   throw new Refused(
     refusal.status,
     refusal.code,
-    `${agentId}${who}现在派不了：${REASON_TEXT[refusal.reason] ?? refusal.reason}。` +
+    `${agentId}${who}现在派不了：${reasonText}。` +
       (alternatives.length === 0
         ? ""
         : `可改用：${alternatives.map((alt) => alt.agent).join("、")}。`),
     {
       ...refusal.details,
+      ...(target === undefined
+        ? {}
+        : { host: { id: target.hostId, name: target.hostName } }),
       ...(input.role === undefined ? {} : { role: input.role }),
       alternatives,
     },
   );
+}
+
+/** 目标机上这些 Agent 的安装事实；连不上换成动词的拒绝（`host_offline` 等）。 */
+async function targetsOf(
+  context: CollabContext,
+  host: MemberHost,
+  agentIds: readonly string[],
+): Promise<Map<string, TargetInstall>> {
+  try {
+    return await targetInstalls(
+      context.settings,
+      { hostId: host.hostId, name: host.name },
+      agentIds,
+    );
+  } catch (failure) {
+    if (failure instanceof TargetProbeError) {
+      throw new Refused(failure.status, failure.code, failure.message);
+    }
+    throw failure;
+  }
+}
+
+/**
+ * 目标机上可派发的名单：内置与自定义照列，目录条目要在目标机上找得到才列（本机的
+ * `availableAgentIds` 按本机的 `PATH` 过滤，对目标机没有意义）。
+ */
+async function targetRoster(
+  context: CollabContext,
+  host: MemberHost,
+): Promise<{ ids: string[]; installs: Map<string, TargetInstall> }> {
+  const candidates = availableAgentIds(
+    context.settings,
+    process.env,
+    () => true,
+  );
+  const installs = await targetsOf(context, host, candidates);
+  const ids = candidates.filter(
+    (id) => !id.startsWith("acp:") || installs.get(id)?.installed === true,
+  );
+  return { ids, installs };
+}
+
+async function targetOf(
+  context: CollabContext,
+  host: MemberHost,
+  agentIds: readonly string[],
+  agentId: string,
+): Promise<TargetInstall> {
+  const found = (await targetsOf(context, host, agentIds)).get(agentId);
+  return found as TargetInstall;
 }
 
 /* ------------------------------ canvas agents ------------------------------ */
@@ -152,17 +233,27 @@ export async function agents(
     );
   }
   const only = args.text("agent");
-  const ids = availableAgentIds(context.settings);
+  // `--host <机器>`：装没装、版本按那台机器答（契约 §155）；本机路径不变。
+  const asked = args.text("host");
+  const host =
+    asked === undefined ? undefined : await chooseHost(asked, "terminal");
+  const away = host !== undefined && host.kind !== "local" ? host : undefined;
+  const roster =
+    away === undefined ? undefined : await targetRoster(context, away);
+  const ids = roster?.ids ?? availableAgentIds(context.settings);
   if (only !== undefined && !ids.includes(only)) {
     throw Refusal.badRequest(
       `不认识或不可用的 agent \`${only}\`；可用：${ids.join(" / ")}。`,
     );
   }
+  const shown = only === undefined ? ids : [only];
+  const targets = roster?.installs;
   const rows = [];
-  for (const id of only === undefined ? ids : [only]) {
+  for (const id of shown) {
     const facts = agentFacts(
       { database: context.database, settings: context.settings },
       id,
+      targets?.get(id),
     );
     rows.push({
       id,
@@ -190,7 +281,11 @@ export async function agents(
       `${row.login === "required" ? " 需登录" : ""}`
     );
   });
-  return result(`${rows.length} 家 Agent：\n${lines.join("\n")}`, {
+  const where = away === undefined ? "" : `（机器「${away.name}」上）`;
+  return result(`${rows.length} 家 Agent${where}：\n${lines.join("\n")}`, {
     agents: rows,
+    ...(away === undefined
+      ? {}
+      : { host: { id: away.hostId, name: away.name, kind: away.kind } }),
   });
 }

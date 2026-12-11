@@ -41,6 +41,11 @@ import { WorkerSession } from "../../remote/session";
 import { RemoteError } from "../../remote/worker";
 import { VERSION } from "../../instance";
 import { nodeHostOfNode } from "../../terminal/node-host";
+import {
+  invalidateTargetInstalls,
+  setTargetProbeDepsForTest,
+} from "../../agent/target-install";
+import { definition } from "../../agent/registry";
 import { setAdapterProbeForTest } from "./agent-driver";
 import { answerConfirm, controlDispatcher, type ControlOutcome } from "./index";
 
@@ -166,6 +171,7 @@ afterEach(() => {
   fixture.close();
   setPreflightDepsForTest();
   setAdapterProbeForTest();
+  setTargetProbeDepsForTest();
   cleanupFixtures();
 });
 
@@ -709,5 +715,102 @@ describe("checkout registrations", () => {
     expect(
       new HostCheckouts(fixture.database).get(fixture.workspaceId, PAIRED),
     ).toBeUndefined();
+  });
+});
+
+describe("preflight judges the target's installs (§155)", () => {
+  const program = definition("claude")?.launchCmd ?? "claude";
+  let reached: string[];
+  let found: Record<string, { path: string | null; version: string | null }>;
+  let down: unknown;
+
+  beforeEach(() => {
+    register();
+    reached = [];
+    found = {};
+    down = undefined;
+    setTargetProbeDepsForTest({
+      call: async (hostId, _operation, args) => {
+        reached.push(hostId);
+        if (down !== undefined) throw down;
+        const programs: Record<string, unknown> = {};
+        for (const entry of args.programs as { program: string }[]) {
+          programs[entry.program] = found[entry.program] ?? {
+            path: null,
+            version: null,
+          };
+        }
+        return { platform: "linux", programs };
+      },
+    });
+  });
+
+  it("installed only on the target: the dispatch goes through", async () => {
+    setPreflightDepsForTest({
+      installed: () => false,
+      programInstalled: () => false,
+      usageLogin: () => false,
+    });
+    found[program] = { path: `/usr/local/bin/${program}`, version: "1.2.3" };
+    const body = ok(await launch({ host: "mac-mini", worktree: "p1" }));
+    expect((body.result as { id: string }).id).toBeTruthy();
+    expect(reached).toEqual([PAIRED]);
+  });
+
+  it("installed here but not on the target: 409 not_installed that names the machine", async () => {
+    const before = nodes().length;
+    const refused = refusal(await launch({ host: "mac-mini", worktree: "p2" }));
+    expect(refused).toMatchObject({ status: 409, code: "agent_unavailable" });
+    expect(refused.detail).toMatchObject({
+      reason: "not_installed",
+      agent: "claude",
+      host: { id: PAIRED, name: "mac-mini" },
+    });
+    expect(refused.message).toContain("mac-mini");
+    expect(nodes()).toHaveLength(before);
+  });
+
+  it("the target drops off between the check and the probe: host_offline, not not_installed", async () => {
+    down = new RemoteError(503, "host_offline", "link lost");
+    expect(
+      refusal(await launch({ host: "mac-mini", worktree: "p3" })),
+    ).toMatchObject({ status: 503, code: "host_offline" });
+  });
+
+  it("a team member with host= is judged on its own machine, the others locally", async () => {
+    const before = nodes().length;
+    const refused = refusal(
+      await run("team", {
+        member: [
+          "claude|Remote|x|host=mac-mini|worktree=w8",
+          "claude|Here|y|worktree=none",
+        ],
+      }),
+    );
+    expect(refused.detail).toMatchObject({
+      reason: "not_installed",
+      role: "Remote",
+      host: { name: "mac-mini" },
+    });
+    expect(nodes()).toHaveLength(before);
+    found[program] = { path: "/usr/bin/x", version: null };
+    // 刚问过的「没装」缓存着；host.status（上线）到了才作废。
+    invalidateTargetInstalls(PAIRED);
+    reached.length = 0;
+    ok(
+      await run("team", {
+        member: [
+          "claude|Remote|x|host=mac-mini|worktree=w9",
+          "claude|Here|y|worktree=none",
+        ],
+      }),
+    );
+    // 本机成员没有去问目标机：只问了一次（缓存）。
+    expect(reached).toHaveLength(1);
+  });
+
+  it("without --host the target is never asked", async () => {
+    ok(await launch({ worktree: "none" }));
+    expect(reached).toEqual([]);
   });
 });

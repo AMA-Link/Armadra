@@ -451,13 +451,14 @@ export function agentDisabled(
 export function availableAgentIds(
   settings: AgentSettings | undefined,
   env: NodeJS.ProcessEnv = process.env,
+  /** 目录条目「在不在」怎么判；缺省看本机，`canvas agents --host` 换成目标机的探测。 */
+  present: (entry: CatalogAgent) => boolean = (entry) =>
+    resolveCatalogProgram(entry, env) !== undefined,
 ): string[] {
   return [
     ...AGENT_IDS,
     ...AGENT_CATALOG.filter(
-      (entry) =>
-        catalogEntryEnabled(settings, entry) &&
-        resolveCatalogProgram(entry, env) !== undefined,
+      (entry) => catalogEntryEnabled(settings, entry) && present(entry),
     ).map((entry) => entry.id),
     ...(settings?.customAgents().map((custom) => custom.id) ?? []),
   ].filter((id) => !agentDisabled(settings, id));
