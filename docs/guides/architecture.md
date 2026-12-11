@@ -236,6 +236,28 @@ Worker 的字节流有两种传输（`core/remote/transport.ts` 的 `WorkerTrans
 主机后登记在 `execution_links`（主机 id `p-<sourceId>`，`core/remote/machines.ts`），出现在
 执行主机列表里。
 
+配对主机上的节点（跨机器 Agent，设计见[跨机器 Agent](../design/cross-machine-agents.md)）：
+运行状态只在控制端，目标机只替控制端跑进程。节点数据带 `host.hostId`（`p-…`，
+`core/terminal/node-host.ts::nodeHostOf`），决定它的终端、ACP 适配器与 Hook 中继在哪台电脑。
+
+- **终端**：控制端新增 `worker` 后端（`core/terminal/worker-backend.ts`），经 `term.*`（`core/remote/terminal-worker.ts`，契约 §148）
+  让目标机自己的后端持有 PTY（POSIX 用 tmux，Windows 用 Session Host）；链路断开会话照样活着，重连后
+  `term.list` 对账接回，目标机重启后找不到会话就以 `host_lost` 结束。
+- **注入与中继**：目标机上的 CLI 经垫片拿到注入，Hook 经 Worker 的中继回到控制端——POSIX 用 unix socket，
+  Windows 用命名管道加每条链路的 `relayKey`（契约 §149）。控制端对每条 `hook.request` 核对节点确实分派在
+  这条链路的主机上，冒名的一律拒绝。
+- **ACP**：`proc.*`（`core/remote/process-worker.ts`，契约 §150）在目标机按它自己的 PATH 解析并起适配器
+  （Windows 的 `.cmd` 包装换成背后的 `node <cli.js>`），stdio 成为 `AcpTransport` 的 stream 形态；断线按驱动
+  意外退出走复活路径。
+- **派活**：`open-agent` / `team` 的 `--host`、`--at` 与成员 `host=`（契约 §152）。项目在目标机上的检出登记在
+  `host_checkouts`，派活前核对检出、remote、起点已推送，不自动 push 与 clone；worktree 在目标机上建。目标机上的
+  节点请求在别处派活要经 `control.confirm` 审批。
+- **离线**：`host.status` 为离线时节点带 `hostOffline` 覆盖（状态值不变），`send` 入队并写原因 `host_offline`，
+  `wait` 答 `hostOffline`（`permanent` 区分不必再等的情形），回来后出队、`child-done` 只回流一次（契约 §153）。
+
+回环验收探针：`tools/probes/agent-e2e/scenario-30-cross-machine.mjs`（CI 条目 `link-e2e`），真机项见
+[跨机器验收清单](cross-machine-acceptance.md)。
+
 画布引擎是自研的 `@armadra/board`（`packages/board`，Armadra#952）：`core` 是纯数据
 （几何、场景与撤销、白板 v3 编解码、连线路由），`dom` 是相机、输入手势与分层渲染，
 `react` 是宿主绑定。**`canvas-store` 是画布在内存里的唯一真相**，引擎场景只是受控视图：
