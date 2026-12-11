@@ -356,6 +356,72 @@ it("grok 节点只在读取槽就绪（本机、绑定成立）时放行运行�
   }
 });
 
+it("grok 节点的 run 走到完成：transcript 来源的新一轮带提示正文，done 判完成；缺正文判 completion_unknown", async () => {
+  const id = await grokNode();
+  markNodeAckReady(id, true);
+  const drive = async (key: string, withPrompt: boolean) => {
+    const started = await call(
+      "run.start",
+      { boardId, input: input(["grok"]) },
+      key,
+    );
+    await runs.sweep();
+    // 首投放行门：开场之后的第一条空闲。
+    report("grok", { state: "done", stateSource: "transcript" } as never);
+    await runs.sweep();
+    await pump.drain(id);
+    const submit = terminal.submits.find(
+      (item) => item.sessionId === loadSession(core.database, id)?.sessionId,
+    )!;
+    expect(submit).toBeDefined();
+    report(
+      "grok",
+      { state: "working", newTurn: true, stateSource: "transcript" } as never,
+      withPrompt ? submit.data : undefined,
+    );
+    await runs.sweep();
+    return started.runId as string;
+  };
+  try {
+    const runId = await drive("grok-complete", true);
+    report("grok", { state: "done", stateSource: "transcript" } as never);
+    await runs.sweep();
+    expect(await call("run.get", { runId })).toMatchObject({
+      state: "completed",
+      tasks: [{ state: "completed" }],
+    });
+  } finally {
+    markNodeAckReady(id, false);
+  }
+});
+
+it("grok 节点的新一轮没有提示正文：run 落到 completion_unknown，不判完成", async () => {
+  const id = await grokNode();
+  markNodeAckReady(id, true);
+  try {
+    const started = await call(
+      "run.start",
+      { boardId, input: input(["grok"]) },
+      "grok-noprompt",
+    );
+    await runs.sweep();
+    report("grok", { state: "done", stateSource: "transcript" } as never);
+    await runs.sweep();
+    await pump.drain(id);
+    report("grok", {
+      state: "working",
+      newTurn: true,
+      stateSource: "transcript",
+    } as never);
+    await runs.sweep();
+    const run = await call("run.get", { runId: started.runId });
+    expect(run.state).not.toBe("completed");
+    expect(JSON.stringify(run)).toContain("completion_unknown");
+  } finally {
+    markNodeAckReady(id, false);
+  }
+});
+
 it("远程（SSH）的 grok 节点即使槽就绪也拒绝运行关联", async () => {
   const id = await grokNode();
   const row = core.database
