@@ -152,6 +152,73 @@ describe("the canvas runners", () => {
     expect(open[1]!.args.cwd).toBe("/work");
   });
 
+  it("forwards host and at to open-agent verbatim (§152.7), and sends neither when absent", async () => {
+    const nodes = new Map<string, string>();
+    const core = scriptedCore((call) =>
+      call.verb === "open-agent" ? openAgentAnswer(nodes, call) : ok({}),
+    );
+    const runner = canvasRunner("claude", deps(core.control));
+    await runner.start(
+      request({
+        taskId: "a",
+        host: "studio",
+        at: "feat/x",
+        resume: "s-1",
+      } as never),
+    );
+    await runner.start(request({ taskId: "b", host: " mac-mini " } as never));
+    await runner.start(request({ taskId: "c", at: "feat/x" } as never));
+    await runner.start(
+      request({ taskId: "d", host: "local", at: "" } as never),
+    );
+    await runner.start(request({ taskId: "e" }));
+    const open = core.calls.filter((call) => call.verb === "open-agent");
+    expect(open[0]!.args).toMatchObject({ host: "studio", at: "feat/x" });
+    // The dispatcher's directory means nothing on the other machine.
+    expect(open[0]!.args).not.toHaveProperty("cwd");
+    expect(open[1]!.args.host).toBe("mac-mini");
+    expect(open[1]!.args).not.toHaveProperty("at");
+    // `at` alone is not sent: the core would answer 400.
+    expect(open[2]!.args).not.toHaveProperty("at");
+    expect(open[2]!.args).not.toHaveProperty("host");
+    expect(open[3]!.args.host).toBe("local");
+    expect(open[3]!.args.cwd).toBe("/work");
+    expect(open[4]!.args).not.toHaveProperty("host");
+    expect(open[4]!.args).not.toHaveProperty("at");
+  });
+
+  it("hands a cross-host refusal back to ama as the core worded it, without retrying", async () => {
+    const codes = [
+      "host_unknown",
+      "host_disabled",
+      "host_offline",
+      "host_outdated",
+      "checkout_missing",
+      "ref_not_pushed",
+      "ref_mismatch",
+      "ref_unavailable",
+      "worktree_conflict",
+      "task_conflict",
+      "host_forbidden",
+      "resume_unsupported",
+    ];
+    for (const code of codes) {
+      const core = scriptedCore(() => ({
+        kind: "refused",
+        status: 409,
+        code,
+        message: `the core says ${code}`,
+      }));
+      await expect(
+        canvasRunner("claude", deps(core.control)).start(
+          request({ host: "studio", at: "feat/x", resume: "s-1" } as never),
+        ),
+      ).rejects.toThrow(`the core says ${code} (${code})`);
+      // Even resume_unsupported: on another machine it is not droppable.
+      expect(core.calls).toHaveLength(1);
+    }
+  });
+
   it("starts idempotently: the same task id is the same node", async () => {
     const nodes = new Map<string, string>();
     const core = scriptedCore((call) =>
