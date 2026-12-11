@@ -188,6 +188,10 @@
   --color-agent-qwen: var(--agent-qwen);
   --color-agent-cursor: var(--agent-cursor);
   --color-agent-kimi: var(--agent-kimi);
+  --color-agent-kilo: var(--agent-kilo);
+  --color-agent-cline: var(--agent-cline);
+  --color-agent-droid: var(--agent-droid);
+  --color-agent-goose: var(--agent-goose);
   --color-agent-claude-text: var(--agent-claude-text);
   --color-agent-codex-text: var(--agent-codex-text);
   --color-agent-opencode-text: var(--agent-opencode-text);
@@ -201,6 +205,10 @@
   --color-agent-qwen-text: var(--agent-qwen-text);
   --color-agent-cursor-text: var(--agent-cursor-text);
   --color-agent-kimi-text: var(--agent-kimi-text);
+  --color-agent-kilo-text: var(--agent-kilo-text);
+  --color-agent-cline-text: var(--agent-cline-text);
+  --color-agent-droid-text: var(--agent-droid-text);
+  --color-agent-goose-text: var(--agent-goose-text);
   --color-on-agent: var(--on-agent);
 
   /* ── 成员色（§2.5） ──────────────────────────────────────────────── */

@@ -166,6 +166,10 @@
   --agent-qwen: #7b77f0;
   --agent-cursor: #e2e8f0;
   --agent-kimi: #a3e635;
+  --agent-kilo: #e5d83a;
+  --agent-cline: #f43f5e;
+  --agent-droid: #2dd4bf;
+  --agent-goose: #38bdf8;
   --agent-claude-text: #e08a6e;
   --agent-codex-text: #2fbd97;
   --agent-opencode-text: var(--agent-opencode);
@@ -179,6 +183,10 @@
   --agent-qwen-text: #8a87f2;
   --agent-cursor-text: var(--agent-cursor);
   --agent-kimi-text: var(--agent-kimi);
+  --agent-kilo-text: var(--agent-kilo);
+  --agent-cline-text: #f8607a;
+  --agent-droid-text: var(--agent-droid);
+  --agent-goose-text: var(--agent-goose);
 
   /* ── 提交图车道色（#942） ─────────────────────────────────────────
      降饱和的八色：分支线、节点与仓库主线共用一套。不含品牌蓝——第一个仓库的
@@ -637,6 +645,10 @@
   --agent-qwen: #4b46c8;
   --agent-cursor: #475569;
   --agent-kimi: #3f6212;
+  --agent-kilo: #6b6200;
+  --agent-cline: #be123c;
+  --agent-droid: #0d6e65;
+  --agent-goose: #0369a1;
   --agent-claude-text: var(--agent-claude);
   --agent-codex-text: var(--agent-codex);
   --agent-opencode-text: var(--agent-opencode);
@@ -650,6 +662,10 @@
   --agent-qwen-text: var(--agent-qwen);
   --agent-cursor-text: var(--agent-cursor);
   --agent-kimi-text: var(--agent-kimi);
+  --agent-kilo-text: var(--agent-kilo);
+  --agent-cline-text: var(--agent-cline);
+  --agent-droid-text: var(--agent-droid);
+  --agent-goose-text: var(--agent-goose);
   --on-agent: #ffffff;
 
   /* 提交图车道色在浅底上压暗，细线仍看得清。 */

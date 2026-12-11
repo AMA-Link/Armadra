@@ -76,6 +76,16 @@ describe("目录 Agent 的标记与颜色", () => {
     expect(agentMark("acp:kimi")).toBe("Ki");
     expect(agentColorVar("acp:cursor")).toBe("var(--agent-cursor)");
     expect(agentTextColorVar("acp:kimi")).toBe("var(--agent-kimi-text)");
+    for (const [id, mark] of [
+      ["kilo", "Kl"],
+      ["cline", "Cl"],
+      ["droid", "Dr"],
+      ["goose", "Go"],
+    ]) {
+      expect(agentMark(`acp:${id}`)).toBe(mark);
+      expect(agentColorVar(`acp:${id}`)).toBe(`var(--agent-${id})`);
+      expect(agentTextColorVar(`acp:${id}`)).toBe(`var(--agent-${id}-text)`);
+    }
   });
 
   it("目录里没有的 acp: id 退回兜底色与正文色", () => {

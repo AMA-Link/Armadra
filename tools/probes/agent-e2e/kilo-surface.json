@@ -1,0 +1,15 @@
+{
+  "measuredWith": "7.8.40",
+  "agentName": "Kilo",
+  "protocolVersion": 1,
+  "loadSession": true,
+  "sessionCapabilities": ["close", "fork", "list", "resume"],
+  "promptCapabilities": ["embeddedContext", "image"],
+  "mcpCapabilities": ["http", "sse"],
+  "authMethods": [
+    {
+      "id": "kilo-login",
+      "type": "agent"
+    }
+  ]
+}
