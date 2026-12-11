@@ -7409,6 +7409,25 @@ Worker 能力 `remote.integration.v3`（`core/remote/capabilities.ts::INTEGRATIO
 - 控制端对每条 `hook.request` 核对：请求声称作用的节点（JSON 体的 `nodeId`，或查询串的 `nodeId`）必须分派在**这条链路的主机**上（节点数据 `ssh.hostId`，或配对主机的 `host.hostId`）。不满足、节点不存在、没有声明节点，一律不转给 Hook 服务，经 `hook.reply` 答 403 `forbidden`（不含令牌），并记一条 warn 日志（链路主机、节点、节点实际所在主机）。唯一例外是不作用于节点的 `GET /verify`。
 - 这条核对对 SSH 主机的中继同样生效。
 
+## 150. 配对主机上的 ACP：`proc.*` 与 stream 传输（`#1105`，总 Issue `#1103`）
+
+> 状态：实施契约（跨机器 Agent 批 W4）。不加端点、不加迁移；Worker 协议主版本不变，新能力名 `remote.process.v1`。节点归属（`nodeHostOf`）与把 ACP 会话接到配对主机的入口属批 W5；本节只交付「在目标机起进程」与「把它接成 ACP 的传输」。画布 MCP 在目标机上的注入依赖批 W3，本批不带。
+
+配对主机上的 ACP 适配器由目标机 Worker 起，本机拿到的是一条流；ACP 的协商、开会话、接回、模式与模型与本机、SSH 的路径是同一份代码（§26）。
+
+- **Worker 操作**（`remote.process.v1`，请求体仍是 `{ root, args }`，`root` 对 `proc.spawn` 是进程的工作目录，其余是 `/`；都不可重放）：
+  - `proc.spawn { procId, program, args, env }` 答 `{ pid }`。`procId` 由控制端取（`^[A-Za-z0-9_-]{1,64}$`），输出帧因此不会先于答复到达却没人认得；`env` 是 `[名, 值]` 对，名要合法，叠在目标机自己的环境上（目标机 Worker 环境里的 `ELECTRON_RUN_AS_NODE` 不带给子进程；没给 `PATH` 时用补齐过的 PATH，同 §25）。一个会话同时最多 16 个进程（429 `too_many_processes`），`procId` 重复 409。
+  - `proc.stdin { procId, data }`（base64，解码后至多 1 MiB，同一进程的写按到达顺序串行）、`proc.closeStdin { procId }`、`proc.kill { procId }`（结束进程树：POSIX 先 `SIGTERM` 进程组、1 秒后 `SIGKILL`，Windows `taskkill /T /F`；已经没了也答成功）。进程已不存在时 stdin 类答 404 `proc_gone`。
+- **推送帧**（`requestId` 为空）：`proc.stdout` / `proc.stderr { procId, seq, data }`（`data` 是 base64，每帧至多 48 KiB，`seq` 按流从 1 递增，控制端发现不连续就结束这条进程并报 `error: "stream_gap"`，不把有洞的字节交给 JSON-RPC）；`proc.exit { procId, code, signal, error? }` 是最后一帧，在输出管道关闭之后（孙进程攥着管道时至多再等 1 秒）。
+- **只有程序加参数数组**：`spawn(…, { shell: false })`，没有 shell 拼接，也就没有 `remoteShellCommand` 那套引号限制。`program` 是裸名（按目标机 PATH 解析）或绝对路径，带分隔符的相对路径 400；参数与环境里有 NUL 400。工作目录在目标机上不存在 404 `cwd_missing`，不在家目录里悄悄起。程序按目标机的规则解析：Windows 的后缀与 npm 的 `.cmd` / `.ps1` 包装换成背后的 `node <cli.js>`（同本机 §25）；找不到 404 `program_not_found`。
+- **两道门与启动模式**：与 `term.*`（§148）是同一份准入（`admissionOf`），不另起一套：`--mode paired` 的 Worker 每个 `proc.*` 都先过 `host:execute`（`paired` 即其凭证，缺则 403 `host_forbidden`）与 `host.allowExecute`（每次现读 `<数据目录>/worker-settings.json`，缺省关，403 `host_disabled`）；`ssh` 模式没有这两道门；模式缺省或认不出 fail closed（403 `host_forbidden`）。被拒的请求什么都不会起。
+- **环境不写日志**：环境变量的值与参数不进错误消息、日志与审计；失败只说哪一项不合格。
+- **控制端**（`RemoteProcesses`）：`spawn(hostId, { program, args, cwd, env })` 答带 `stdin` / `stdout` / `stderr` 与 `exited` 的句柄；`env` 只含调用方给的变量，控制端自己的环境不会过去。控制连接断开（`listenRemote` 的 `disconnected`）时该主机上所有进程以 `linkLost` 结束。`pid` 是目标机的，只用于显示。
+- **`AcpTransport` 的 stream 形态**：`AcpTransport` 现在是 argv 改写（函数，本机与 SSH）或 `{ kind: "stream", open(command) }`。stream 传输返回的 `AcpProcess` 带 `remote: true`：`terminate()` 先关 stdin 等 2 秒，再走 `proc.kill`；`pid` 不用于本机发信号，`AcpSession.pid` 对它答 `undefined`（`killAllSync` 因此不会对本机一个同号进程发信号）。stream 形态下 `env` 只是要叠到目标机上的变量（目录条目固定的环境变量在其中），不做本机的程序解析与 CLI 版本门（同 SSH）。
+- **配对主机的启动器** `startPairedAdapter`：失败映射到 §14.1 的 ACP 码——目标机 Worker 没有该能力 501 → `acp_unsupported`；`program_not_found` → `acp_not_installed`；`cwd_missing` → `acp_cwd_missing`；两道门被拒 → `acp_spawn_failed`（`details.reason` 为 `host_forbidden` / `host_disabled`）；其余 `acp_spawn_failed`。
+- **断线后复活**：链路断了，Worker 随 stdin 关闭退出，它的进程树一并结束；本机 `AcpProcess` 收到的是**不是被要求的**退出，与适配器自己崩溃同形，走既有的复活路径（同一行起下一代并 `session/load`，§26）。目标机上没有常驻的进程宿主，ACP 不跨断线存活，列为后续。
+- **没做**：节点归属与会话入口接线（W5）；画布 MCP 与注入的目标机产物（W3）；stdout 背压。
+
 ## 151. `canvas agents` 与选前预检（`#1146`）
 
 协议版本不升，只加一个动词；技能版本 39。事实面与预检读同一份数据（`agent/preflight.ts::agentFacts`），不起进程、不写。

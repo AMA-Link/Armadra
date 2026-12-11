@@ -73,12 +73,14 @@ import {
   GIT_OPERATIONS_CAPABILITY,
   HANDOFF_CAPABILITY,
   INTEGRATION_CAPABILITY,
+  PROCESS_CAPABILITY,
   RESOURCES_CAPABILITY,
   TERMINAL_CAPABILITY,
   TRANSFER_CAPABILITY,
   WATCH_CAPABILITY,
 } from "./capabilities";
 import type { WorkerMode } from "../args";
+import { PROC_OPERATIONS, type ProcHostOptions } from "./process-worker";
 import { TERM_OPERATIONS, type TermHostOptions } from "./terminal-worker";
 import { handoffCaptureAsync } from "./handoff-worker";
 import { readRemoteResources } from "./resources-worker";
@@ -128,6 +130,8 @@ export interface OperationContext {
   readonly workerMode?: WorkerMode | undefined;
   /** 只给测试与装配：换掉 `term.*` 的后端与准入（`terminal-worker.ts`）。 */
   readonly terminal?: TermHostOptions;
+  /** 只给测试与装配：换掉 `proc.*` 的准入与环境（`process-worker.ts`）。 */
+  readonly process?: ProcHostOptions;
 }
 
 export type OperationArgs = Record<string, unknown>;
@@ -834,6 +838,18 @@ export const OPERATIONS: Readonly<Record<string, Operation>> = {
       } satisfies Operation,
     ]),
   ),
+
+  // 目标机上的进程（契约 §150），配对主机上的 ACP 适配器用。
+  ...Object.fromEntries(
+    Object.entries(PROC_OPERATIONS).map(([name, entry]) => [
+      name,
+      {
+        replay: entry.replay,
+        run: async (context, root, args) =>
+          await entry.run(context, root, context.process, args),
+      } satisfies Operation,
+    ]),
+  ),
 };
 
 export {
@@ -845,6 +861,7 @@ export {
   INTEGRATION_CAPABILITY,
   INTEGRATION_V2_CAPABILITY,
   INTEGRATION_V3_CAPABILITY,
+  PROCESS_CAPABILITY,
   RESOURCES_CAPABILITY,
   TERMINAL_CAPABILITY,
   TRANSFER_CAPABILITY,
@@ -871,6 +888,7 @@ export function capabilityOf(operation: string): string | undefined {
   }
   if (operation.startsWith("assets.")) return ASSETS_CAPABILITY;
   if (operation.startsWith("term.")) return TERMINAL_CAPABILITY;
+  if (operation.startsWith("proc.")) return PROCESS_CAPABILITY;
   if (operation === "files.watch" || operation === "files.unwatch") {
     return WATCH_CAPABILITY;
   }

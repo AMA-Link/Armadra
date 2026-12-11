@@ -54,6 +54,18 @@ import {
   acpLaunchPlan,
   acpSessionMeta,
 } from "./adapters";
+import {
+  type AcpTransport,
+  isStreamTransport,
+  spawnVia,
+} from "./host-transport";
+export type {
+  AcpArgvTransport,
+  AcpStreamProcess,
+  AcpStreamTransport,
+  AcpTransport,
+} from "./host-transport";
+export { isStreamTransport } from "./host-transport";
 import { checkCatalogNode, checkCliFloor } from "./cli-floor";
 import {
   type CanvasMcpInput,
@@ -303,24 +315,6 @@ export interface AcpUpdateMeta {
   /** `session/load` 回放的历史：不进镜像、不发给页面。 */
   readonly replay: boolean;
 }
-
-/**
- * 适配器进程实际怎么起（契约 §26 的 SSH 小节）：缺省在本机直接起
- * `program args`；SSH 节点换成 `ssh … -- 目的主机 <远端命令>`，stdio 照旧是
- * ACP 的传输。`cwd` 是会话的工作目录（`session/new` 用它），答复里的 `cwd`
- * 只是本机子进程的起点。
- */
-export type AcpTransport = (command: {
-  readonly program: string;
-  readonly args: readonly string[];
-  readonly cwd: string;
-  readonly env: NodeJS.ProcessEnv | undefined;
-}) => {
-  readonly program: string;
-  readonly args: readonly string[];
-  readonly cwd: string;
-  readonly env?: NodeJS.ProcessEnv;
-};
 
 export interface AcpStartOptions {
   /** 版本缓存的键（`GET /api/agents` 的 `acp.version`）；缺席不记。 */
@@ -618,7 +612,7 @@ export async function startAcp(
   } else {
     clock.phase("spawn");
     const launch = launchOf(options);
-    process_ = AcpProcess.spawn({
+    process_ = await spawnVia(options.transport, {
       program: launch.program,
       args: launch.args,
       cwd: launch.cwd,
@@ -1012,7 +1006,7 @@ function launchOf(
   };
   // 经 transport 改写过的命令行（SSH）不再是「适配器 argv + 末尾那段」的形状，
   // 末尾的说明不跟过去。
-  if (options.transport === undefined) {
+  if (options.transport === undefined || isStreamTransport(options.transport)) {
     return {
       ...direct,
       ...(options.trailingArgs === undefined
@@ -1335,7 +1329,10 @@ export function adapterStartOptions(
             ? {}
             : { ARMADRA_HOOK_BIN: hookBin }),
         }
-      : ambient;
+      : // stream 传输的环境只有要叠到目标机上的变量；目录条目固定的那些也在其中。
+        isStreamTransport(options.transport)
+        ? { ...ambient, ...adapter.env }
+        : ambient;
   const mode = options.mode ?? "default";
   const {
     canvasMcp: _canvasMcp,
@@ -1424,13 +1421,13 @@ export async function withAdapterProcess<T>(
   const reused = options.prestarted;
   const process_ =
     reused?.process ??
-    AcpProcess.spawn({
+    (await spawnVia(options.transport, {
       program: launch.program,
       args: launch.args,
       cwd: launch.cwd,
       ...(launch.env === undefined ? {} : { env: launch.env }),
       clientInfo: ACP_CLIENT_INFO,
-    });
+    }));
   try {
     const capabilities =
       reused === undefined
@@ -1464,7 +1461,7 @@ export async function probeAcp(
   >,
 ): Promise<AcpCapabilities> {
   const launch = launchOf(options);
-  const process_ = AcpProcess.spawn({
+  const process_ = await spawnVia(options.transport, {
     program: launch.program,
     args: launch.args,
     cwd: launch.cwd,

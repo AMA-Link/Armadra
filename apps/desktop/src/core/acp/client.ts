@@ -22,7 +22,9 @@
  */
 
 import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { accessSync, constants as fsConstants, statSync } from "node:fs";
+import type { Readable, Writable } from "node:stream";
 
 import {
   AcpClient,
@@ -308,14 +310,41 @@ const KILL_AFTER_MS = 1_000;
 /** `terminate()` 最多等多久的回收：杀不掉的进程不能把收尾挂住。 */
 const REAP_TIMEOUT_MS = 5_000;
 
+/**
+ * 别处已经起好的进程（配对主机上经 `proc.*`，`host.ts` 的 `AcpStreamProcess`）：
+ * `AcpProcess` 只要这几样。
+ */
+export interface AcpStreamHandle {
+  readonly pid: number;
+  readonly stdin: Writable;
+  readonly stdout: Readable;
+  readonly stderr: Readable;
+  /** 结束那一头的进程树。 */
+  kill(): Promise<void>;
+  /** 进程没了（含链路断开）时兑现，只一次。 */
+  readonly exited: Promise<{
+    readonly code: number | null;
+    readonly signal: NodeJS.Signals | null;
+  }>;
+}
+
+/** `AcpProcess` 用到的子进程的那几样；`ChildProcess` 满足它。 */
+type ChildLike = Pick<
+  ChildProcess,
+  "stdin" | "stdout" | "stderr" | "pid" | "on"
+>;
+
 export class AcpProcess {
   readonly pid: number;
+  /** 进程在别的机器上（stream 传输）：`pid` 是那边的，本机不能拿它发信号。 */
+  readonly remote: boolean;
   readonly client: AcpClient;
   /** 进程退出（或起不来）时 resolve，只 resolve 一次。 */
   readonly exited: Promise<AcpExit>;
 
-  private readonly child: ChildProcess;
+  private readonly child: ChildLike;
   private readonly options: AcpSpawnOptions;
+  private readonly killRemote: (() => Promise<void>) | undefined;
   private readonly stderr = new Tail();
   private readonly pending = new Map<string, PendingEntry>();
   private readonly elicitations = new Map<string, ElicitationEntry>();
@@ -324,9 +353,15 @@ export class AcpProcess {
   private terminating = false;
   private exitInfo: AcpExit | undefined;
 
-  private constructor(child: ChildProcess, options: AcpSpawnOptions) {
+  private constructor(
+    child: ChildLike,
+    options: AcpSpawnOptions,
+    killRemote?: () => Promise<void>,
+  ) {
     this.child = child;
     this.options = options;
+    this.killRemote = killRemote;
+    this.remote = killRemote !== undefined;
     this.pid = child.pid as number;
 
     let settle: (exit: AcpExit) => void = () => {};
@@ -454,6 +489,24 @@ export class AcpProcess {
       );
     }
     return new AcpProcess(child, options);
+  }
+
+  /**
+   * 接一个别处起好的进程（stream 传输）。进程的退出（含链路断开）与本机子进程
+   * 的意外退出走同一条路：`requested` 为假的退出由上层按「驱动意外退出」复活。
+   */
+  static attach(stream: AcpStreamHandle, options: AcpSpawnOptions): AcpProcess {
+    const facade = new EventEmitter() as EventEmitter & ChildLike;
+    Object.assign(facade, {
+      pid: stream.pid,
+      stdin: stream.stdin,
+      stdout: stream.stdout,
+      stderr: stream.stderr,
+    });
+    void stream.exited.then((exit) => {
+      facade.emit("exit", exit.code, exit.signal);
+    });
+    return new AcpProcess(facade, options, () => stream.kill());
   }
 
   get alive(): boolean {
@@ -648,6 +701,11 @@ export class AcpProcess {
       // 已经断了。
     }
     if (await this.waitExit(GRACE_MS)) return this.exited;
+    if (this.killRemote !== undefined) {
+      await this.killRemote().catch(() => undefined);
+      if (await this.waitExit(REAP_TIMEOUT_MS)) return this.exited;
+      return { code: null, signal: "SIGKILL", requested: true };
+    }
     if (process.platform === "win32") {
       await new Promise<void>((resolve) => {
         execFile(

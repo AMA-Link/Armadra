@@ -381,6 +381,8 @@ export class AcpSession implements AcpSessionIdentity {
   }
 
   get pid(): number | undefined {
+    // 配对主机上的适配器：进程号是那台机器的，本机不能拿它发信号（`killAllSync`）。
+    if (this.host?.process.remote === true) return undefined;
     return this.host?.process.pid;
   }
 
