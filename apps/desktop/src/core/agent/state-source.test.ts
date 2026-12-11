@@ -54,14 +54,18 @@ describe("状态来源的词汇表", () => {
     expect(stateSourceIsObserved(OBSERVED)).toBe(true);
   });
 
-  it("运行关联报告只收 hook 与 extension，且都是上报级", () => {
-    expect([...RUN_REPORT_STATE_SOURCES]).toEqual(["hook", "extension"]);
+  it("运行关联报告只收 hook、extension 与 transcript，且都是上报级", () => {
+    expect([...RUN_REPORT_STATE_SOURCES]).toEqual([
+      "hook",
+      "extension",
+      "transcript",
+    ]);
     for (const source of RUN_REPORT_STATE_SOURCES) {
       expect(stateSourceIsReported(source)).toBe(true);
     }
     expect(stateSourceIsRunReport("acp")).toBe(false);
-    // 会话文件来源没有 promptHash 与终端绑定，进不了运行关联报告（契约 §123）。
-    expect(stateSourceIsRunReport("transcript")).toBe(false);
+    // 会话文件来源经 grok 对账器核对后进运行关联报告（契约 §123 的补充，G2）。
+    expect(stateSourceIsRunReport("transcript")).toBe(true);
     expect(stateSourceIsRunReport(undefined)).toBe(false);
   });
 
