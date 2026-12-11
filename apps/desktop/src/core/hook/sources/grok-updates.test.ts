@@ -1,6 +1,7 @@
 import {
   appendFileSync,
   mkdirSync,
+  renameSync,
   rmSync,
   symlinkSync,
   truncateSync,
@@ -104,7 +105,8 @@ describe("UpdatesReader", () => {
     writeFileSync(path, chunk("a", 0));
     const reader = new UpdatesReader(path);
     reader.read();
-    rmSync(path);
+    // 旧文件改名留着，新文件不会拿到同一个 inode（Linux 上删掉再建常复用）。
+    renameSync(path, join(dir, "old.jsonl"));
     writeFileSync(path, chunk("a", 0) + chunk("b", 1));
     expect(reader.read().reset).toBe(true);
   });
