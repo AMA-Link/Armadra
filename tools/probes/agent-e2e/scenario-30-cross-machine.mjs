@@ -16,7 +16,9 @@
 //      同一个进程、消息只到一次；
 //   5. 就绪核对：未推送的 ref 答 `ref_not_pushed`，remote 不同的检出答 `repo_mismatch`；
 //   6. 跨机审批：B 上的节点请求在别处派活，人拒绝答 `host_forbidden`、允许后建出节点；
-//   7. ACP：B 上起 ACP 节点（`proc.*` 经配对通道），对话一轮并答一次审批。
+//   7. ACP：B 上起 ACP 节点（`proc.*` 经配对通道），对话一轮并答一次审批；
+//   8. 自定义 ACP 条目（`custom:`，`kind: acp`）在 B 上起会话并完成一轮：条目的 `env` 随 launch
+//      到 B（适配器看得到），不出现在 A 的会话答复与 core 日志里（#1188）。
 //
 // 经假中转（场景 2–3 换成端到端通道）要 armadra-cloud 的中继，这里没有：见 PR 说明与
 // docs/guides/cross-machine-acceptance.md。
@@ -181,7 +183,9 @@ export default async function run() {
     writeFileSync(agent, AGENT.replaceAll("__TRACE__", JSON.stringify(trace)));
     chmodSync(agent, 0o755);
     // 目标机 PATH 上的 ACP 适配器：内置的 claude 经 `claude-agent-acp` 起，这里换成假代理
-    //（自定义 ACP 条目在配对主机上没有画布注入，起不来，见 PR 说明）。
+    //（自定义 ACP 条目另有一格，见第 8 步）。
+    const customLog = join(work, "custom-acp.log");
+    const CUSTOM_SECRET = `xm-custom-env-${randomUUID().slice(0, 8)}`;
     const fxacp = join(bin, "claude-agent-acp");
     writeFileSync(
       fxacp,
@@ -337,6 +341,19 @@ export default async function run() {
                 // 前台识别按基础 Agent 的名字认进程：命令行里带一个 claude 记号。
                 args: ["claude"],
                 baseAgent: "claude",
+              },
+              {
+                id: "custom:xmacp",
+                label: "xmacp",
+                kind: "acp",
+                launchCmd: process.execPath,
+                args: [
+                  ACP_FIXTURE,
+                  `--log=${customLog}`,
+                  "--env=XM_CUSTOM_ENV",
+                ],
+                env: { XM_CUSTOM_ENV: CUSTOM_SECRET },
+                acp: { mcp: false, load: false },
               },
             ],
           },
@@ -943,6 +960,78 @@ export default async function run() {
         existsSync(acpLog) &&
         readFileSync(acpLog, "utf8").includes("session/prompt"),
       { acpDone },
+    );
+
+    // ------------------------ 8. 自定义 ACP 条目（#1188） ------------------------
+    const customNode = {
+      ...acpNode,
+      id: randomUUID(),
+      title: "remote-custom-acp",
+      position: { x: 1200, y: 0 },
+      data: {
+        ...acpNode.data,
+        agent: { id: "custom:xmacp", driver: "acp" },
+      },
+    };
+    const beforeCustom = must(await A.api(documentPath), "A 读文档");
+    must(
+      await A.api(documentPath, {
+        method: "PUT",
+        body: {
+          expectedUpdatedAt: beforeCustom.board.updatedAt,
+          nodes: [...beforeCustom.nodes, customNode],
+          edges: beforeCustom.edges,
+          viewport: { x: 0, y: 0, zoom: 0.5 },
+          whiteboard: "",
+        },
+      }),
+      "A 写自定义 ACP 节点",
+    );
+    const custom = await A.api("/api/acp/sessions", {
+      method: "POST",
+      body: {
+        workspaceId: workspace.id,
+        nodeId: customNode.id,
+        cwd: repoB,
+        agentId: "custom:xmacp",
+        prompt: "hello custom",
+      },
+    });
+    s.check(
+      "自定义 ACP 条目在配对主机上起会话（不再答 500）",
+      custom.status === 200 && custom.body?.backend === "acp",
+      custom,
+    );
+    const customDone = await waitSoft(
+      () =>
+        query(
+          dataA,
+          "SELECT state FROM agent_status WHERE node_id = ? AND state = 'done'",
+          customNode.id,
+        )[0],
+      { timeout: 60_000, interval: 500 },
+    );
+    const customLines = existsSync(customLog)
+      ? readFileSync(customLog, "utf8")
+      : "";
+    s.check(
+      "自定义 ACP 条目完成一轮（适配器在 B 上收到 session/prompt）",
+      customDone !== undefined && customLines.includes("session/prompt"),
+      { customDone },
+    );
+    s.check(
+      "条目的 env 随 launch 到了 B 上的适配器",
+      customLines.includes(CUSTOM_SECRET),
+    );
+    const coreLogs = ["a", "b"]
+      .map((name) => join(output, `core-${name}.log`))
+      .filter((path) => existsSync(path))
+      .map((path) => readFileSync(path, "utf8"))
+      .join("\n");
+    s.check(
+      "env 的值不出现在 A 的会话答复与两个 core 的日志里",
+      !JSON.stringify(custom).includes(CUSTOM_SECRET) &&
+        !coreLogs.includes(CUSTOM_SECRET),
     );
   } catch (error) {
     s.fail(error);
