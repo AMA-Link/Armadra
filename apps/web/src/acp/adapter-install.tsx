@@ -11,6 +11,7 @@ import {
   acpAdapterInstallable,
   acpInstallCommand,
   agentCliInstallable,
+  installSourceFor,
 } from "@armadra/shared";
 
 import { localRuntimeApi } from "@/api/client";
@@ -38,6 +39,9 @@ export function installAgentId(
   target: AdapterInstallTarget,
 ): string | null {
   if (target === "cli") {
+    // 目录家（契约 §145）的 CLI 由条目里的安装来源代装；只探测的没有。
+    if (agent.kind === "catalog")
+      return installSourceFor(agent.id) === null ? null : agent.id;
     // `custom:` 条目的 CLI 是用户自己的启动程序：不代装，只复制命令。
     if (agent.id.startsWith("custom:")) return null;
     return agentCliInstallable(agent.id) ? agent.id : null;
