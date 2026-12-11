@@ -9,7 +9,7 @@
  * process is on its way out and an unawaited report would be lost.
  */
 
-import type { AgentEventName, HostApi } from "@armadra/agent/host";
+import type { HostApi } from "@armadra/agent/host";
 import type { JsonValue } from "../../hook-client/json.js";
 import { report } from "./client.js";
 
@@ -35,9 +35,7 @@ export const AMA_EVENTS = [
   "session_shutdown",
   "tool_approval_requested",
   "tool_approval_resolved",
-  // Not in the pinned `@armadra/agent` typings until it ships host-api 1.6;
-  // an older host never emits it and subscribing is a map insert. Drop the cast
-  // in `subscribeEvents` when the pin moves past that release.
+  // host-api 1.6: an older host never emits it; subscribing is a map insert.
   "auto_retry_start",
 ] as const;
 
@@ -134,7 +132,7 @@ export function subscribeEvents(
   send: Reporter = report,
 ): (() => void)[] {
   return AMA_EVENTS.map((name) =>
-    api.events.on(name as AgentEventName, (event) => {
+    api.events.on(name, (event) => {
       let reported: Promise<unknown>;
       try {
         reported = send(
