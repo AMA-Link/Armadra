@@ -1,4 +1,5 @@
 import { RefreshCw } from "lucide-react";
+import type { ExecutionHostHealth } from "@armadra/shared";
 
 import { useT } from "@/app/preferences-store";
 import { formatDate } from "@/lib/format";
@@ -43,6 +44,23 @@ function platformText(
   return machine.architecture ? `${name} · ${machine.architecture}` : name;
 }
 
+const CODE_KEYS: Record<string, string> = {
+  unreachable: "executionHosts.unreachable",
+  noWorkerConfigured: "executionHosts.noWorkerConfigured",
+  handshakeRefused: "executionHosts.handshakeRefused",
+  host_outdated: "machines.status.outdated",
+};
+
+/** 健康记录的结果：成功给版本（没有就「成功」），失败给已知原因的文案，没有原因是「—」。 */
+function resultText(
+  sample: ExecutionHostHealth,
+  t: (key: string) => string,
+): string {
+  if (sample.ok) return sample.version ?? t("machines.health.ok");
+  const key = sample.code === undefined ? undefined : CODE_KEYS[sample.code];
+  return key === undefined ? "—" : t(key);
+}
+
 /**
  * 一台配对电脑的子页：平台与版本、状态、「用作执行主机」与重新同步，下面是这次运行里
  * 最近的健康记录（握手、断开、失败；新的在上，契约 §21.3）。纯展示。
@@ -74,12 +92,7 @@ export function MachineDetail({
             dash
           )}
         </SettingsRow>
-        <SettingsRow
-          label={t("machines.detail.status")}
-          {...(machine.status === "outdated"
-            ? { footnote: t("machines.upgrade") }
-            : {})}
-        >
+        <SettingsRow label={t("machines.detail.status")}>
           {machine.status ? (
             <MachineStatusPill status={machine.status} />
           ) : (
@@ -137,8 +150,8 @@ export function MachineDetail({
                           : "machines.health.bad",
                       )}
                     />
-                    <span className="font-mono text-meta text-muted-foreground">
-                      {sample.version ?? sample.code ?? ""}
+                    <span className="text-muted-foreground">
+                      {resultText(sample, t)}
                     </span>
                   </span>
                 </TableCell>

@@ -1,4 +1,7 @@
+import { ChevronRight } from "lucide-react";
+
 import { useT } from "@/app/preferences-store";
+import { Button } from "@/ui/button";
 import { Switch } from "@/ui/switch";
 import { SettingsGroup } from "../../SettingsGroup";
 import { SettingsRow } from "../../SettingsRow";
@@ -56,17 +59,30 @@ export function PairedMachines({
       {machines.map((machine) => (
         <SettingsRow
           key={machine.hostId}
-          label={<MachineLabel machine={machine} />}
-          {...(machine.status === "outdated"
-            ? { footnote: t("machines.upgrade") }
-            : {})}
-          onClick={() => onOpen(machine)}
+          label={
+            <Button
+              type="button"
+              variant="link"
+              data-roving-item
+              className="h-auto max-w-64 justify-start p-0 font-normal text-foreground"
+              onClick={() => onOpen(machine)}
+            >
+              <MachineLabel machine={machine} />
+            </Button>
+          }
         >
-          {machine.status && <MachineStatusPill status={machine.status} />}
+          {/* 固定列：没有状态时留空位，开关与箭头各行对齐。 */}
+          <span className="flex w-24 justify-end">
+            {machine.status && <MachineStatusPill status={machine.status} />}
+          </span>
           <UseAsHostSwitch
             machine={machine}
             busy={busy === machine.hostId}
             onToggle={(enabled) => onToggle(machine, enabled)}
+          />
+          <ChevronRight
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground"
           />
         </SettingsRow>
       ))}

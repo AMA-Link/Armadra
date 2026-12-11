@@ -396,7 +396,6 @@ describe("设置 → 机器：三组", () => {
       ["Offline", "paused"],
       ["Needs upgrade", "attention"],
     ]);
-    expect(screen.getByText("Upgrade that computer")).toBeTruthy();
   });
 
   it("开关：没登记过的先登记并打开，已开的关掉，被拒时弹出原因", async () => {
@@ -527,7 +526,10 @@ describe("设置 → 机器：子页", () => {
     expect(
       rows.map((row) => (row as HTMLTableRowElement).cells[1]!.textContent),
     ).toEqual(["Failed", "Disconnected", "Handshake"]);
-    expect(within(rows[0]!).getByText("host_outdated")).toBeTruthy();
+    // 已知原因译成文案，没有原因的失败是「—」，不露原始码。
+    expect(within(rows[0]!).getByText("Needs upgrade")).toBeTruthy();
+    expect(within(rows[1]!).getByText("—")).toBeTruthy();
+    expect(screen.queryByText("host_outdated")).toBeNull();
     expect(within(rows[2]!).getByText("0.27.0")).toBeTruthy();
   });
 
@@ -544,7 +546,6 @@ describe("设置 → 机器：子页", () => {
         selector: "[data-slot=status-pill]",
       }),
     ).toBeTruthy();
-    expect(screen.getByText("Upgrade that computer")).toBeTruthy();
   });
 
   it("离线", async () => {
