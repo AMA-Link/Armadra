@@ -402,6 +402,9 @@ export async function verifyAgent(spec, options = {}) {
 
       // 回放（要一轮真实对话）。
       if (prompt && report.load.capability && liveNotes.length > 0) {
+        // 先关第一个进程再在新进程里回放：有会话锁的 CLI 在原进程活着时不让
+        // 别的进程加载同一会话；关掉之后锁放开，核对的才是「重开后能不能回放」。
+        await first.client.close();
         const second = await connect();
         const before = second.client.notes.length;
         const reply = await second.client.request(

@@ -169,6 +169,13 @@ test("回放缺了用户那一半、未知会话被当成功：load 为假", asy
   assert.equal(lax.bits.load, false);
 });
 
+test("会话锁：先关第一个进程再在新进程回放，load 仍为真", async () => {
+  const locked = await run(spec(AGENT, "--session-lock"), { prompt: true });
+  assert.equal(locked.load.replay.complete, true);
+  assert.equal(locked.load.unknownSessionRejected, true);
+  assert.equal(locked.bits.load, true);
+});
+
 test("没有 --prompt：回放不核，load 为假但未知会话仍核", async () => {
   const report = await run(spec(AGENT));
   assert.equal(report.load.replay, null);
