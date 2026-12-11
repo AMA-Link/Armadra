@@ -1,3 +1,4 @@
+import { offlineNodes } from "../agent/host-presence";
 import { baseAgent, startsSilently } from "../agent/registry";
 import { noteChildDone } from "./child-done";
 import { currentDriverStatus } from "../terminal/manager-status";
@@ -11,6 +12,7 @@ import {
   byId,
   expireQueue,
   hasQueueRows,
+  markHostOffline,
   pendingFor,
   targetsWithPending,
 } from "./send-queue";
@@ -273,6 +275,10 @@ export class SendPump {
         // 是「隔一会儿再看一眼」。不等它的结果——清扫的返回值说的是过期，不是投递。
         void this.probeSilentStarters();
         const now = nowSeconds(context);
+        // 够不着的目标：过期回执要说原因是离线，不是当初排队时的忙。
+        for (const nodeId of offlineNodes()) {
+          markHostOffline(context.database, nodeId);
+        }
         // 标完过期、删之前写回执：删的时候只删回执已经写过的（§4）。
         expired = expireQueue(context.database, now, () =>
           writeReceipts(context, now),

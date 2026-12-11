@@ -503,6 +503,24 @@ export function expireQueue(
   return Number(expired.changes);
 }
 
+/**
+ * 目标所在的电脑断着：把它还排着的项的原因记成 `host_offline`（契约 §153）。排队时
+ * 的原因可能是别的（`TARGET_BUSY`），而排到过期时回执要说的是够不着。返回改了几条。
+ */
+export function markHostOffline(
+  database: DatabaseSync,
+  targetNodeId: string,
+): number {
+  const changes = database
+    .prepare(
+      "UPDATE agent_send_queue SET last_reason = 'host_offline' " +
+        "WHERE target_node_id = ? AND state = 'queued' " +
+        "AND COALESCE(last_reason, '') <> 'host_offline'",
+    )
+    .run(targetNodeId);
+  return Number(changes.changes);
+}
+
 /** 节点没能启动时，排在它前面的那些结算成的原因码（契约 §52）。 */
 export const LAUNCH_FAILED_REASON = "launch_failed";
 

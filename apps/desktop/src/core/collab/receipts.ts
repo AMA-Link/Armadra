@@ -44,6 +44,7 @@ const REASON_NOTES: Readonly<Record<string, string>> = {
   TARGET_NOT_AT_PROMPT: "对方终端停在 CLI 的对话框上，没有替人回答",
   TARGET_STATE_UNVERIFIED:
     "core 重启后不再沿用排队时的 --unverified，请确认对方状态后重发",
+  host_offline: "对方所在的电脑一直不在线，消息没有送达；电脑回来后请重发",
   SUBMIT_UNCONFIRMED: "可能没有提交，请查看对方终端；不会自动重发",
 };
 
