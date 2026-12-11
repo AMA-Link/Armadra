@@ -1,0 +1,19 @@
+{
+  "measuredWith": "1.31.0",
+  "agentName": "@factory/cli",
+  "protocolVersion": 1,
+  "loadSession": true,
+  "sessionCapabilities": ["close", "fork", "list", "resume"],
+  "promptCapabilities": ["embeddedContext", "image"],
+  "mcpCapabilities": ["http", "sse"],
+  "authMethods": [
+    {
+      "id": "device-pairing",
+      "type": "agent"
+    },
+    {
+      "id": "factory-api-key",
+      "type": "agent"
+    }
+  ]
+}

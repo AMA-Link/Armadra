@@ -1,0 +1,23 @@
+{
+  "measuredWith": "3.0.76",
+  "agentName": "cline",
+  "protocolVersion": 1,
+  "loadSession": true,
+  "sessionCapabilities": [],
+  "promptCapabilities": ["audio", "embeddedContext", "image"],
+  "mcpCapabilities": [],
+  "authMethods": [
+    {
+      "id": "cline",
+      "type": "agent"
+    },
+    {
+      "id": "cline-pass",
+      "type": "agent"
+    },
+    {
+      "id": "openai-codex",
+      "type": "agent"
+    }
+  ]
+}
