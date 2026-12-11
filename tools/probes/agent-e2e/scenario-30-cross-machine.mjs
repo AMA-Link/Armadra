@@ -1,6 +1,6 @@
 // 场景 30：跨机器 Agent 的回环验收（契约 §144、§148–§150、§152、§153，总 Issue #1103）。
 //
-// 同一台电脑起两个真 core：A 是控制端，B 是执行主机，各自 `ARMADRA_DATA_DIR=/tmp/armadra-w8-{a,b}-<随机>`
+// 同一台电脑起两个真 core：A 是控制端，B 是执行主机，各自 `ARMADRA_DATA_DIR=/tmp/armadra-<标记>-{a,b}-<随机>`（标记缺省 xm，`ARMADRA_XM_TAG` 可改）
 // 与独立的临时 HOME，B 的 Gateway 只开在 127.0.0.1（本地 CA、钉扎指纹）。A 用真的配对票
 // 把 B 加成「我的电脑」，再开成执行主机。不用真 CLI、不用真模型：目标机上的 Agent 是一个假 CLI
 // （借 Claude 的 hook 适配），ACP 一格用目录批的假 ACP 代理。
@@ -19,6 +19,10 @@
 //   7. ACP：B 上起 ACP 节点（`proc.*` 经配对通道），对话一轮并答一次审批；
 //   8. 自定义 ACP 条目（`custom:`，`kind: acp`）在 B 上起会话并完成一轮：条目的 `env` 随 launch
 //      到 B（适配器看得到），不出现在 A 的会话答复与 core 日志里（#1188）。
+//   9. 预检按目标机判断（契约 §155，#1190）：只装在 B 上的假 Agent 可派活、`canvas agents --host B`
+//      答已装而本机答没装；只装在 A 上的假 Agent 被拒为 `not_installed` 且指向 B；B 离线时
+//      `canvas agents --host B` 答 `host_offline`（第 4 步的离线窗口里）。A、B 的 PATH 各带一个
+//      自己的目录，所以「装在哪台」是真的。
 //
 // 经假中转（场景 2–3 换成端到端通道）要 armadra-cloud 的中继，这里没有：见 PR 说明与
 // docs/guides/cross-machine-acceptance.md。
@@ -159,11 +163,14 @@ export default async function run() {
     // ------------------------------ 目录与环境 ------------------------------
     // 数据目录放 /tmp 下、名字短：tmux 套接字路径有长度上限（B 的 Worker 把它放在数据目录里）。
     const stamp = randomUUID().slice(0, 8);
-    const dataA = mkdtempSync(`/tmp/armadra-w8-a-${stamp}-`);
-    const dataB = mkdtempSync(`/tmp/armadra-w8-b-${stamp}-`);
-    const homeA = probeHome("armadra-w8-ha-");
-    const homeB = probeHome("armadra-w8-hb-");
-    const work = realpathSync(mkdtempSync(join(tmpdir(), "armadra-w8-work-")));
+    const tag = process.env.ARMADRA_XM_TAG ?? "xm";
+    const dataA = mkdtempSync(`/tmp/armadra-${tag}-a-${stamp}-`);
+    const dataB = mkdtempSync(`/tmp/armadra-${tag}-b-${stamp}-`);
+    const homeA = probeHome(`armadra-${tag}-ha-`);
+    const homeB = probeHome(`armadra-${tag}-hb-`);
+    const work = realpathSync(
+      mkdtempSync(join(tmpdir(), `armadra-${tag}-work-`)),
+    );
     cleanups.push(() => {
       killWorkerTmux(dataB);
       killTmuxServer(dataA);
@@ -175,13 +182,29 @@ export default async function run() {
     });
     const web = join(work, "web");
     const bin = join(work, "bin");
-    for (const dir of [web, bin]) mkdirSync(dir);
+    // 只在 A 的 PATH 上 / 只在 B 的 PATH 上的目录：第 9 步的「装在哪台」。
+    const binA = join(work, "bin-a");
+    const binB = join(work, "bin-b");
+    for (const dir of [web, bin, binA, binB]) mkdirSync(dir);
+    const pathOf = (extra) => ({
+      PATH: `${extra}:${bin}:${process.env.PATH ?? ""}`,
+    });
     writeFileSync(join(web, "index.html"), "<!doctype html>");
     const trace = join(work, "trace.log");
     const acpLog = join(work, "acp.log");
     const agent = join(bin, "xmagent");
     writeFileSync(agent, AGENT.replaceAll("__TRACE__", JSON.stringify(trace)));
     chmodSync(agent, 0o755);
+    for (const [dir, name] of [
+      [binB, "xmonly"],
+      [binA, "xmlocal"],
+    ]) {
+      writeFileSync(
+        join(dir, name),
+        AGENT.replaceAll("__TRACE__", JSON.stringify(trace)),
+      );
+      chmodSync(join(dir, name), 0o755);
+    }
     // 目标机 PATH 上的 ACP 适配器：内置的 claude 经 `claude-agent-acp` 起，这里换成假代理
     //（自定义 ACP 条目另有一格，见第 8 步）。
     const customLog = join(work, "custom-acp.log");
@@ -309,8 +332,8 @@ export default async function run() {
     };
 
     const gatewayPort = await freePort();
-    const B = await startCore("b", dataB, homeB);
-    const A = await startCore("a", dataA, homeA);
+    const B = await startCore("b", dataB, homeB, pathOf(binB));
+    const A = await startCore("a", dataA, homeA, pathOf(binA));
     note("两个 core 起来了", { a: A.origin, b: B.origin });
 
     const query = (data, sql, ...params) => {
@@ -339,6 +362,21 @@ export default async function run() {
                 label: "xmagent",
                 launchCmd: agent,
                 // 前台识别按基础 Agent 的名字认进程：命令行里带一个 claude 记号。
+                args: ["claude"],
+                baseAgent: "claude",
+              },
+              // 借 Claude 的适配、启动程序是裸名：装在哪台由各自的 PATH 决定。
+              {
+                id: "custom:xmonly",
+                label: "xmonly",
+                launchCmd: "xmonly",
+                args: ["claude"],
+                baseAgent: "claude",
+              },
+              {
+                id: "custom:xmlocal",
+                label: "xmlocal",
+                launchCmd: "xmlocal",
                 args: ["claude"],
                 baseAgent: "claude",
               },
@@ -770,6 +808,15 @@ export default async function run() {
       offlineQueue !== undefined && offlineQueue.state !== "done",
       offlineQueue,
     );
+    // 第 9 步（离线窗口）：目标机连不上是 host_offline，不是「没装」。
+    const offlineAgents = await asBoss("agents", "--host", "B");
+    s.check(
+      "B 离线：canvas agents --host B 答 host_offline，不是没装",
+      offlineAgents.code !== 0 &&
+        /host_offline/.test(offlineAgents.text) &&
+        !/not_installed|没装/.test(offlineAgents.text),
+      offlineAgents.text.slice(0, 300),
+    );
     const stillAlive = (pid) => {
       try {
         process.kill(pid, 0);
@@ -783,7 +830,7 @@ export default async function run() {
       stillAlive(cliPid),
       { cliPid },
     );
-    const reborn = await startCore("b", dataB, homeB);
+    const reborn = await startCore("b", dataB, homeB, pathOf(binB));
     note("B 重启", { pid: reborn.pid });
     await waitFor(
       "A 重连上 B",
@@ -1032,6 +1079,84 @@ export default async function run() {
       "env 的值不出现在 A 的会话答复与两个 core 的日志里",
       !JSON.stringify(custom).includes(CUSTOM_SECRET) &&
         !coreLogs.includes(CUSTOM_SECRET),
+    );
+
+    // ------------------- 9. 预检按目标机判断（#1190，契约 §155） -------------------
+    const lineOf = (text, id) =>
+      text.split("\n").find((line) => line.startsWith(`- ${id}`)) ?? "";
+    const localOnly = await asBoss("agents");
+    const targetList = await asBoss("agents", "--host", "B");
+    s.check(
+      "只装在 B 上的 xmonly：本机清单答没装，--host B 的清单答已装",
+      /（没装）/.test(lineOf(localOnly.text, "custom:xmonly")) &&
+        lineOf(targetList.text, "custom:xmonly") !== "" &&
+        !/（没装）/.test(lineOf(targetList.text, "custom:xmonly")),
+      {
+        local: lineOf(localOnly.text, "custom:xmonly"),
+        target: lineOf(targetList.text, "custom:xmonly"),
+      },
+    );
+    s.check(
+      "只装在 A 上的 xmlocal：本机清单答已装，--host B 的清单答没装",
+      lineOf(localOnly.text, "custom:xmlocal") !== "" &&
+        !/（没装）/.test(lineOf(localOnly.text, "custom:xmlocal")) &&
+        /（没装）/.test(lineOf(targetList.text, "custom:xmlocal")),
+      {
+        local: lineOf(localOnly.text, "custom:xmlocal"),
+        target: lineOf(targetList.text, "custom:xmlocal"),
+      },
+    );
+    const startsBefore = (traceText().match(/start pid=/g) ?? []).length;
+    const dispatched = await asBoss(
+      "open-agent",
+      "--agent",
+      "custom:xmonly",
+      "--title",
+      "only-on-b",
+      "--host",
+      "B",
+      "--worktree",
+      "w9",
+      "--task-id",
+      "xm-9",
+      "--task",
+      "only on b REPORT-ME",
+    );
+    await waitSoft(
+      () =>
+        (traceText().match(/start pid=/g) ?? []).length > startsBefore
+          ? true
+          : undefined,
+      { timeout: 60_000, interval: 300 },
+    );
+    s.check(
+      "xmonly 本机没装、B 上装了：open-agent --host B 放行并在 B 上起了进程",
+      dispatched.code === 0 &&
+        (traceText().match(/start pid=/g) ?? []).length > startsBefore,
+      dispatched.text.slice(0, 300),
+    );
+    const nodesBefore = (await A.api(documentPath)).body.nodes.length;
+    const refusedOnTarget = await asBoss(
+      "open-agent",
+      "--agent",
+      "custom:xmlocal",
+      "--title",
+      "only-on-a",
+      "--host",
+      "B",
+      "--worktree",
+      "w10",
+      "--task",
+      "never",
+    );
+    s.check(
+      "xmlocal 本机装了、B 上没有：409 not_installed，原因指向 B，没建节点",
+      refusedOnTarget.code !== 0 &&
+        /not_installed/.test(refusedOnTarget.text) &&
+        /agent_unavailable/.test(refusedOnTarget.text) &&
+        refusedOnTarget.text.includes("B") &&
+        (await A.api(documentPath)).body.nodes.length === nodesBefore,
+      refusedOnTarget.text.slice(0, 300),
     );
   } catch (error) {
     s.fail(error);
