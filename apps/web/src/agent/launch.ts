@@ -3,6 +3,7 @@ import {
   agentDefinition,
   assembleLaunchArgv,
   assembleLaunchCommand,
+  catalogAgent,
   defaultAgentRole,
   roleFlags,
   type AgentAcpInfo,
@@ -103,6 +104,8 @@ export function agentColor(id: string | undefined): string {
 export function agentColorVar(id: string | undefined): string {
   if (!id) return FALLBACK_COLOR_VAR;
   if (id in AGENT_REGISTRY) return `var(--agent-${id})`;
+  // 目录家按条目名取自己的标识色（`acp:gemini` → `--agent-gemini`）。
+  if (catalogAgent(id)) return `var(--agent-${id.slice("acp:".length)})`;
   const base = registryEntry(id)?.baseAgent;
   return base ? `var(--agent-${base})` : FALLBACK_COLOR_VAR;
 }
@@ -116,6 +119,8 @@ export function agentColorVar(id: string | undefined): string {
  */
 export function agentTextColorVar(id: string | undefined): string {
   if (id && id in AGENT_REGISTRY) return `var(--agent-${id}-text)`;
+  if (id && catalogAgent(id))
+    return `var(--agent-${id.slice("acp:".length)}-text)`;
   return "var(--text)";
 }
 

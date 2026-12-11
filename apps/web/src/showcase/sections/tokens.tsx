@@ -28,6 +28,8 @@ const AGENTS = [
   "ama",
   "agy",
   "grok",
+  "gemini",
+  "qwen",
 ];
 const SURFACES = [
   "--bg",

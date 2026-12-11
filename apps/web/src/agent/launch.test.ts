@@ -6,6 +6,7 @@ import { usePreferencesStore } from "@/app/preferences-store";
 import {
   agentColor,
   agentColorVar,
+  agentMark,
   agentLabel,
   agentSessionRequest,
   agentTextColorVar,
@@ -61,6 +62,21 @@ describe("自定义 Agent 的显示名与颜色", () => {
     expect(agentTextColorVar("codex")).toBe("var(--agent-codex-text)");
     expect(agentTextColorVar("custom:echo")).toBe("var(--text)");
     expect(agentTextColorVar(undefined)).toBe("var(--text)");
+  });
+});
+
+describe("目录 Agent 的标记与颜色", () => {
+  it("取条目自己的两字标记与 `--agent-<名>` 变量，不借内置的色", () => {
+    expect(agentMark("acp:gemini")).toBe("Ge");
+    expect(agentMark("acp:qwen")).toBe("Qw");
+    expect(agentColorVar("acp:gemini")).toBe("var(--agent-gemini)");
+    expect(agentColorVar("acp:qwen")).toBe("var(--agent-qwen)");
+    expect(agentTextColorVar("acp:qwen")).toBe("var(--agent-qwen-text)");
+  });
+
+  it("目录里没有的 acp: id 退回兜底色与正文色", () => {
+    expect(agentColorVar("acp:nope")).toBe("var(--agent-opencode)");
+    expect(agentTextColorVar("acp:nope")).toBe("var(--text)");
   });
 });
 

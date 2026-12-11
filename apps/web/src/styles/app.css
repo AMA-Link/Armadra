@@ -184,6 +184,8 @@
   --color-agent-ama: var(--agent-ama);
   --color-agent-agy: var(--agent-agy);
   --color-agent-grok: var(--agent-grok);
+  --color-agent-gemini: var(--agent-gemini);
+  --color-agent-qwen: var(--agent-qwen);
   --color-agent-claude-text: var(--agent-claude-text);
   --color-agent-codex-text: var(--agent-codex-text);
   --color-agent-opencode-text: var(--agent-opencode-text);
@@ -193,6 +195,8 @@
   --color-agent-ama-text: var(--agent-ama-text);
   --color-agent-agy-text: var(--agent-agy-text);
   --color-agent-grok-text: var(--agent-grok-text);
+  --color-agent-gemini-text: var(--agent-gemini-text);
+  --color-agent-qwen-text: var(--agent-qwen-text);
   --color-on-agent: var(--on-agent);
 
   /* ── 成员色（§2.5） ──────────────────────────────────────────────── */

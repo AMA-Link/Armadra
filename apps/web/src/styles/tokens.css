@@ -162,6 +162,8 @@
   --agent-ama: #1cb5c9;
   --agent-agy: #ec6fa8;
   --agent-grok: #a1a1aa;
+  --agent-gemini: #4285f4;
+  --agent-qwen: #7b77f0;
   --agent-claude-text: #e08a6e;
   --agent-codex-text: #2fbd97;
   --agent-opencode-text: var(--agent-opencode);
@@ -171,6 +173,8 @@
   --agent-ama-text: var(--agent-ama);
   --agent-agy-text: var(--agent-agy);
   --agent-grok-text: var(--agent-grok);
+  --agent-gemini-text: #6b9bf6;
+  --agent-qwen-text: #8a87f2;
 
   /* ── 提交图车道色（#942） ─────────────────────────────────────────
      降饱和的八色：分支线、节点与仓库主线共用一套。不含品牌蓝——第一个仓库的
@@ -625,6 +629,8 @@
   --agent-ama: #11707d;
   --agent-agy: #a8245f;
   --agent-grok: #5b5b66;
+  --agent-gemini: #1f5fcf;
+  --agent-qwen: #4b46c8;
   --agent-claude-text: var(--agent-claude);
   --agent-codex-text: var(--agent-codex);
   --agent-opencode-text: var(--agent-opencode);
@@ -634,6 +640,8 @@
   --agent-ama-text: var(--agent-ama);
   --agent-agy-text: var(--agent-agy);
   --agent-grok-text: var(--agent-grok);
+  --agent-gemini-text: var(--agent-gemini);
+  --agent-qwen-text: var(--agent-qwen);
   --on-agent: #ffffff;
 
   /* 提交图车道色在浅底上压暗，细线仍看得清。 */
