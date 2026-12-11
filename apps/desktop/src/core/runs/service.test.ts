@@ -13,6 +13,7 @@ import { authenticate, type ControllerActor } from "../controller/store";
 import { uuidV7, rfc3339 } from "../workspaces/support";
 import { RunService } from "./service";
 import { recordTrustedReport } from "./reports";
+import { markChannelUnbound, markNodeAckReady } from "../agent/state-source";
 
 let core: Fixture,
   controller: ControllerService,
@@ -302,6 +303,107 @@ it("refuses to start a run on a Windows host before persisting anything", async 
   } finally {
     await windows.stop();
   }
+});
+
+async function grokNode(extra: Record<string, unknown> = {}) {
+  const board = loadBoard(core.database, workspaceId, boardId);
+  const made = await call(
+    "graph.apply",
+    {
+      boardId,
+      input: {
+        schemaVersion: 1,
+        expectedUpdatedAt: board.board.updatedAt,
+        operations: [
+          {
+            op: "createNode",
+            key: "grok",
+            type: "terminal",
+            title: "grok",
+            data: { kind: "terminal", agent: { id: "grok" }, ...extra },
+          },
+        ],
+      },
+    },
+    `grok-${Math.random()}`,
+  );
+  nodeIds.grok = made.nodeIds.grok;
+  return nodeIds.grok!;
+}
+
+it("grok 节点只在读取槽就绪（本机、绑定成立）时放行运行关联，缺一条就拒绝", async () => {
+  const id = await grokNode();
+  const run = (key: string) =>
+    call("run.start", { boardId, input: input(["grok"]) }, key);
+  try {
+    // 读取槽未就绪：静态表里 grok 没有 structuredInputAck。
+    await expect(run("grok-cold")).rejects.toMatchObject({
+      code: "completion_adapter_unavailable",
+    });
+    // 绑定不成立：即便槽曾报就绪，也不放行。
+    markNodeAckReady(id, true);
+    markChannelUnbound(id, true);
+    await expect(run("grok-unbound")).rejects.toMatchObject({
+      code: "completion_adapter_unavailable",
+    });
+    markChannelUnbound(id, false);
+    expect(await run("grok-ready")).toMatchObject({
+      state: expect.any(String),
+    });
+  } finally {
+    markNodeAckReady(id, false);
+    markChannelUnbound(id, false);
+  }
+});
+
+it("远程（SSH）的 grok 节点即使槽就绪也拒绝运行关联", async () => {
+  const id = await grokNode();
+  const row = core.database
+    .prepare("SELECT data_json FROM nodes WHERE id = ?")
+    .get(id) as { data_json: string };
+  core.database.prepare("UPDATE nodes SET data_json = ? WHERE id = ?").run(
+    JSON.stringify({
+      ...JSON.parse(row.data_json),
+      ssh: { host: "example.invalid" },
+    }),
+    id,
+  );
+  markNodeAckReady(id, true);
+  try {
+    await expect(
+      call("run.start", { boardId, input: input(["grok"]) }, "grok-ssh"),
+    ).rejects.toMatchObject({ code: "completion_adapter_unavailable" });
+  } finally {
+    markNodeAckReady(id, false);
+  }
+});
+
+it("不在允许表里的 Agent 即使槽就绪也拒绝（能力位不等于完成判定已写好）", async () => {
+  const board = loadBoard(core.database, workspaceId, boardId);
+  const made = await call(
+    "graph.apply",
+    {
+      boardId,
+      input: {
+        schemaVersion: 1,
+        expectedUpdatedAt: board.board.updatedAt,
+        operations: [
+          {
+            op: "createNode",
+            key: "opencode",
+            type: "terminal",
+            title: "opencode",
+            data: { kind: "terminal", agent: { id: "opencode" } },
+          },
+        ],
+      },
+    },
+    "opencode-node",
+  );
+  nodeIds.opencode = made.nodeIds.opencode;
+  await expect(
+    call("run.start", { boardId, input: input(["opencode"]) }, "opencode-run"),
+  ).rejects.toMatchObject({ code: "completion_adapter_unavailable" });
 });
 
 it("returns the same run on concurrent retries, rejects another owner and node occupation, and validates DAG atomically", async () => {
