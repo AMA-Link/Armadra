@@ -11,7 +11,13 @@ import { SettingsKpi, SettingsKpiGrid } from "../SettingsKpi";
 import { SettingsPageHeader } from "../SettingsPageHeader";
 import { SettingsTableCard } from "../SettingsTableCard";
 import { parseSubpage, useSubpage } from "../subpage";
+import { useRuntimeSettings } from "../use-runtime-settings";
 import { AgentDetailPage, AgentEnabledSwitch } from "./AgentDetailPage";
+import {
+  CatalogActionCell,
+  CatalogAgentDetailPage,
+  CatalogEnabledSwitch,
+} from "./AgentCatalog";
 import type { AgentIntegration } from "./integration/types";
 import {
   integrationKey,
@@ -35,7 +41,13 @@ import {
   TableRow,
 } from "@/ui/table";
 
-import { agentState, type AgentState } from "./agent-state";
+import {
+  agentState,
+  isBuiltinRow,
+  isCatalogRow,
+  loginRequiredOf,
+  type AgentState,
+} from "./agent-state";
 export { agentState, type AgentState };
 
 /** 状态 → 胶囊色调（表格列对齐优先：就绪也出现胶囊）。 */
@@ -44,6 +56,8 @@ export const AGENT_STATE_TONE: Record<AgentState, StatusTone> = {
   installNeeded: "attention",
   updateNeeded: "attention",
   disabled: "paused",
+  loginNeeded: "attention",
+  preview: "idle",
 };
 
 /** 状态胶囊的文案键：就绪与另三态不在同一个前缀下。 */
@@ -100,8 +114,15 @@ export function AgentsKpis({
 
 /** 表格一行（纯展示）：动作位是调用方给的节点（安装 / 更新 / 三态选择）。 */
 export interface AgentsTableRowData {
-  agent: Pick<AgentInfo, "id" | "label" | "installed">;
+  agent: Pick<
+    AgentInfo,
+    "id" | "label" | "installed" | "stage" | "catalogEnabled"
+  >;
   state: AgentState;
+  /** 目录行：已装版本，列在「版本」一栏；没有写 `—`。 */
+  version?: string;
+  /** 目录行：此刻已打开的 `preview` 条目（启用开关整组替换要带上别家的）。 */
+  catalogEnabledIds?: readonly string[];
   /** 画布视图的文字；没有写 `—`。 */
   views: string;
   /** 安装 / 更新按钮；没有可做的动作时为空。启用开关由行自己画。 */
@@ -110,8 +131,15 @@ export interface AgentsTableRowData {
 }
 
 /** 表格的一行（纯展示）。 */
-export function AgentTableRow({ row }: { row: AgentsTableRowData }) {
+export function AgentTableRow({
+  row,
+  showVersion = false,
+}: {
+  row: AgentsTableRowData;
+  showVersion?: boolean;
+}) {
   const t = useT();
+  const catalog = row.catalogEnabledIds !== undefined;
   return (
     <TableRow data-agent-id={row.agent.id}>
       <TableCell className="font-medium">
@@ -134,6 +162,11 @@ export function AgentTableRow({ row }: { row: AgentsTableRowData }) {
           data-agent-state={row.state}
         />
       </TableCell>
+      {showVersion && (
+        <TableCell className="hidden text-muted-foreground tabular-nums sm:table-cell">
+          {row.version ?? "—"}
+        </TableCell>
+      )}
       <TableCell className="hidden text-muted-foreground sm:table-cell">
         {row.views}
       </TableCell>
@@ -142,7 +175,14 @@ export function AgentTableRow({ row }: { row: AgentsTableRowData }) {
       </TableCell>
       <TableCell>
         <div className="flex justify-end">
-          <AgentEnabledSwitch agent={row.agent} />
+          {catalog ? (
+            <CatalogEnabledSwitch
+              agent={row.agent}
+              enabledIds={row.catalogEnabledIds ?? []}
+            />
+          ) : (
+            <AgentEnabledSwitch agent={row.agent} />
+          )}
         </div>
       </TableCell>
     </TableRow>
@@ -155,24 +195,38 @@ export function AgentTableRow({ row }: { row: AgentsTableRowData }) {
  */
 export function AgentsTableCard({
   rows,
+  catalogRows = [],
   loading = false,
 }: {
   rows: readonly AgentsTableRowData[];
+  /** 目录 Agent（契约 §145）：接在内置之后，中间一个分组行；空表时整块不出现。 */
+  catalogRows?: readonly AgentsTableRowData[];
   loading?: boolean;
 }) {
   const t = useT();
+  const showVersion = catalogRows.length > 0;
+  const columns = showVersion ? 6 : 5;
   return (
     <SettingsTableCard
       title={t("settings.group.agent")}
       loading={loading}
-      skeleton={{ rows: 4, columns: 5 }}
-      empty={rows.length === 0 ? { title: t("integration.empty") } : null}
+      skeleton={{ rows: 4, columns }}
+      empty={
+        rows.length === 0 && catalogRows.length === 0
+          ? { title: t("integration.empty") }
+          : null
+      }
     >
       <Table>
         <TableHeader>
           <TableRow>
             <TableHead>{t("agents.col.name")}</TableHead>
             <TableHead>{t("agents.col.state")}</TableHead>
+            {showVersion && (
+              <TableHead className="hidden sm:table-cell">
+                {t("agents.col.version")}
+              </TableHead>
+            )}
             <TableHead className="hidden sm:table-cell">
               {t("agents.col.views")}
             </TableHead>
@@ -186,7 +240,24 @@ export function AgentsTableCard({
         </TableHeader>
         <TableBody>
           {rows.map((row) => (
-            <AgentTableRow key={row.agent.id} row={row} />
+            <AgentTableRow
+              key={row.agent.id}
+              row={row}
+              showVersion={showVersion}
+            />
+          ))}
+          {showVersion && (
+            <TableRow data-slot="agents-catalog-group">
+              <TableCell
+                colSpan={columns}
+                className="text-caption font-medium text-muted-foreground"
+              >
+                {t("agents.group.catalog")}
+              </TableCell>
+            </TableRow>
+          )}
+          {catalogRows.map((row) => (
+            <AgentTableRow key={row.agent.id} row={row} showVersion />
           ))}
         </TableBody>
       </Table>
@@ -302,12 +373,18 @@ export function AgentsPage() {
   const modes = usePreferencesStore((state) => state.agentModes);
   const open = useSubpage().open;
   const builtins = React.useMemo(
-    () =>
-      (agents.data ?? []).filter(
-        (agent) => !agent.baseAgent && agent.kind !== "custom",
-      ),
+    () => (agents.data ?? []).filter(isBuiltinRow),
     [agents.data],
   );
+  const catalog = React.useMemo(
+    () => (agents.data ?? []).filter(isCatalogRow),
+    [agents.data],
+  );
+  // 目录行的「需登录」读本机设置里记下的那一位；没有目录行就不读。
+  const { settings } = useRuntimeSettings({
+    scope: "local",
+    enabled: catalog.length > 0,
+  });
   // 与导航徽标、行内动作同一份缓存：键一致，一家一次请求。
   const integrations = useQueries({
     queries: builtins.map((agent) => ({
@@ -321,6 +398,8 @@ export function AgentsPage() {
   if (subpage?.kind === "cli") {
     const agent = builtins.find((entry) => entry.id === subpage.ref);
     if (agent) return <AgentDetailPage agent={agent} />;
+    const listed = catalog.find((entry) => entry.id === subpage.ref);
+    if (listed) return <CatalogAgentDetailPage agent={listed} />;
   }
 
   const rows: AgentsTableRowData[] = builtins.map((agent, index) => {
@@ -329,12 +408,30 @@ export function AgentsPage() {
     return {
       agent,
       state,
+      ...(agent.probe?.version ? { version: agent.probe.version } : {}),
       views: agentViews(t, integration),
       action: <AgentActionCell agent={agent} state={state} />,
       onOpen: () => open("cli", agent.id),
     };
   });
   const counts = countAgentStates(rows.map((row) => row.state));
+  const enabledIds = catalog
+    .filter((agent) => agent.catalogEnabled === true)
+    .map((agent) => agent.id);
+  const catalogRows: AgentsTableRowData[] = catalog.map((agent) => {
+    const state = agentState(agent, null, modes[agent.id] ?? "default", {
+      loginRequired: loginRequiredOf(settings.data, agent.id),
+    });
+    return {
+      agent,
+      state,
+      ...(agent.probe?.version ? { version: agent.probe.version } : {}),
+      catalogEnabledIds: enabledIds,
+      views: t("integration.canvasAgents.acp"),
+      action: <CatalogActionCell agent={agent} state={state} />,
+      onOpen: () => open("cli", agent.id),
+    };
+  });
 
   return (
     <>
@@ -354,7 +451,11 @@ export function AgentsPage() {
       {builtins.length > 0 && (
         <AgentsKpis counts={counts} total={builtins.length} />
       )}
-      <AgentsTableCard rows={rows} loading={agents.isPending} />
+      <AgentsTableCard
+        rows={rows}
+        catalogRows={catalogRows}
+        loading={agents.isPending}
+      />
     </>
   );
 }

@@ -5,6 +5,7 @@ import { usePreferencesStore } from "../../app/preferences-store";
 import {
   Activity,
   Bot,
+  Ellipsis,
   CalendarClock,
   FolderOpen,
   FolderTree,
@@ -51,6 +52,7 @@ import { defaultNodeSize } from "../../store/defaults";
 import { beginCoalesce, endCoalesce } from "../../store/canvas/history";
 import { layoutDirection } from "../layout-direction";
 import { featureEnabled, type FeatureFlag } from "../../lib/features";
+import { openAgentMore } from "./agent-more";
 
 /**
  * 新建菜单（§13.3）。
@@ -83,6 +85,8 @@ export interface AddMenuItem {
   group: "terminal" | "agent" | "ssh" | "content" | "canvas";
   /** 右侧显示的快捷键；键位从 `keybindings.ts` 取，不在这里写死。 */
   shortcut?: CommandId;
+  /** 在这一项前画一条分隔线（同组内：内置 Agent 与目录 Agent 之间）。 */
+  divider?: boolean;
   /** Agent 品牌色，渲染成图标右边的小色点。 */
   color?: string;
   run: (context: AddMenuContext) => void;
@@ -179,6 +183,42 @@ function itemVisible(item: AddMenuItem): boolean {
 }
 
 /**
+ * 只说 ACP 的家：目录 Agent（契约 §145）与不借内置家的自定义 ACP 条目。它们没有终端
+ * 视图，新建总是会话视图，不跟默认视图偏好。
+ */
+export function acpOnly(agent: Pick<AgentInfo, "kind" | "baseAgent">): boolean {
+  return (
+    agent.kind === "catalog" ||
+    (agent.kind === "custom" && agent.baseAgent === undefined)
+  );
+}
+
+/** 菜单里一屏最多放几家 Agent；超出的收进「更多」。 */
+export const AGENT_MENU_LIMIT = 8;
+
+/**
+ * 新建菜单里 Agent 的次序与收拢：内置在前，只说 ACP 的家在后；总数超过
+ * {@link AGENT_MENU_LIMIT} 时后者只留放得下的，其余交给「更多」（可搜索的命令面板）。
+ */
+export function splitAgentMenu(agents: readonly AgentInfo[]): {
+  builtin: AgentInfo[];
+  shown: AgentInfo[];
+  more: AgentInfo[];
+} {
+  const builtin = agents.filter((agent) => !acpOnly(agent));
+  const directory = agents.filter(acpOnly);
+  if (builtin.length + directory.length <= AGENT_MENU_LIMIT)
+    return { builtin, shown: directory, more: [] };
+  // 「更多」自己占一项。
+  const room = Math.max(0, AGENT_MENU_LIMIT - builtin.length - 1);
+  return {
+    builtin,
+    shown: directory.slice(0, room),
+    more: directory.slice(room),
+  };
+}
+
+/**
  * 选了一家 Agent：建一个终端节点（权限模式按偏好，不支持就提示）。`attach` 给了
  * 就是「接管已有会话」（入口在设置 → Agent 页，不在这份菜单里）：节点以 ACP
  * 驱动建出，`agent.sessionId` 记着 Agent 自己的会话 id，起会话时走已有的接回
@@ -190,15 +230,16 @@ export function createAgentNode(
   t: Translate,
   attach?: { sessionId: string; cwd?: string },
 ): void {
-  const permissionMode = usePreferencesStore.getState().defaultPermissionMode;
-  if (
-    !supportedPermissionModes(agent.baseAgent ?? agent.id).includes(
-      permissionMode,
-    )
-  ) {
+  const wanted = usePreferencesStore.getState().defaultPermissionMode;
+  const supported = supportedPermissionModes(
+    agent.baseAgent ?? agent.id,
+  ).includes(wanted);
+  // 只说 ACP 的家（目录、ACP 自定义）没有权限旗标：不支持的模式不写，也不拦新建。
+  if (!supported && !acpOnly(agent)) {
     toast.error(t("settings.permissionUnsupported"));
     return;
   }
+  const permissionMode = supported ? wanted : "default";
   const role = newNodeRole(agent.id);
   // 标题不给：`addNode` 起预设名（Armadra#969），类型看节点头的标记。
   create(context, "terminal", {
@@ -215,7 +256,9 @@ export function createAgentNode(
         // 缺省驱动与节点体（ACP 设计 §8 第 2 条、#462）：跟随默认视图偏好；
         // 接管的会话只能在 ACP 下接回。
         ...(attach === undefined
-          ? preferredView(agent)
+          ? acpOnly(agent)
+            ? { driver: "acp" as const }
+            : preferredView(agent)
           : { driver: "acp" as const, sessionId: attach.sessionId }),
       },
     },
@@ -232,8 +275,17 @@ export function buildAddMenu(
   t: Translate,
   hosts: SshHost[] = [],
   browser: boolean = isDesktop(),
+  /** 菜单（下拉与右键）收拢超出的 Agent；命令面板自己能搜，不收拢。 */
+  collapse: boolean = false,
 ): AddMenuItem[] {
-  const agentItems: AddMenuItem[] = agents.map((agent) => ({
+  const split = collapse
+    ? splitAgentMenu(agents)
+    : {
+        builtin: agents.filter((a) => !acpOnly(a)),
+        shown: agents.filter(acpOnly),
+        more: [],
+      };
+  const agentItem = (agent: AgentInfo): AddMenuItem => ({
     id: `add.agent.${agent.id}`,
     label: agent.label,
     icon: Bot,
@@ -242,7 +294,29 @@ export function buildAddMenu(
     run: (context) => createAgentNode(context, agent, t),
     // 探测不到可执行文件时不隐藏、只禁用：用户需要知道这个 CLI 存在。
     disabledReason: () => (agent.resolvedPath ? null : t("add.notInstalled")),
-  }));
+  });
+  const agentItems: AddMenuItem[] = [
+    ...split.builtin.map(agentItem),
+    ...split.shown.map((agent, index) => ({
+      ...agentItem(agent),
+      ...(index === 0 && split.builtin.length > 0 ? { divider: true } : {}),
+    })),
+    ...(split.more.length > 0
+      ? [
+          {
+            id: "add.agent.more",
+            label: t("add.more"),
+            icon: Ellipsis,
+            group: "agent" as const,
+            ...(split.shown.length === 0 && split.builtin.length > 0
+              ? { divider: true }
+              : {}),
+            run: (context: AddMenuContext) =>
+              openAgentMore(context, split.more),
+          } satisfies AddMenuItem,
+        ]
+      : []),
+  ];
 
   const items: AddMenuItem[] = [
     {

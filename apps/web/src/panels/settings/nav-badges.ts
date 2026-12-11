@@ -8,7 +8,7 @@ import { usePreferencesStore } from "@/app/preferences-store";
 import { useAgentsQuery } from "@/app/use-agents";
 import { useHostConnection } from "@/host/use-host-connection";
 import { selectNeedCount, useNeedsStore } from "@/notifications/needs-store";
-import { agentState } from "./pages/agent-state";
+import { agentState, isBuiltinRow } from "./pages/agent-state";
 import { integrationKey } from "./pages/integration/use-integration";
 
 /** 导航行尾的徽标：计数（`Badge sm`）或一个提示点（`StatusDot 6`）。 */
@@ -35,12 +35,7 @@ export function useSettingsNavBadges(visible: ReadonlySet<string>): NavBadges {
   const agents = useAgentsQuery("local");
   const modes = usePreferencesStore((state) => state.agentModes);
   const builtins = React.useMemo(
-    () =>
-      agentsVisible
-        ? (agents.data ?? []).filter(
-            (agent) => !agent.baseAgent && agent.kind !== "custom",
-          )
-        : [],
+    () => (agentsVisible ? (agents.data ?? []).filter(isBuiltinRow) : []),
     [agentsVisible, agents.data],
   );
   const integrations = useQueries({

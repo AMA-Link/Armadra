@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { isRegisteredErrorCode } from "@armadra/shared";
 
+import { usePreferencesStore } from "../app/preferences-store";
 import { localizedFailure } from "./request";
 
 /**
@@ -36,4 +37,30 @@ describe("MESSAGE_BY_CODE：两种拼法互相映射", () => {
     expect(localizedFailure("SOMETHING_ELSE", "原话")).toBe("原话");
     expect(localizedFailure(undefined, "原话")).toBe("原话");
   });
+});
+
+/** 目录 Agent（契约 §145）与安装来源校验的拒绝码：中英文案都要有。 */
+const CATALOG_CODES = [
+  "acp_node_outdated",
+  "acp_protocol_unsupported",
+  "driver_unsupported",
+  "node_outdated",
+  "target_surface_unsupported",
+  "npm_package_invalid",
+  "npm_version_missing",
+  "npm_version_not_exact",
+] as const;
+
+describe("MESSAGE_BY_CODE：目录 Agent 的拒绝码", () => {
+  afterEach(() => usePreferencesStore.setState({ locale: "zh-CN" }));
+  for (const locale of ["zh-CN", "en"] as const) {
+    for (const code of CATALOG_CODES) {
+      it(`${code}（${locale}）有自己的那句话`, () => {
+        usePreferencesStore.setState({ locale });
+        const said = localizedFailure(code, "core 的原话");
+        expect(said).not.toBe("core 的原话");
+        expect(said).not.toMatch(/^error\./);
+      });
+    }
+  }
 });

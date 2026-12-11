@@ -106,3 +106,44 @@ describe("agent enable switch", () => {
     expect(agentIsEnabled("disabled", true)).toBe(false);
   });
 });
+
+describe("目录 Agent 进新建菜单（契约 §145）", () => {
+  const catalog = (id: string, extra: Partial<AgentInfo> = {}): AgentInfo =>
+    ({
+      ...base,
+      id,
+      label: id,
+      capabilities: [],
+      kind: "catalog",
+      stage: "verified",
+      ...extra,
+    }) as AgentInfo;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    usePreferencesStore.setState({ agentModes: {} });
+  });
+
+  it("verified 装了就列；preview 没打开不列、打开了才列；没装的不列", async () => {
+    fetchAgents
+      .mockReset()
+      .mockResolvedValue([
+        base,
+        catalog("acp:verified"),
+        catalog("acp:preview-off", { stage: "preview" }),
+        catalog("acp:preview-on", { stage: "preview", catalogEnabled: true }),
+        catalog("acp:missing", { installed: false }),
+      ]);
+    expect(await enabledIds()).toEqual([
+      "claude",
+      "acp:verified",
+      "acp:preview-on",
+    ]);
+  });
+
+  it("本设备关掉的目录家同样不列", async () => {
+    fetchAgents.mockReset().mockResolvedValue([base, catalog("acp:verified")]);
+    usePreferencesStore.getState().setAgentEnabled("acp:verified", false, true);
+    expect(await enabledIds()).toEqual(["claude"]);
+  });
+});

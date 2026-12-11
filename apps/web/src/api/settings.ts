@@ -283,6 +283,8 @@ export interface RuntimeSettingsPatch {
     defaultDriver?: AgentDriver;
     /** 关掉的 Agent id，整组替换（契约 §97）；空数组 = 一个都没关。 */
     disabled?: string[] | null;
+    /** 目录 Agent（契约 §145.3）：人打开的 `preview` 条目，整组替换。 */
+    catalog?: { enabled?: string[] };
   } & {
     /** 每家的零注入开关（契约 §113）。 */
     [Id in BuiltinAgentId]?: {

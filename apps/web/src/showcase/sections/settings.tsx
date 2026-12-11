@@ -39,7 +39,15 @@ import { IntegrateCheckField } from "@/panels/settings/pages/IntegrateCheck";
 import { Switch } from "@/ui/switch";
 import { useCompactLayout } from "@/platform/layout";
 import { IconButton } from "@/ui/icon-button";
-import { X } from "lucide-react";
+import { ExternalLink, X } from "lucide-react";
+import type { AgentInfo, Workspace } from "@armadra/shared";
+import { catalogListable } from "@/app/use-agents";
+import { AddMenuContent } from "@/canvas/menus/AddMenuContent";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/ui/dropdown-menu";
 import { CLI_GROUP } from "../fixtures/integration";
 import {
   NAV_BADGES,
@@ -228,6 +236,106 @@ function AgentsSample() {
   );
 }
 
+const catalogAgent = (
+  name: string,
+  label: string,
+  extra: Partial<AgentInfo> = {},
+): AgentInfo => ({
+  id: `acp:${name}` as AgentInfo["id"],
+  label,
+  color: "#5b5bd6",
+  launchCmd: name,
+  promptMode: "argv",
+  args: [],
+  capabilities: [],
+  resolvedPath: `/usr/local/bin/${name}`,
+  installed: true,
+  kind: "catalog",
+  stage: "verified",
+  ...extra,
+});
+
+/** 目录 Agent（契约 §145）：内置之后一个分组行，四种状态与 preview 开关。 */
+const CATALOG_SAMPLE: readonly AgentInfo[] = [
+  catalogAgent("gemini", "Gemini CLI"),
+  catalogAgent("qwen", "Qwen Code", { installed: false, resolvedPath: null }),
+  catalogAgent("kimi", "Kimi Code", { stage: "preview" }),
+  catalogAgent("cursor", "Cursor", { stage: "preview", catalogEnabled: true }),
+  catalogAgent("cline", "Cline"),
+  catalogAgent("kiro", "Kiro"),
+];
+
+function AgentsCatalogSample() {
+  const t = useT();
+  const states = [
+    "ready",
+    "installNeeded",
+    "preview",
+    "ready",
+    "ready",
+  ] as const;
+  const builtin = CLI_GROUP.slice(0, 2).map(({ agent, integration }) => ({
+    agent,
+    state: agentState(agent, integration, "default"),
+    views: agentViews(t, integration),
+  }));
+  const catalogRows: AgentsTableRowData[] = CATALOG_SAMPLE.map(
+    (agent, index) => ({
+      agent,
+      state: states[index] ?? "ready",
+      ...(agent.installed ? { version: "0.73.0" } : {}),
+      catalogEnabledIds: ["acp:cursor"],
+      views: t("integration.canvasAgents.acp"),
+      action: !agent.installed ? (
+        <IconButton variant="ghost" label={t("agents.action.docs")}>
+          <ExternalLink />
+        </IconButton>
+      ) : null,
+    }),
+  );
+  return (
+    <Panel sectionId="agents">
+      <AgentsTableCard rows={builtin} catalogRows={catalogRows} />
+    </Panel>
+  );
+}
+
+const MENU_WORKSPACE = {
+  id: "w1",
+  name: "alpha",
+  rootPath: "/tmp/alpha",
+} as unknown as Workspace;
+
+/** 新建菜单里的 Agent：内置在前，分隔线，目录家在后，超出一屏的收进「更多」。 */
+function AddMenuCatalogSample() {
+  const builtins = CLI_GROUP.map(({ agent }) => agent);
+  // 与设置页同一份数据，再按菜单的条件过滤（已装；preview 要已打开）。
+  const directory = CATALOG_SAMPLE.filter(catalogListable);
+  const agents = [...builtins, ...directory];
+  return (
+    <div className="h-[760px]">
+      <DropdownMenu open modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="sm">
+            +
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" side="bottom" className="w-64">
+          <AddMenuContent
+            kind="dropdown"
+            ctx={{
+              addNode: () => "",
+              position: { x: 0, y: 0 },
+              workspace: MENU_WORKSPACE,
+              agents,
+            }}
+          />
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
 /** 「本机服务」页：托盘（有值 / 全是 `—`）。 */
 function ServiceSample() {
   return (
@@ -303,6 +411,11 @@ export default function SettingsSection() {
           <AgentsSample />
         </div>
       </Sample>
+      <Sample name="settings-agents-catalog" full>
+        <div className="w-full">
+          <AgentsCatalogSample />
+        </div>
+      </Sample>
       <Sample name="settings-service" full>
         <div className="w-full">
           <ServiceSample />
@@ -315,6 +428,9 @@ export default function SettingsSection() {
       </Sample>
       <Sample name="settings-table-states" full>
         <TableStates />
+      </Sample>
+      <Sample name="add-menu-catalog" full>
+        <AddMenuCatalogSample />
       </Sample>
     </div>
   );

@@ -20,6 +20,9 @@ const START_FAILURE_KEYS: Readonly<Record<string, string>> = {
   acp_mode_unavailable: "acp.error.modeUnavailable",
   acp_mode_unsupported: "acp.error.modeUnavailable",
   acp_protocol_version: "acp.error.protocolVersion",
+  // 目录 Agent（契约 §145.6）。
+  acp_protocol_unsupported: "acp.error.protocolUnsupported",
+  acp_node_outdated: "acp.error.nodeOutdated",
   acp_cli_outdated: "acp.error.cliOutdated",
   acp_cwd_missing: "acp.error.cwdMissing",
   // ama 的 pi 桥在 `session/new` 里答的三种原因。
@@ -75,6 +78,17 @@ export function startFailureNote(error: unknown, t: Translate): string | null {
       ?.details;
     const cwd = (details as { cwd?: unknown } | null | undefined)?.cwd;
     return typeof cwd === "string" && cwd !== "" ? cwd : null;
+  }
+  if (error.code === "acp_node_outdated") {
+    const details = (error.body as { details?: unknown } | null | undefined)
+      ?.details as { installed?: unknown; required?: unknown } | undefined;
+    return typeof details?.installed === "string" &&
+      typeof details.required === "string"
+      ? t("acp.error.nodeOutdatedNeed", {
+          installed: details.installed,
+          required: details.required,
+        })
+      : null;
   }
   if (error.code === "pi_missing") {
     const details = (error.body as { details?: unknown } | null | undefined)

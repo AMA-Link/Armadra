@@ -94,7 +94,9 @@ vi.mock("../commands", () => ({ runCanvasCommand }));
 let desktop = false;
 vi.mock("../../platform", () => ({ isDesktop: () => desktop }));
 
-const { buildAddMenu, sshMenuItems } = await import("./add-menu");
+const { buildAddMenu, sshMenuItems, splitAgentMenu, AGENT_MENU_LIMIT } =
+  await import("./add-menu");
+const { useAgentMoreStore } = await import("./agent-more");
 
 const now = "2026-09-06T00:00:00.000Z";
 const workspace: Workspace = {
@@ -499,5 +501,127 @@ describe("buildAddMenu", () => {
     expect(shortcuts["canvas.tidy"]).toBe("canvas.tidy");
     expect(shortcuts["add.text"]).toBeNull();
     expect(shortcuts["add.frame"]).toBeNull();
+  });
+});
+
+/** 目录 Agent（契约 §145）：内置在前，分隔线，目录家与 ACP 自定义在后，超出收进「更多」。 */
+describe("buildAddMenu：目录 Agent 的分组与「更多」", () => {
+  const catalog = (name: string): AgentInfo => ({
+    ...claude,
+    id: `acp:${name}` as AgentInfo["id"],
+    label: name.toUpperCase(),
+    capabilities: [],
+    kind: "catalog",
+    stage: "verified",
+    resolvedPath: `/bin/${name}`,
+  });
+  const acpCustom: AgentInfo = {
+    ...claude,
+    id: "custom:mine" as AgentInfo["id"],
+    label: "Mine",
+    capabilities: [],
+    kind: "custom",
+  };
+  const builtins = (count: number): AgentInfo[] =>
+    Array.from({ length: count }, (_, index) => ({
+      ...claude,
+      id: `b${index}` as AgentInfo["id"],
+      label: `B${index}`,
+    }));
+  const agentIds = (list: AgentInfo[], collapse = true) =>
+    buildAddMenu(list, t, [], false, collapse)
+      .filter((item) => item.group === "agent")
+      .map((item) => item.id);
+
+  beforeEach(() => {
+    useAgentMoreStore.getState().close();
+    addNode.mockClear();
+  });
+
+  it("目录为空：和以前一样，没有分隔线也没有「更多」", () => {
+    const menu = buildAddMenu([claude], t, [], false, true);
+    expect(menu.some((item) => item.divider)).toBe(false);
+    expect(menu.some((item) => item.id === "add.agent.more")).toBe(false);
+    expect(agentIds([claude])).toEqual(["add.agent.claude"]);
+  });
+
+  it("内置在前；目录家与 ACP 自定义在后，在它们之前画一条分隔线", () => {
+    const list = [catalog("a"), claude, acpCustom];
+    const items = buildAddMenu(list, t, [], false, true).filter(
+      (item) => item.group === "agent",
+    );
+    expect(items.map((item) => item.id)).toEqual([
+      "add.agent.claude",
+      "add.agent.acp:a",
+      "add.agent.custom:mine",
+    ]);
+    expect(items.map((item) => Boolean(item.divider))).toEqual([
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  it("没有内置家时目录家不带分隔线", () => {
+    const items = buildAddMenu([catalog("a")], t, [], false, true).filter(
+      (item) => item.group === "agent",
+    );
+    expect(items.some((item) => item.divider)).toBe(false);
+  });
+
+  it("总数不超过上限：全列，没有「更多」", () => {
+    const list = [...builtins(3), ...["a", "b", "c", "d", "e"].map(catalog)];
+    expect(list).toHaveLength(AGENT_MENU_LIMIT);
+    expect(agentIds(list)).not.toContain("add.agent.more");
+    expect(agentIds(list)).toHaveLength(AGENT_MENU_LIMIT);
+  });
+
+  it("超过上限：目录家只留放得下的，末尾一项「更多」；命令面板不收拢", () => {
+    const list = [
+      ...builtins(3),
+      ...["a", "b", "c", "d", "e", "f"].map(catalog),
+    ];
+    const ids = agentIds(list);
+    expect(ids).toHaveLength(AGENT_MENU_LIMIT);
+    expect(ids.at(-1)).toBe("add.agent.more");
+    expect(ids).toContain("add.agent.acp:d");
+    expect(ids).not.toContain("add.agent.acp:e");
+    // 命令面板自己能搜，不需要「更多」。
+    const palette = agentIds(list, false);
+    expect(palette).not.toContain("add.agent.more");
+    expect(palette).toHaveLength(9);
+  });
+
+  it("splitAgentMenu：内置家占满时目录家全进「更多」", () => {
+    const split = splitAgentMenu([...builtins(9), catalog("a")]);
+    expect(split.shown).toHaveLength(0);
+    expect(split.more.map((agent) => agent.id)).toEqual(["acp:a"]);
+  });
+
+  it("「更多」打开面板并带着落点与收起的那几家", () => {
+    const list = [
+      ...builtins(3),
+      ...["a", "b", "c", "d", "e", "f"].map(catalog),
+    ];
+    const more = buildAddMenu(list, t, [], false, true).find(
+      (item) => item.id === "add.agent.more",
+    )!;
+    more.run({ ...ctx, agents: list });
+    const store = useAgentMoreStore.getState();
+    expect(store.open).toBe(true);
+    expect(store.agents.map((agent) => agent.id)).toEqual(["acp:e", "acp:f"]);
+    expect(store.context?.position).toEqual(position);
+  });
+
+  it("选目录家建会话视图的节点，且不因默认权限模式被拦", () => {
+    const item = buildAddMenu([catalog("a")], t, [], false, true).find(
+      (entry) => entry.id === "add.agent.acp:a",
+    )!;
+    item.run({ ...ctx, agents: [catalog("a")] });
+    expect(
+      (addNode.mock.calls.at(-1) as unknown[] | undefined)?.[1],
+    ).toMatchObject({
+      data: { agent: { id: "acp:a", driver: "acp" } },
+    });
   });
 });

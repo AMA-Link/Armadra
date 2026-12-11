@@ -66,7 +66,10 @@ export async function switchDriver(
         error instanceof RuntimeRequestError &&
           error.code === "awaiting_approval"
           ? "acp.driver.awaitingApproval"
-          : "acp.driver.failed",
+          : error instanceof RuntimeRequestError &&
+              error.code === "driver_unsupported"
+            ? "acp.driver.unsupported"
+            : "acp.driver.failed",
       ),
     );
   }
