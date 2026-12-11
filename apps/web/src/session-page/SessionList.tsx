@@ -11,9 +11,23 @@ import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { useRoving } from "@/ui/roving";
 import { StatusDot, type StatusTone } from "@/ui/status-pill";
+import { MachineChip } from "@/machines/MachineChip";
+import { machineOfNode, type Machine } from "@/machines/machines";
+import { useMachines } from "@/machines/use-machines";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/ui/select";
+import {
+  MACHINE_ALL,
+  MACHINE_LOCAL,
+  filterByMachine,
   filterTree,
   groupTree,
+  hostsInTree,
   type AgentSessionItem,
   type AgentSessionNode,
 } from "./model";
@@ -50,10 +64,22 @@ export function SessionList({
   const t = useT();
   const roving = useRoving<HTMLElement>();
   const [filter, setFilter] = React.useState("");
+  const [machine, setMachine] = React.useState(MACHINE_ALL);
+  const hostIds = React.useMemo(() => hostsInTree(tree), [tree]);
+  const machines = useMachines(hostIds.length > 0);
   const groups = React.useMemo(
-    () => groupTree(filterTree(tree, filter)),
-    [tree, filter],
+    () => groupTree(filterTree(filterByMachine(tree, machine), filter)),
+    [tree, filter, machine],
   );
+  // 筛选的那台机器上已经没有会话了：回到全部，免得列表空着没有出路。
+  React.useEffect(() => {
+    if (
+      machine !== MACHINE_ALL &&
+      machine !== MACHINE_LOCAL &&
+      !hostIds.includes(machine)
+    )
+      setMachine(MACHINE_ALL);
+  }, [hostIds, machine]);
 
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- 委托容器：键盘导航交给行内的 roving 焦点，过滤框自己处理按键
@@ -73,6 +99,27 @@ export function SessionList({
           <Plus />
           {t("sessionPage.new")}
         </Button>
+        {hostIds.length > 0 && (
+          <Select value={machine} onValueChange={setMachine}>
+            <SelectTrigger size="sm" aria-label={t("machines.filter")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={MACHINE_ALL}>
+                {t("machines.filter.all")}
+              </SelectItem>
+              <SelectItem value={MACHINE_LOCAL}>
+                {t("executionHosts.local")}
+              </SelectItem>
+              {hostIds.map((hostId) => (
+                <SelectItem key={hostId} value={hostId}>
+                  {machineOfNode({ host: { hostId } }, machines)?.name ??
+                    hostId}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
         {count > FILTER_THRESHOLD && (
           <Input
             size="sm"
@@ -108,6 +155,7 @@ export function SessionList({
                 depth={0}
                 selectedNodeId={selectedNodeId}
                 onSelect={onSelect}
+                machines={machines}
               />
             ))}
           </section>
@@ -126,17 +174,20 @@ function SessionTreeRow({
   depth,
   selectedNodeId,
   onSelect,
+  machines,
 }: {
   node: AgentSessionNode;
   depth: number;
   selectedNodeId: string | null;
   onSelect: (nodeId: string) => void;
+  machines: readonly Machine[];
 }) {
   const t = useT();
   const { item } = node;
   const status = statusOf(item, t);
   const agentId = item.data.agent?.id ?? "";
   const selected = item.nodeId === selectedNodeId;
+  const machine = machineOfNode(item.data, machines);
   return (
     <>
       <Button
@@ -159,8 +210,11 @@ function SessionTreeRow({
           </span>
           <StatusDot tone={status.tone} size={8} label={status.label} />
         </span>
-        <span className="truncate pl-7 text-left text-caption font-normal text-muted-foreground">
-          {displayName(item.boardName, t)}
+        <span className="flex min-w-0 items-center gap-1.5 pl-7 text-left text-caption font-normal text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate">
+            {displayName(item.boardName, t)}
+          </span>
+          {machine && <MachineChip machine={machine} />}
         </span>
       </Button>
       {node.children.map((child) => (
@@ -170,6 +224,7 @@ function SessionTreeRow({
           depth={depth + 1}
           selectedNodeId={selectedNodeId}
           onSelect={onSelect}
+          machines={machines}
         />
       ))}
     </>
