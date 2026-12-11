@@ -10,6 +10,8 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+import { dispatchWorkspaceEvent } from "../../../api/events";
+
 import { usePreferencesStore } from "@/app/preferences-store";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -21,6 +23,13 @@ const api = vi.hoisted(() => ({
   resyncExecutionHost: vi.fn(),
   scanSshHostKeys: vi.fn(),
   openRemoteWorkspace: vi.fn(),
+  enablePairedHost: vi.fn(),
+  setPairedHostEnabled: vi.fn(),
+}));
+const sourceList = vi.hoisted(() => ({ value: [] as unknown[] }));
+vi.mock("../../../sources", async (original) => ({
+  ...(await original<typeof import("../../../sources")>()),
+  useSources: () => sourceList.value.map((descriptor) => ({ descriptor })),
 }));
 const openWorkspace = vi.hoisted(() => vi.fn());
 const toasts = vi.hoisted(() => {
@@ -62,6 +71,8 @@ beforeEach(() => {
     { ...boxSsh, user: "ci", port: 2222, worker: { path: "/opt/armadra" } },
   ];
   compact.value = false;
+  sourceList.value = [];
+  api.executionHosts.mockResolvedValue([]);
 });
 afterEach(() => {
   cleanup();
@@ -83,6 +94,14 @@ function mount() {
       </TooltipProvider>
     </QueryClientProvider>,
   );
+}
+
+/** 机器列表那次查询答完、页面重画之后。 */
+async function loaded() {
+  await waitFor(() => expect(api.executionHosts).toHaveBeenCalled());
+  await act(async () => {
+    await Promise.resolve();
+  });
 }
 
 async function click(element: Element) {
@@ -115,7 +134,6 @@ describe("设置 → SSH", () => {
     expect(
       screen.queryByRole("button", { name: "Import / export" }),
     ).toBeNull();
-    expect(api.executionHosts).not.toHaveBeenCalled();
   });
 
   it("打开远程项目：切到那块工作空间，并提示已打开（切换在对话框背后，看不见）", async () => {
@@ -281,5 +299,284 @@ describe("设置 → SSH", () => {
     expect(await screen.findByText("Build box")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.getByText("ci@build.example:2222")).toBeTruthy();
+  });
+});
+
+/* ----------------------------- 我的其他电脑（W7a） ---------------------------- */
+
+const PAIRED = "a".repeat(32);
+const SHARED = "b".repeat(32);
+const NEW = "c".repeat(32);
+const descriptor = (sourceId: string, label: string, extra = {}) => ({
+  sourceId,
+  kind: "direct",
+  label,
+  baseUrl: "",
+  relayOrigin: "",
+  cloudIssuer: "",
+  fingerprint: "",
+  orderIndex: 1,
+  ...extra,
+});
+const pairedRow = (extra = {}) => ({
+  executionHostId: `p-${PAIRED}`,
+  name: "Studio PC",
+  kind: "paired",
+  transport: "paired",
+  sourceId: PAIRED,
+  enabled: true,
+  workerConfigured: true,
+  workspaceCount: 0,
+  ...extra,
+});
+
+describe("设置 → 机器：三组", () => {
+  beforeEach(() => {
+    sourceList.value = [
+      descriptor("local", "This Mac", { kind: "local" }),
+      descriptor(PAIRED, "Studio PC", { origin: "mine" }),
+      descriptor(NEW, "Office Mac", { origin: "mine", kind: "relayed" }),
+      descriptor(SHARED, "Friend PC", { origin: "shared" }),
+    ];
+  });
+
+  it("三组按序：这台电脑 / SSH 主机 / 我的其他电脑；只列我自己的配对电脑", async () => {
+    api.executionHosts.mockResolvedValue([pairedRow()]);
+    mount();
+    const titles = await screen.findAllByRole("heading", { level: 3 });
+    expect(titles.map((node) => node.textContent)).toEqual([
+      "This computer",
+      "My other computers",
+    ]);
+    expect(screen.getByText("SSH hosts")).toBeTruthy();
+    expect(screen.getByText("Studio PC")).toBeTruthy();
+    expect(screen.getByText("Office Mac")).toBeTruthy();
+    expect(screen.queryByText("Friend PC")).toBeNull();
+    expect(screen.queryByText("This Mac")).toBeNull();
+  });
+
+  it("状态点：开着的按在线、离线、待升级；没开的没有状态", async () => {
+    sourceList.value = [
+      descriptor(PAIRED, "Studio PC", { origin: "mine" }),
+      descriptor(NEW, "Office Mac", { origin: "mine" }),
+      descriptor("d".repeat(32), "Old box", { origin: "mine" }),
+      descriptor("e".repeat(32), "Idle box", { origin: "mine" }),
+    ];
+    api.executionHosts.mockResolvedValue([
+      pairedRow({ online: true, worker: workerOf({ connected: true }) }),
+      pairedRow({
+        executionHostId: `p-${NEW}`,
+        sourceId: NEW,
+        name: "Office Mac",
+        online: false,
+      }),
+      pairedRow({
+        executionHostId: `p-${"d".repeat(32)}`,
+        sourceId: "d".repeat(32),
+        name: "Old box",
+        worker: workerOf({ outdated: true }),
+      }),
+      pairedRow({
+        executionHostId: `p-${"e".repeat(32)}`,
+        sourceId: "e".repeat(32),
+        name: "Idle box",
+        enabled: false,
+      }),
+    ]);
+    mount();
+    await loaded();
+    const pills = await screen.findAllByText(
+      /^(Online|Offline|Needs upgrade)$/,
+      { selector: "[data-slot=status-pill]" },
+    );
+    expect(pills.map((pill) => [pill.textContent, pill.dataset.tone])).toEqual([
+      // 本机行永远在线。
+      ["Online", "done"],
+      ["Online", "done"],
+      ["Offline", "paused"],
+      ["Needs upgrade", "attention"],
+    ]);
+    expect(screen.getByText("Upgrade that computer")).toBeTruthy();
+  });
+
+  it("开关：没登记过的先登记并打开，已开的关掉，被拒时弹出原因", async () => {
+    api.executionHosts.mockResolvedValue([pairedRow()]);
+    api.enablePairedHost.mockResolvedValue(pairedRow({ sourceId: NEW }));
+    api.setPairedHostEnabled.mockResolvedValue(pairedRow({ enabled: false }));
+    mount();
+    const fresh = await screen.findByRole("switch", {
+      name: "Use as execution host: Office Mac",
+    });
+    expect(fresh.getAttribute("aria-checked")).toBe("false");
+    await click(fresh);
+    expect(api.enablePairedHost).toHaveBeenCalledWith(NEW);
+
+    const studio = screen.getByRole("switch", {
+      name: "Use as execution host: Studio PC",
+    });
+    expect(studio.getAttribute("aria-checked")).toBe("true");
+    await click(studio);
+    expect(api.setPairedHostEnabled).toHaveBeenCalledWith(`p-${PAIRED}`, false);
+
+    api.setPairedHostEnabled.mockRejectedValue(
+      new Error("workspaces still run here"),
+    );
+    await click(studio);
+    await waitFor(() =>
+      expect(toasts.error).toHaveBeenCalledWith(
+        "Could not change the execution host",
+        { description: "workspaces still run here" },
+      ),
+    );
+  });
+
+  it("连接起落（host.status）时重读机器列表", async () => {
+    api.executionHosts.mockResolvedValue([pairedRow()]);
+    mount();
+    await screen.findByText("Studio PC");
+    const before = api.executionHosts.mock.calls.length;
+    await act(async () => {
+      dispatchWorkspaceEvent({
+        type: "host.status",
+        hostId: `p-${PAIRED}`,
+        online: true,
+        outdated: false,
+      } as never);
+    });
+    await waitFor(() =>
+      expect(api.executionHosts.mock.calls.length).toBeGreaterThan(before),
+    );
+  });
+
+  it("没有其他电脑：第三组一句空态", async () => {
+    sourceList.value = [];
+    mount();
+    expect(await screen.findByText("No other computers")).toBeTruthy();
+  });
+});
+
+function workerOf(extra = {}) {
+  return {
+    version: "0.27.0",
+    capabilities: [],
+    outdated: false,
+    connected: false,
+    checkedAt: "2026-12-11T10:00:00.000Z",
+    ...extra,
+  };
+}
+
+describe("设置 → 机器：子页", () => {
+  beforeEach(() => {
+    sourceList.value = [descriptor(PAIRED, "Studio PC", { origin: "mine" })];
+    usePreferencesStore.setState({
+      locale: "en",
+      settingsSubpage: `machine:p-${PAIRED}`,
+    });
+  });
+
+  it("点名称进子页，页名是那台电脑的名字", async () => {
+    usePreferencesStore.setState({ settingsSubpage: null });
+    api.executionHosts.mockResolvedValue([pairedRow()]);
+    mount();
+    await click(await screen.findByRole("button", { name: "Studio PC" }));
+    expect(usePreferencesStore.getState().settingsSubpage).toBe(
+      `machine:p-${PAIRED}`,
+    );
+    expect((await screen.findByTestId("settings-heading")).textContent).toBe(
+      "Studio PC",
+    );
+  });
+
+  it("平台与版本、状态，最近健康记录新的在上", async () => {
+    api.executionHosts.mockResolvedValue([
+      pairedRow({
+        platform: "win32",
+        architecture: "x64",
+        online: true,
+        worker: workerOf({ connected: true }),
+        health: [
+          {
+            at: "2026-12-11T10:00:00.000Z",
+            event: "handshake",
+            ok: true,
+            version: "0.27.0",
+          },
+          {
+            at: "2026-12-11T10:05:00.000Z",
+            event: "disconnected",
+            ok: false,
+          },
+          {
+            at: "2026-12-11T10:06:00.000Z",
+            event: "failed",
+            ok: false,
+            code: "host_outdated",
+          },
+        ],
+      }),
+    ]);
+    mount();
+    expect(await screen.findByText("Windows · x64")).toBeTruthy();
+    expect(screen.getAllByText("0.27.0")).toHaveLength(2);
+    expect(
+      screen.getByText("Online", { selector: "[data-slot=status-pill]" }),
+    ).toBeTruthy();
+    const table = screen.getByRole("table");
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(
+      rows.map((row) => (row as HTMLTableRowElement).cells[1]!.textContent),
+    ).toEqual(["Failed", "Disconnected", "Handshake"]);
+    expect(within(rows[0]!).getByText("host_outdated")).toBeTruthy();
+    expect(within(rows[2]!).getByText("0.27.0")).toBeTruthy();
+  });
+
+  it("没有记录是空态；待升级带提示；离线、没开各自的状态", async () => {
+    api.executionHosts.mockResolvedValue([
+      pairedRow({ worker: workerOf({ outdated: true }) }),
+    ]);
+    mount();
+    await loaded();
+    expect(await screen.findByText("No records yet")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(
+      screen.getByText("Needs upgrade", {
+        selector: "[data-slot=status-pill]",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText("Upgrade that computer")).toBeTruthy();
+  });
+
+  it("离线", async () => {
+    api.executionHosts.mockResolvedValue([pairedRow({ online: false })]);
+    mount();
+    expect(
+      await screen.findByText("Offline", {
+        selector: "[data-slot=status-pill]",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("没开：没有状态也没有「重新同步」，开关可打开", async () => {
+    api.executionHosts.mockResolvedValue([pairedRow({ enabled: false })]);
+    api.setPairedHostEnabled.mockResolvedValue(pairedRow());
+    mount();
+    await loaded();
+    const toggle = await screen.findByRole("switch", {
+      name: "Use as execution host: Studio PC",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("button", { name: "Resync" })).toBeNull();
+    expect(document.querySelector("[data-slot=status-pill]")).toBeNull();
+    await click(toggle);
+    expect(api.setPairedHostEnabled).toHaveBeenCalledWith(`p-${PAIRED}`, true);
+  });
+
+  it("开着时「重新同步」重连那台电脑", async () => {
+    api.executionHosts.mockResolvedValue([pairedRow()]);
+    api.resyncExecutionHost.mockResolvedValue(pairedRow());
+    mount();
+    await click(await screen.findByRole("button", { name: "Resync" }));
+    expect(api.resyncExecutionHost).toHaveBeenCalledWith(`p-${PAIRED}`);
   });
 });
