@@ -90,6 +90,7 @@ import {
   IDLE_WARM_DELAY_MS,
   type WarmTarget,
   adapterPhases,
+  bundledCli,
   bundledClaudeCodeVersion,
   setAcpWarmer,
 } from "./prestart";
@@ -281,7 +282,12 @@ class AcpRuntime {
                   claudeVersion: bundledClaudeVersion(adapter.program, baseEnv),
                   ambient: baseEnv,
                 }
-              : {},
+              : baseAgent(settings, agentId) === "codex"
+                ? {
+                    ambient: baseEnv,
+                    ...codexBinaryOf(adapter.program, baseEnv),
+                  }
+                : {},
           );
     for (const [name, value] of injection.env) baseEnv[name] = value;
     return {
@@ -869,6 +875,18 @@ function prestartable(launch: LocalLaunch): boolean {
     launch.adapter.injection.reuse.length === 0 &&
     launch.injection.env.length === 0
   );
+}
+
+/** 适配器自带的 `codex`（补模型目录时取它自己的目录）；找不到就不给，用 PATH 上的。 */
+function codexBinaryOf(
+  program: string,
+  env: NodeJS.ProcessEnv,
+): { readonly codexBinary?: string } {
+  const resolved = resolveCommand(program, env);
+  const cli = resolved === undefined ? undefined : bundledCli([resolved]);
+  return cli !== undefined && /[\\/]codex(\.exe)?$/.test(cli)
+    ? { codexBinary: cli }
+    : {};
 }
 
 /** 适配器 `program` 自带的 Claude Code 版本；装不上、找不到时 `undefined`。 */
