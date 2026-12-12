@@ -291,6 +291,61 @@ describe("useKeybindings", () => {
     expect(copy.defaultPrevented).toBe(true);
   });
 
+  /**
+   * 「整个软件里内容都复制不了」：画布命令 ⌘C 没有 `when`，在文字被选中的时候
+   * 也会 `preventDefault`，浏览器的原生复制于是不发生。有选中文字时让给浏览器。
+   */
+  describe("有选中文字时 ⌘C / ⌘X 归浏览器", () => {
+    function selectText(text: string): HTMLElement {
+      const paragraph = document.createElement("p");
+      paragraph.textContent = text;
+      document.body.append(paragraph);
+      const range = document.createRange();
+      range.selectNodeContents(paragraph);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return paragraph;
+    }
+
+    afterEach(() => window.getSelection()?.removeAllRanges());
+
+    it("放行：不 preventDefault、也不派发画布复制 / 剪切", () => {
+      const onCopy = vi.fn();
+      const onCut = vi.fn();
+      mount({ "canvas.copy": onCopy, "canvas.cut": onCut });
+      const target = selectText("echo hello");
+
+      const copy = fire({ key: "c", metaKey: true, bubbles: true }, target);
+      const cut = fire({ key: "x", metaKey: true, bubbles: true }, target);
+
+      expect(copy.defaultPrevented).toBe(false);
+      expect(cut.defaultPrevented).toBe(false);
+      expect(onCopy).not.toHaveBeenCalled();
+      expect(onCut).not.toHaveBeenCalled();
+    });
+
+    it("没有选中文字时仍是画布复制", () => {
+      const onCopy = vi.fn();
+      mount({ "canvas.copy": onCopy });
+      const target = selectText("echo hello");
+      window.getSelection()?.removeAllRanges();
+
+      const copy = fire({ key: "c", metaKey: true, bubbles: true }, target);
+      expect(onCopy).toHaveBeenCalledTimes(1);
+      expect(copy.defaultPrevented).toBe(true);
+    });
+
+    it("只让给复制 / 剪切：撤销照常归画布", () => {
+      const onUndo = vi.fn();
+      mount({ "canvas.undo": onUndo });
+      const target = selectText("echo hello");
+
+      fire({ key: "z", metaKey: true, bubbles: true }, target);
+      expect(onUndo).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("终端里只放行 allowInTerminal 的命令", () => {
     const onPalette = vi.fn();
     const onUndo = vi.fn();

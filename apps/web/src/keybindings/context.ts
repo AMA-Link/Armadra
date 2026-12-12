@@ -91,6 +91,21 @@ export function isOverlayOpen(
   return Boolean(doc?.querySelector(OPEN_OVERLAY_SELECTOR));
 }
 
+/**
+ * 文档里是否有被选中的文字（输入框与终端自己的选区不算：它们走各自的复制）。
+ *
+ * ⌘C / ⌘X 在有选中文字时归浏览器：画布命令的 `preventDefault` 会把原生复制
+ * 整个吃掉，选中的字就复制不出来。
+ */
+export function hasTextSelection(
+  doc: Document | undefined = typeof document === "undefined"
+    ? undefined
+    : document,
+): boolean {
+  const selection = doc?.getSelection();
+  return Boolean(selection && !selection.isCollapsed && selection.toString());
+}
+
 /** 事件目标是否在只读的可选文字区里。 */
 export function isNativeSelectionTarget(target: EventTarget | null): boolean {
   const element = target instanceof Element ? target : null;
