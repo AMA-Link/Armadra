@@ -102,6 +102,7 @@ import { shareUrl } from "./share";
 import {
   installApplicationMenu,
   installKeydownIntercept,
+  installTextContextMenu,
   settleKeyIntent,
 } from "./menu";
 import { applyShortcuts, releaseShortcuts } from "./shortcuts";
@@ -538,6 +539,8 @@ async function start(): Promise<void> {
   // `main`: a claimed chord is answered through `sendToWindow`, which only
   // reaches the main window; a per-source window keeps the page's own keys.
   onWindowCreated(installKeydownIntercept, "main");
+  // 右键菜单：Electron 默认没有，选中的字与输入框里的剪切 / 复制 / 粘贴靠它。
+  onWindowCreated(installTextContextMenu);
   // 新窗口（从 Dock 重建、按源另开）沿用页面最后一次送来的半透明开关。
   onWindowCreated((window) => applyToNewWindow(window));
   installApplicationMenu();

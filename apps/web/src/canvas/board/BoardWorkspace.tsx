@@ -296,6 +296,11 @@ function BoardWorkspaceInner() {
   const onPointerDownCapture = React.useCallback(
     (event: React.PointerEvent) => {
       const target = event.target as Element;
+      // 引擎接管的按下（空白、节点头部、连线）不会让浏览器自己清掉文字选区，
+      // 留着的旧选区会让随后的 ⌘C 复制到看不见的字；节点体里的按下浏览器自己处理。
+      if (!target.closest(BOARD_SELECTORS.editable)) {
+        window.getSelection()?.removeAllRanges();
+      }
       // 点空白：引擎接管了这一下（不会让焦点自己离开终端 / 编辑器），手动放掉。
       if (target.hasAttribute("data-board-stage")) {
         const active = document.activeElement;
@@ -354,7 +359,7 @@ function BoardWorkspaceInner() {
         <div
           ref={stage}
           // 壳给的容器是 `relative flex-1` 但不是 flex 容器，所以这里必须自己撑满。
-          className="canvas-stage relative h-full w-full min-h-0 min-w-0 flex-1"
+          className="canvas-stage relative h-full w-full min-h-0 min-w-0 flex-1 select-none"
           data-engine="next"
           style={{ background: "var(--canvas-bg)" }}
           onDragOverCapture={onDragOver}

@@ -29,7 +29,12 @@ import {
   shortcutsEnabled,
   type ActiveKeymap,
 } from "./active";
-import { isOverlayOpen, isOverlayTarget, keybindingContext } from "./context";
+import {
+  hasTextSelection,
+  isOverlayOpen,
+  isOverlayTarget,
+  keybindingContext,
+} from "./context";
 import { evaluateWhen } from "./when";
 
 let keybindingSuspensions = 0;
@@ -44,6 +49,12 @@ export function suspendKeybindings(): () => void {
     keybindingSuspensions -= 1;
   };
 }
+
+/** 页面上有选中文字时让给浏览器原生复制 / 剪切的画布命令。 */
+const YIELDS_TO_TEXT_SELECTION: ReadonlySet<string> = new Set([
+  "canvas.copy",
+  "canvas.cut",
+]);
 
 export type KeybindingHandlers = Partial<Record<CommandId, () => void>>;
 
@@ -131,6 +142,10 @@ export function useKeybindings(
         // 放行的那一条（⌘V）：浏览器接着发原生 `paste`，别的命令不再看这一下。
         // `COMMANDS` 是 `as const`，只有真的写了 `native` 的那一条才有这个键。
         if ("native" in command && command.native) return;
+
+        // 有选中的文字时，⌘C / ⌘X 是浏览器的：放行，不 `preventDefault`。
+        if (YIELDS_TO_TEXT_SELECTION.has(command.id) && hasTextSelection())
+          return;
 
         keyboardEvent.preventDefault();
         keyboardEvent.stopPropagation();
