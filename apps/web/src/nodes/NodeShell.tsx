@@ -260,8 +260,10 @@ export function NodeShell({
           ref={bodyRef}
           data-slot="node-body"
           // `nowheel`：普通滚轮归节点体自己（终端的 tmux 桥、编辑器的滚动），
-          // 不缩放画布；`nodrag`：体内按下不拖节点，拖拽只从头部起（F02）。
-          className="nodrag nowheel min-h-0 flex-1 overflow-hidden"
+          // 不缩放画布；`nodrag`：体内按下不拖节点，拖拽只从头部起（F02）；
+          // `select-text`：画布舞台是 `select-none`（拖动、框选时不选中文字），
+          // 体内的正文要撤掉它，字才能选、能复制。
+          className="nodrag nowheel min-h-0 flex-1 overflow-hidden select-text"
           style={collapsed ? { display: "none" } : undefined}
         >
           {children}

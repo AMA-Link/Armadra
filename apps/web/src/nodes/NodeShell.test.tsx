@@ -675,6 +675,9 @@ describe("NodeShell", () => {
     expect(body.classList.contains("nodrag")).toBe(true);
     // 普通滚轮归节点体自己（终端的 tmux 桥、编辑器的滚动），不缩放画布。
     expect(body.classList.contains("nowheel")).toBe(true);
+    // 画布舞台是 `select-none`（拖动、框选时不选中文字）；节点体里的正文要
+    // 撤掉它，字才能选、能复制。
+    expect(body.classList.contains("select-text")).toBe(true);
 
     const header = container.querySelector(
       '[data-slot="node-header"]',
