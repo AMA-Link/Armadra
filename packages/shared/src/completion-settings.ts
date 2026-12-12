@@ -114,7 +114,7 @@ export const COMPLETION_SETTINGS_DEFAULTS = {
      */
     claudeLocalWindow: true,
   },
-  models: { catalog: { autoRefresh: true } },
+  models: { catalog: { autoRefresh: true }, codexMetadata: true },
   cloud: {
     relay: {
       /** 关 = 不开任何出站隧道（契约 §32）。 */

@@ -82,6 +82,7 @@ describe("补全计划的设置键", () => {
       claudeLocalWindow: true,
     });
     expect(settings.models.catalog.autoRefresh).toBe(false);
+    expect(settings.models.codexMetadata).toBe(true);
     expect(settings.diagnostics.crashReportDsn).toContain("glitchtip");
     // 再归一一次是同一份文档。
     expect(normalize(document)).toEqual(document);

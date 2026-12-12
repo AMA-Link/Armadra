@@ -320,9 +320,19 @@ export const completionSettingsSchema = lazySchema(() =>
           })
           .catch({ ...D.models.catalog })
           .default({ ...D.models.catalog }),
+        codexMetadata: z
+          .boolean()
+          .catch(D.models.codexMetadata)
+          .default(D.models.codexMetadata),
       })
-      .catch({ catalog: { ...D.models.catalog } })
-      .default({ catalog: { ...D.models.catalog } }),
+      .catch({
+        catalog: { ...D.models.catalog },
+        codexMetadata: D.models.codexMetadata,
+      })
+      .default({
+        catalog: { ...D.models.catalog },
+        codexMetadata: D.models.codexMetadata,
+      }),
     cloud: cloudSettingsSchema.catch(() => cloudSettingsSchema.parse({})),
     limits: z
       .looseObject({

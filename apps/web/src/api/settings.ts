@@ -166,6 +166,8 @@ export const runtimeSettingsSchema = z.looseObject({
       catalog: z
         .looseObject({ autoRefresh: z.boolean().optional() })
         .optional(),
+      /** `models.codexMetadata`：Codex 目录里缺的模型从 modelinfo.dev 补元数据，默认开。 */
+      codexMetadata: z.boolean().optional(),
     })
     .optional(),
   /**
@@ -335,7 +337,10 @@ export interface RuntimeSettingsPatch {
     claudeLocalWindow?: boolean;
     cost?: { enabled?: boolean };
   };
-  models?: { catalog?: { autoRefresh?: boolean } };
+  models?: {
+    catalog?: { autoRefresh?: boolean };
+    codexMetadata?: boolean;
+  };
   /** 崩溃上报的 DSN；空串关掉。 */
   diagnostics?: { crashReportDsn?: string; reportPageErrors?: boolean };
   logs?: { retentionDays?: number };
