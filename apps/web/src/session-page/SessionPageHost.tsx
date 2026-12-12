@@ -43,17 +43,33 @@ export function SessionPageHost() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [open, close]);
 
-  // 换工作空间：会话属于上一个工作空间，页面关掉、选中与新开的清空。
+  // 换工作空间：会话属于上一个工作空间，选中与新开的清空。默认页面也关掉；
+  // 会话页自己发起的切换（`afterSwitch`）保持打开，并接上刚起的会话。
   const workspaceId = useCanvasStore((state) => state.workspace?.id ?? null);
   const previous = React.useRef(workspaceId);
+  // 会话页自己切的工作空间：新工作空间的画板还没选出来，那次选板不算「换画布」。
+  const awaitingBoard = React.useRef(false);
   React.useEffect(() => {
     if (previous.current === workspaceId) return;
     previous.current = workspaceId;
+    const after = useSessionPage.getState().afterSwitch;
+    if (after !== null && after.workspaceId === workspaceId) {
+      awaitingBoard.current = true;
+      useSessionPage.setState({
+        open: true,
+        selectedNodeId: after.starting?.nodeId ?? null,
+        starting: after.starting ? [after.starting] : [],
+        creating: false,
+        afterSwitch: null,
+      });
+      return;
+    }
     useSessionPage.setState({
       open: false,
       selectedNodeId: null,
       starting: [],
       creating: false,
+      afterSwitch: null,
     });
   }, [workspaceId]);
 
@@ -64,6 +80,10 @@ export function SessionPageHost() {
   React.useEffect(() => {
     if (previousBoard.current === boardId) return;
     previousBoard.current = boardId;
+    if (awaitingBoard.current) {
+      if (boardId !== null) awaitingBoard.current = false;
+      return;
+    }
     useSessionPage.getState().close();
   }, [boardId]);
 
