@@ -19,11 +19,15 @@ import {
 import type { SessionRow } from "@/agent/sessions";
 import { agentNode, document } from "./fixtures";
 
+const document_ = globalThis.document;
+
 const api = vi.hoisted(() => ({
   listBoards: vi.fn(),
   loadBoard: vi.fn(),
   sessionBoard: vi.fn(),
   startSession: vi.fn(),
+  listWorkspaces: vi.fn(),
+  openWorkspace: vi.fn(),
   pasteTerminal: vi.fn(),
   pinSession: vi.fn(),
   unpinSession: vi.fn(),
@@ -126,6 +130,8 @@ beforeEach(() => {
     selectedNodeId: null,
     starting: [],
     creating: false,
+    afterSwitch: null,
+    lastWorkspaceId: null,
   });
   api.listBoards.mockReset().mockResolvedValue([{ id: "b1", name: "Main" }]);
   api.sessionBoard.mockReset().mockResolvedValue({ boardId: "b2" });
@@ -143,6 +149,11 @@ beforeEach(() => {
         ]),
   );
   api.startSession.mockReset();
+  api.listWorkspaces.mockReset().mockResolvedValue([
+    { id: "w1", name: "repo", rootPath: "/repo" },
+    { id: "w2", name: "docs", rootPath: "/docs" },
+  ]);
+  api.openWorkspace.mockReset().mockResolvedValue(undefined);
   api.pasteTerminal.mockReset().mockResolvedValue(undefined);
   api.pinSession.mockReset().mockResolvedValue({
     fromBoardId: "b2",
@@ -324,6 +335,110 @@ describe("SessionPage", () => {
     expect((await screen.findAllByText("Codex 1")).length).toBe(2);
     expect(screen.getAllByText("启动中").length).toBeGreaterThan(0);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("新建会话可以选工作空间：在那边起，并切过去、页面保持打开、选中新会话", async () => {
+    api.startSession.mockResolvedValue({
+      nodeId: "fresh",
+      boardId: "b9",
+      title: "Claude 1",
+    });
+    mount();
+    await screen.findByText("Planner");
+    fireEvent.click(screen.getByRole("button", { name: "新建会话" }));
+    const dialog = await screen.findByRole("dialog");
+    const picker = within(dialog).getByRole("combobox", { name: "工作空间" });
+    await waitFor(() => expect(picker.textContent).toContain("repo"));
+    await chooseOption(picker, "docs");
+    fireEvent.click(within(dialog).getByRole("button", { name: "创建" }));
+
+    await waitFor(() =>
+      expect(api.startSession).toHaveBeenCalledWith(
+        expect.objectContaining({ workspaceId: "w2", agentId: "claude" }),
+      ),
+    );
+    await waitFor(() =>
+      expect(useCanvasStore.getState().workspace?.id).toBe("w2"),
+    );
+    expect(useSessionPage.getState()).toMatchObject({
+      open: true,
+      selectedNodeId: "fresh",
+      lastWorkspaceId: "w2",
+      afterSwitch: null,
+    });
+    // 切过去时选板那一下不算「换画布」，页面不关
+    act(() => {
+      useCanvasStore.setState({ boardId: null } as never);
+      useCanvasStore.setState({ boardId: "b9" } as never);
+    });
+    expect(useSessionPage.getState().open).toBe(true);
+    // 之后真换画布仍然关页面
+    act(() => {
+      useCanvasStore.setState({ boardId: "b3" } as never);
+    });
+    expect(useSessionPage.getState().open).toBe(false);
+  });
+
+  it("新建会话默认当前工作空间；选的就是当前这个时不切换", async () => {
+    api.startSession.mockResolvedValue({
+      nodeId: "fresh",
+      boardId: "b2",
+      title: "Claude 1",
+    });
+    mount();
+    await screen.findByText("Planner");
+    fireEvent.click(screen.getByRole("button", { name: "新建会话" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "创建" }));
+    await waitFor(() =>
+      expect(api.startSession).toHaveBeenCalledWith(
+        expect.objectContaining({ workspaceId: "w1" }),
+      ),
+    );
+    expect(useCanvasStore.getState().workspace?.id).toBe("w1");
+    expect(api.openWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("再次新建缺省是上次选的工作空间", async () => {
+    useSessionPage.setState({ lastWorkspaceId: "w2" });
+    mount();
+    await screen.findByText("Planner");
+    fireEvent.click(screen.getByRole("button", { name: "新建会话" }));
+    const dialog = await screen.findByRole("dialog");
+    const picker = within(dialog).getByRole("combobox", { name: "工作空间" });
+    await waitFor(() => expect(picker.textContent).toContain("docs"));
+  });
+
+  it("列表顶部的工作空间选择器换项目并保持会话页；详情头部显示所属工作空间", async () => {
+    mount();
+    await screen.findByText("Planner");
+    fireEvent.click(await screen.findByText("Planner"));
+    const header = document_.querySelector('[data-slot="session-workspace"]');
+    expect(header?.textContent).toBe("repo");
+    const list = document_.querySelector('[data-slot="session-list"]')!;
+    const picker = await within(list as HTMLElement).findByRole("combobox", {
+      name: "工作空间",
+    });
+    await chooseOption(picker, "docs");
+    await waitFor(() =>
+      expect(useCanvasStore.getState().workspace?.id).toBe("w2"),
+    );
+    expect(useSessionPage.getState().open).toBe(true);
+  });
+
+  it("只有一个工作空间时列表不画选择器", async () => {
+    api.listWorkspaces.mockResolvedValue([
+      { id: "w1", name: "repo", rootPath: "/repo" },
+    ]);
+    mount();
+    await screen.findByText("Planner");
+    await waitFor(() => expect(api.listWorkspaces).toHaveBeenCalled());
+    const list = document_.querySelector('[data-slot="session-list"]')!;
+    expect(
+      within(list as HTMLElement).queryByRole("combobox", {
+        name: "工作空间",
+      }),
+    ).toBeNull();
   });
 
   it("新建失败：提示且对话框保留", async () => {

@@ -66,6 +66,7 @@ export function SessionPane({
 }) {
   const t = useT();
   const workspaceId = useCanvasStore((state) => state.workspace?.id ?? "");
+  const workspace = useCanvasStore((state) => state.workspace);
   const agent = item.data.agent;
   const acp = driverOf(agent) === "acp";
   // 终端驱动：与画布上同一个节点显示同一种节点体（#1088）。缺省是终端画面，
@@ -119,6 +120,15 @@ export function SessionPane({
         >
           {item.title}
         </h2>
+        {workspace && (
+          <span
+            data-slot="session-workspace"
+            className="max-w-40 min-w-0 shrink truncate text-caption text-muted-foreground"
+            title={workspace.rootPath}
+          >
+            {workspace.name}
+          </span>
+        )}
         <StatusPill
           tone={header.pill.tone}
           label={t(header.pill.labelKey)}

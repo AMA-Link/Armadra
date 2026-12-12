@@ -5,6 +5,7 @@ import { preferredDriver } from "@/acp/driver";
 import { agentLabel } from "@/agent/launch";
 import { runtimeApi } from "@/api/client";
 import { useEnabledAgents } from "@/app/use-agents";
+import { useWorkspacesQuery } from "@/app/workspaces-query";
 import { usePreferencesStore, useT } from "@/app/preferences-store";
 import {
   ResponsiveDialog,
@@ -26,6 +27,8 @@ import {
 import { toast } from "@/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 import { useSessionPage } from "./store";
+import { useSwitchSessionWorkspace } from "./use-switch-workspace";
+import { WorkspaceSelect } from "./WorkspaceSelect";
 
 type Driver = "terminal" | "acp";
 
@@ -74,6 +77,15 @@ function NewSessionForm({
   const [choice, setChoice] = React.useState<Driver | null>(null);
   const [title, setTitle] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const lastWorkspaceId = useSessionPage((state) => state.lastWorkspaceId);
+  const { data: workspaces } = useWorkspacesQuery();
+  const [picked, setTarget] = React.useState<string | null>(null);
+  // 缺省：最近选用的，不在了（删了、换了源）就回到当前工作空间。
+  const remembered = workspaces?.some((item) => item.id === lastWorkspaceId)
+    ? lastWorkspaceId
+    : null;
+  const target = picked ?? remembered ?? workspaceId;
+  const switchWorkspace = useSwitchSessionWorkspace();
 
   const agent =
     agents.find((item) => item.id === (agentId ?? defaultAgentId)) ?? agents[0];
@@ -90,19 +102,24 @@ function NewSessionForm({
     try {
       const name = title.trim();
       const started = await runtimeApi.startSession({
-        workspaceId,
+        workspaceId: target,
         agentId: agent.id,
         driver,
         ...(name === "" ? {} : { title: name }),
       });
-      useSessionPage.getState().addStarting({
+      const starting = {
         nodeId: started.nodeId,
         boardId: started.boardId,
         title: started.title,
         agentId: agent.id,
         driver,
-      });
-      onStarted();
+      };
+      useSessionPage.getState().setLastWorkspace(target);
+      // 别的工作空间：换过去（页面保持打开），新会话在那边的列表里选中。
+      if (target === workspaceId || !switchWorkspace(target, starting)) {
+        useSessionPage.getState().addStarting(starting);
+        onStarted();
+      }
       onClose();
     } catch {
       toast.error(t("sessionPage.startFailed"));
@@ -115,6 +132,16 @@ function NewSessionForm({
       <ResponsiveDialogHeader>
         <ResponsiveDialogTitle>{t("sessionPage.new")}</ResponsiveDialogTitle>
       </ResponsiveDialogHeader>
+
+      <div className="grid gap-1.5">
+        <Label>{t("sessionPage.workspace")}</Label>
+        <WorkspaceSelect
+          value={target}
+          onValueChange={setTarget}
+          label={t("sessionPage.workspace")}
+          contentClassName="z-[var(--z-dialog)]"
+        />
+      </div>
 
       <div className="grid gap-1.5">
         <Label>{t("sessionPage.agent")}</Label>

@@ -392,7 +392,7 @@ node tools/probes/crash-report-e2e.mjs [输出目录]   # 默认 target/crash-re
 ```sh
 pnpm libs:build
 pnpm --filter @armadra/desktop build
-node tools/probes/ui-features-e2e.mjs [输出目录] [--only=presence,editor,fileTree,search,keybindings,integration,resources,layout]
+node tools/probes/ui-features-e2e.mjs [输出目录] [--only=presence,editor,fileTree,search,keybindings,integration,resources,layout,sessionWorkspace]
 ```
 
 产物默认在 `target/ui-features-e2e/`：`result.json`（每个场景的检查项、实测数字、截图路径与控制台错误）与截图；窄屏 390×844 的截图以 `mobile-` 开头，场景失败时每个截过图的页面补一张 `failure-<场景>-N.png`。每个场景都收集 `Runtime.consoleAPICalled` 的 error 与 `Runtime.exceptionThrown`，有未预期的就算失败。
@@ -406,6 +406,7 @@ node tools/probes/ui-features-e2e.mjs [输出目录] [--only=presence,editor,fil
 - **keybindings**：设为无、追加第二组键、`when` 的语法错与未知键提示且不能保存；回到画布用真实键盘事件确认改动生效，最后全部重置。
 - **integration**：临时 HOME 的 `.claude/settings.json` 里 11 条相同的本产品旧版 Hook，外加用户自己的和别的工具的各一条；分组与行布局、「清理旧版 11」的清单弹层在设置对话框之上、同一命令合并为 ×11、别的工具的命令不列；清单底下的「清理」只清我们的旧条目、保留用户与别的工具的命令并留备份。
 - **layout**（§58）：顶部提示条（临时 HOME 里有旧版接入残留，所以总有一条）坐在 44px 标题带里、不压侧栏开关 / 工具簇 / 设备条，多设备时退到设备条下面；它原来位置上的节点标题栏按得到、拖得动；外框里本体之外的点不命中。1440 宽开资源管理器时 Dock 整个在抽屉左边、缩放百分比按得到，开 460px 的自动化抽屉时提示条也让开。390 宽开「文件」与「自动化」时抽屉铺满宽度、底边停在底部导航上沿，导航五个去处都按得到，工具簇没被推出屏幕，点「画布」收起。
+- **sessionWorkspace**（#1198）：两个工作空间（项目目录各一个）。在 alpha 的会话页新建会话，对话框里有工作空间选择，选 beta 创建后页面切到 beta、会话页保持打开并选中新会话，详情头部写着所属工作空间名，beta 的列表里就是这一条；用列表顶部的选择器回到 alpha，页面保持打开、alpha 里没有这条会话。
 - **resources**：`ARMADRA_REMOTE_WORKER_LAUNCHER` 指向探针写的替身 ssh，远端命令是本仓库的 `main.js worker --stdio`，所以「构建机」的总览是 Worker 真读出来的；主机筛选（全部 / 本机 / 构建机）；休眠会话在节点与面板上的显示；`ARMADRA_STATUS_PAGE_BASE` 指向本机 fixture 时用量卡的状态徽标。
 
 没验证什么：休眠的**判据与接回**（休眠状态是经 API 结束会话后在数据库里把结束原因置成 `hibernate`，与 `Manager.hibernate` 写的同形；真正走到休眠要一个空闲 5 分钟以上的 Agent CLI）；真实 SSH 与另一台机器；打包应用里的 PDF 查看器与视频解码（这里是无头 Chrome）；触屏手势（窄屏只按视口宽度截图）。
