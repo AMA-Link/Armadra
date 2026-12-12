@@ -43,6 +43,7 @@ import resources, {
   writeRemoteShims,
 } from "./ui-features/resources.mjs";
 import search from "./ui-features/search.mjs";
+import sessionWorkspace from "./ui-features/session-workspace.mjs";
 import terminalReplies from "./ui-features/terminal-replies.mjs";
 import terminalSelection from "./ui-features/terminal-selection.mjs";
 
@@ -58,6 +59,7 @@ const SCENARIOS = {
   mobile,
   terminalSelection,
   terminalReplies,
+  sessionWorkspace,
 };
 
 const args = process.argv.slice(2);
