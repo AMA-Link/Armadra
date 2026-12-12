@@ -67,6 +67,7 @@ export function UsagePage() {
     false;
   const catalogAutoRefresh =
     settings.data?.models?.catalog?.autoRefresh !== false;
+  const codexMetadata = settings.data?.models?.codexMetadata !== false;
   const refreshMinutes = settings.data?.usage?.refreshMinutes ?? 5;
   const providerOn = (id: UsageProviderId) => {
     const policy = POLICY_KEYS[id];
@@ -293,6 +294,16 @@ export function UsagePage() {
               aria-label={t("usage.catalogAutoRefresh")}
               onCheckedChange={(next) =>
                 save.mutate({ models: { catalog: { autoRefresh: next } } })
+              }
+            />
+          </SettingsRow>
+          <SettingsRow label={t("usage.codexMetadata")}>
+            <Switch
+              checked={codexMetadata}
+              disabled={busy}
+              aria-label={t("usage.codexMetadata")}
+              onCheckedChange={(next) =>
+                save.mutate({ models: { codexMetadata: next } })
               }
             />
           </SettingsRow>

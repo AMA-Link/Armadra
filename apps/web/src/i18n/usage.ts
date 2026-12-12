@@ -47,6 +47,7 @@ export const usage: MessageModule = {
     "usage.policy.open": "打开设置",
     "usage.policy.separator": "、",
     "usage.catalogAutoRefresh": "自动更新模型目录",
+    "usage.codexMetadata": "补全 Codex 缺失的模型信息",
 
     "usage.provider.copilot": "Copilot", // i18n-exempt
     "usage.unlimited": "无限制",
@@ -162,6 +163,7 @@ export const usage: MessageModule = {
     "usage.policy.open": "Open settings",
     "usage.policy.separator": " and ",
     "usage.catalogAutoRefresh": "Update model catalog automatically",
+    "usage.codexMetadata": "Fill in missing Codex model info",
 
     "usage.provider.copilot": "Copilot",
     "usage.unlimited": "Unlimited",
