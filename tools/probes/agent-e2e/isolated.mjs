@@ -228,9 +228,18 @@ export function blockRealClis(dir, log, keep = []) {
   }
   return () => {
     try {
-      return readFileSync(log, "utf8")
-        .split("\n")
-        .filter((line) => line !== "" && !/^\S+ --version$/.test(line));
+      return (
+        readFileSync(log, "utf8")
+          .split("\n")
+          // `--version` 是版本探测；`codex debug models --bundled` 是模型目录补全
+          // （契约 §156）取 Codex 自带目录的只读自省，两者都不算起了真 CLI。
+          .filter(
+            (line) =>
+              line !== "" &&
+              !/^\S+ --version$/.test(line) &&
+              line !== "codex debug models --bundled",
+          )
+      );
     } catch {
       return [];
     }
