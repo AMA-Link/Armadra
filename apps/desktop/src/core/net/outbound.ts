@@ -37,6 +37,16 @@ export const OUTBOUND = {
     defaultOn: true,
     documented: true,
   },
+  modelinfo: {
+    // 契约 §156：Codex 目录里没有的模型，按 `GET /v1/models/{id}` 取窗口与推理档位
+    // 补一条（`agent/codex-catalog.ts`）。公开接口，不带任何凭据与用户数据，只发模型名。
+    url: "https://modelinfo.dev",
+    purpose: "Codex 模型元数据补全（目录里缺的模型）",
+    cadence: "启动 Codex 时按需；每个模型一天至多 1 次，失败 30 分钟后再试",
+    switch: "models.codexMetadata",
+    defaultOn: true,
+    documented: true,
+  },
   statusAnthropic: {
     // `status.anthropic.com` 302 到这里；直接用新地址，`status.test.ts` 钉住重定向跟随。
     url: "https://status.claude.com",

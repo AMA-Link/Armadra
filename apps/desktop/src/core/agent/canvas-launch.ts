@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { delimiter } from "node:path";
 
 import { AGENT_ROLES, BARE_LAUNCH_ENV, type AgentRole } from "@armadra/shared";
@@ -17,6 +18,8 @@ import {
   shimDirectoryOf,
 } from "../hook/install/inject";
 import { canvasPath, defaultShell } from "../terminal/environment";
+import { settingsDomain } from "../settings";
+import { catalogFile, prepareCodexCatalog } from "./codex-catalog";
 import { planLaunch } from "./launch";
 import {
   type AgentSettings,
@@ -156,6 +159,15 @@ export function canvasLaunch(request: CanvasLaunchRequest): CanvasLaunch {
   });
   const ssh = request.ssh === true;
   const flags = request.frozenArgs ?? plan.args;
+  // 这次启动指定了模型：让目录补全也认它（后台取，下一次启动起生效）。
+  if (
+    !ssh &&
+    request.dataDir !== undefined &&
+    request.model !== undefined &&
+    baseAgent(request.settings, request.agentId) === "codex"
+  ) {
+    prepareCodexModelCatalog(request.dataDir, { models: [request.model] });
+  }
   // 本机解析到的程序路径在执行主机上不存在：SSH 节点用注册表里的程序名，由
   // 远端 shell 的 PATH 找（垫片排在最前面）。本机在 Windows 上则绕过 npm 的
   // `.cmd` 包装，直接起它背后的程序。
@@ -209,6 +221,68 @@ export function canvasLaunchLine(request: CanvasLaunchRequest): string {
 }
 
 /**
+ * Codex 的模型目录补全（契约 §156）：同步地把缓存里已有的补全写成目录文件（没
+ * 有就删掉旧文件），后台再去 modelinfo.dev 取缺的。必须在 `prepareInjection`
+ * 之前调用——启动器是按目录文件在不在来决定带不带 `model_catalog_json` 的；后台
+ * 抓到新结果后会自己重写启动器。从不抛、从不等网络。
+ */
+export function prepareCodexModelCatalog(
+  dataDir: string,
+  options: {
+    readonly models?: readonly string[];
+    /** 取 Codex 自带目录用的程序；缺省 PATH 上的 `codex`。 */
+    readonly binary?: string | undefined;
+    readonly env?: NodeJS.ProcessEnv;
+  } = {},
+): boolean {
+  try {
+    return prepareCodexCatalog({
+      dataDir,
+      // 没有设置存储（单元测试的装配）按关：那里不该起 codex、不该联网。
+      enabled: codexMetadataOn(),
+      models: options.models ?? [],
+      binary: options.binary ?? resolveCommand("codex"),
+      ...(options.env === undefined ? {} : { env: options.env }),
+      onChanged: () => {
+        try {
+          prepareInjection("codex", { dataDir });
+        } catch {
+          // 下一次启动再写；目录文件已经在盘上。
+        }
+      },
+    });
+  } catch {
+    return false;
+  }
+}
+
+function codexMetadataOn(): boolean {
+  const domain = settingsDomain();
+  return (
+    domain !== undefined &&
+    domain.settings.get("models.codexMetadata") !== false
+  );
+}
+
+/**
+ * Codex 的 ACP 适配器把 `CODEX_CONFIG`（JSON）当会话配置交给 Codex。目录文件在时
+ * 经它传 `model_catalog_json`；用户自己设了 `CODEX_CONFIG` 就不碰。
+ */
+export function codexConfigEnvironment(
+  catalog: string | undefined,
+  ambient: NodeJS.ProcessEnv,
+): readonly (readonly [string, string])[] {
+  if (catalog === undefined || (ambient.CODEX_CONFIG ?? "") !== "") return [];
+  return [["CODEX_CONFIG", JSON.stringify({ model_catalog_json: catalog })]];
+}
+
+/** 目录文件此刻在不在（给 ACP 的 `CODEX_CONFIG` 用）。 */
+function codexCatalogPath(dataDir: string): string | undefined {
+  const path = catalogFile(dataDir);
+  return existsSync(path) ? path : undefined;
+}
+
+/**
  * The environment a canvas node's terminal carries for its CLI
  * (docs/design/canvas-launcher.md §4.3), and the moment the artifacts and the
  * launcher are made current: a terminal is about to start this CLI.
@@ -235,6 +309,11 @@ export function canvasEnvironment(
 ): readonly (readonly [string, string])[] {
   const base = baseAgent(settings, agentId);
   if (!isInjected(base)) return [];
+  if (base === "codex" && options.ssh !== true) {
+    prepareCodexModelCatalog(dataDir, {
+      ...(options.ambient === undefined ? {} : { env: options.ambient }),
+    });
+  }
   try {
     prepareInjection(base, { dataDir });
   } catch (error) {
@@ -271,6 +350,8 @@ export interface AcpInjectionRule {
 
 /** {@link acpInjection} 的可选输入。 */
 export interface AcpInjectionOptions {
+  /** Codex 适配器自带的 `codex`（取它自己的目录来补）；缺席用 PATH 上的。 */
+  readonly codexBinary?: string;
   /**
    * 适配器真正会起的 Claude Code 的版本（适配器自带 SDK 里的那份，不是 PATH
    * 上的 `claude`）；未知为 `null` / 缺席，mod 的门关着。
@@ -310,6 +391,14 @@ export function acpInjection(
 ): AcpInjection {
   const base = baseAgent(settings, agentId);
   if (!isInjected(base)) return { env: [], args: [] };
+  if (base === "codex") {
+    prepareCodexModelCatalog(dataDir, {
+      ...(options.codexBinary === undefined
+        ? {}
+        : { binary: options.codexBinary }),
+      ...(options.ambient === undefined ? {} : { env: options.ambient }),
+    });
+  }
   try {
     prepareInjection(base, { dataDir });
   } catch (error) {
@@ -330,9 +419,15 @@ export function acpInjection(
       ...(profilePath === undefined ? {} : { profilePath }),
     };
   }
+  // Codex 的 ACP 适配器没有启动器，目录文件经它认的 `CODEX_CONFIG`（JSON，作
+  // 会话配置）交给 Codex；用户自己设了 `CODEX_CONFIG` 就不碰。
+  const catalog = base === "codex" ? codexCatalogPath(dataDir) : undefined;
+  const ambient = options.ambient ?? process.env;
+  const catalogEnv = codexConfigEnvironment(catalog, ambient);
   return {
     env: [
       ...(rule.injection.reuse.includes("env") ? injection.env : []),
+      ...catalogEnv,
       ...(rule.injection.mods === true
         ? acpModEnvironment(dataDir, base, options)
         : []),

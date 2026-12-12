@@ -322,6 +322,26 @@ describe("canvas injection", () => {
     ).toBe(false);
   });
 
+  it("names the model catalog file on the launch line only while it exists", () => {
+    const named = codexArgs(
+      "c",
+      undefined,
+      true,
+      false,
+      undefined,
+      "/data/integration/codex/model-catalog.json",
+    );
+    const at = named.indexOf(
+      'model_catalog_json="/data/integration/codex/model-catalog.json"',
+    );
+    expect(named[at - 1]).toBe("-c");
+    expect(
+      codexArgs("c", undefined, true, false).some((arg) =>
+        arg.startsWith("model_catalog_json"),
+      ),
+    ).toBe(false);
+  });
+
   it("gates Codex's hooks on its probed version", () => {
     prepare("codex");
     const old = canvasInjection({

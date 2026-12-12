@@ -226,6 +226,29 @@ describe("UsagePage", () => {
     );
   });
 
+  it("Codex 模型信息补全缺省开，关掉只写 models.codexMetadata", async () => {
+    getSettings.mockResolvedValue({ usage: { enabled: true } });
+    updateSettings.mockResolvedValue({});
+    render(
+      <TestProviders>
+        <UsagePage />
+      </TestProviders>,
+    );
+    const toggle = await screen.findByRole("switch", {
+      name: "补全 Codex 缺失的模型信息",
+    });
+    await waitFor(() =>
+      expect((toggle as HTMLButtonElement).disabled).toBe(false),
+    );
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(updateSettings).toHaveBeenCalledWith({
+        models: { codexMetadata: false },
+      }),
+    );
+  });
+
   it("Claude 本地额度估算缺省开，关掉只写 usage.claudeLocalWindow", async () => {
     getSettings.mockResolvedValue({ usage: { enabled: true } });
     updateSettings.mockResolvedValue({});

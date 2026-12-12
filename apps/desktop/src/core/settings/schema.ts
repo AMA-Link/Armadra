@@ -279,6 +279,9 @@ function normalizeCompletion(document: JsonObject): void {
     asBool(catalog.autoRefresh) ??
     COMPLETION_SETTINGS_DEFAULTS.models.catalog.autoRefresh;
   models.catalog = catalog;
+  models.codexMetadata =
+    asBool(models.codexMetadata) ??
+    COMPLETION_SETTINGS_DEFAULTS.models.codexMetadata;
   document.models = models;
   const limits = section(document, "limits");
   limits.terminalsPerPrincipal =
@@ -587,7 +590,10 @@ export interface CompletionSettings {
     readonly statusBadges: boolean;
     readonly claudeLocalWindow: boolean;
   };
-  readonly models: { readonly catalog: { readonly autoRefresh: boolean } };
+  readonly models: {
+    readonly catalog: { readonly autoRefresh: boolean };
+    readonly codexMetadata: boolean;
+  };
   readonly cloud: {
     readonly relay: {
       readonly enabled: boolean;

@@ -203,6 +203,8 @@ export interface ArtifactLayout {
    * `--additional-mcp-config @<file>` (`terminal-mcp.ts`).
    */
   readonly mcpConfig?: string;
+  /** Codex's `model_catalog_json` file, the whole catalog (contract §156). */
+  readonly modelCatalog?: string;
   /** ama's `--profile` (docs/design/coordinator-agent.md §2.4). */
   readonly profile?: string;
   /** ama's `profile.config`. */
@@ -274,6 +276,9 @@ export function artifactLayout(
         marker,
         skill: skillUnder(dir, join),
         skillHome: skillHomeUnder(dir, join),
+        ...(agentId === "codex"
+          ? { modelCatalog: join(dir, "model-catalog.json") }
+          : {}),
       };
     case "opencode": {
       const configDir = join(dir, "config");
@@ -784,6 +789,7 @@ export function codexArgs(
   hooks = true,
   windows = process.platform === "win32",
   mcpClient?: string,
+  modelCatalog?: string,
 ): string[] {
   const args = [
     // The start-up "Update now?" prompt takes the first task as its answer
@@ -812,6 +818,8 @@ export function codexArgs(
   // The sandbox denies the shell a connection to the core: the canvas tools
   // go through an MCP server Codex starts outside it (`codex-mcp.ts`).
   if (mcpClient !== undefined) args.push(...codexMcpArgs(mcpClient));
+  if (modelCatalog !== undefined)
+    args.push("-c", `model_catalog_json=${tomlString(modelCatalog)}`);
   if (instructions !== undefined) {
     // Appended as a developer message; `model_instructions_file` would
     // replace the base prompt instead.
@@ -1414,6 +1422,7 @@ export function injectionFromLayout(
           options.codexHooks ?? true,
           options.windows ?? process.platform === "win32",
           clientBin,
+          isFile(layout.modelCatalog) ? layout.modelCatalog : undefined,
         ),
         env: [],
       };

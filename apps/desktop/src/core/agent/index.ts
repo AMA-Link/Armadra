@@ -35,7 +35,11 @@ import {
   sweepOrphans,
 } from "./approvals";
 import { GROK_CARD_PROTOCOL } from "./grok-answer";
+import { prepareCodexModelCatalog } from "./canvas-launch";
 import { armProbeSweep } from "./probe";
+
+/** 装配之后多久预热 Codex 模型目录补全。 */
+const CODEX_CATALOG_WARM_MS = 8_000;
 import { installRoutes } from "./routes";
 import { AmaCredentials, setAmaCredentials } from "./ama-credentials";
 import { secretsFor } from "../secrets";
@@ -397,6 +401,13 @@ export function install(context: CoreContext): CollabContext {
       error: error instanceof Error ? error.message : String(error),
     });
   });
+  // Codex 模型目录补全（契约 §156）：开机后台预热，第一个 Codex 节点起来时文件
+  // 多半已经在。同样是 `unref` 的定时器，不等、不抛；没有 codex 或设置关着就什么
+  // 都不做。
+  const warmCodexCatalog = setTimeout(() => {
+    prepareCodexModelCatalog(context.dataDir);
+  }, CODEX_CATALOG_WARM_MS);
+  warmCodexCatalog.unref?.();
   return withHandoff;
 }
 

@@ -25,6 +25,7 @@ import { acpAdapter } from "../acp/adapters";
 import {
   ACP_MOD_PROFILE,
   acpInjection,
+  codexConfigEnvironment,
   acpModEnvironment,
   agentRoleOf,
   canvasEnvironment,
@@ -396,6 +397,31 @@ function callers(root: string, pattern: RegExp): string[] {
     .map((path) => relative(root, path).split(sep).join("/"))
     .sort();
 }
+
+describe("Codex's model catalog on the ACP driver", () => {
+  it("hands the catalog file over as CODEX_CONFIG unless the user set one", () => {
+    expect(codexConfigEnvironment("/data/model-catalog.json", {})).toEqual([
+      ["CODEX_CONFIG", '{"model_catalog_json":"/data/model-catalog.json"}'],
+    ]);
+    expect(codexConfigEnvironment(undefined, {})).toEqual([]);
+    expect(
+      codexConfigEnvironment("/data/model-catalog.json", {
+        CODEX_CONFIG: "{}",
+      }),
+    ).toEqual([]);
+  });
+
+  it("starts without a catalog file where the settings store is absent", () => {
+    // No settings domain (this assembly): nothing may spawn codex or go to the network.
+    const injection = acpInjection(
+      settings,
+      dataDir,
+      "codex",
+      acpAdapter("codex")!,
+    );
+    expect(injection.env.map(([name]) => name)).not.toContain("CODEX_CONFIG");
+  });
+});
 
 describe.runIf(POSIX)("the ACP driver's half of the injection", () => {
   it("keeps only what each ACP entry point accepts, and nothing for Claude", () => {
