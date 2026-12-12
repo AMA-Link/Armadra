@@ -1,7 +1,13 @@
 import * as React from "react";
 import type { AgentInfo, Position, Workspace } from "@armadra/shared";
 
-import { ContextMenuContent } from "@/ui/context-menu";
+import {
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+} from "@/ui/context-menu";
+import { copyText } from "@/acp/copy";
+import { useT } from "@/app/preferences-store";
 import { useEnabledAgents } from "@/app/use-agents";
 import { useCanvasStore } from "@/store/canvas-store";
 import { getFlow } from "../flow/flow-context";
@@ -80,9 +86,13 @@ export function useCanvasMenus(): CanvasMenus {
   // 新建菜单的落点锚点：右键那一下的画布坐标（新节点以指针为中心，
   // 不是视口中心）。
   const [position, setPosition] = React.useState<Position>({ x: 0, y: 0 });
+  const t = useT();
+  // 右键那一下页面上选中的文字：菜单替掉了原生菜单，复制要在这里给一个入口。
+  const [selectedText, setSelectedText] = React.useState("");
 
   const rememberPoint = React.useCallback(
     (event: { clientX: number; clientY: number }) => {
+      setSelectedText(window.getSelection()?.toString() ?? "");
       const flow = getFlow();
       if (!flow) return;
       setPosition(
@@ -119,6 +129,14 @@ export function useCanvasMenus(): CanvasMenus {
     <ContextMenuContent
       className={target.kind === "pane" ? ADD_MENU_CONTENT_CLASS : "min-w-44"}
     >
+      {selectedText ? (
+        <>
+          <ContextMenuItem onSelect={() => void copyText(selectedText)}>
+            {t("canvas.copyText")}
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+        </>
+      ) : null}
       <CanvasMenuBody
         target={target}
         position={position}

@@ -188,6 +188,7 @@ const zh = {
      和命令表其余标签放在一起。 */
   "clipboard.copied": "已复制 {count} 项",
   "clipboard.unavailable": "系统剪贴板不可用",
+  "canvas.copyText": "复制文字",
 
   /* 白板样式面板（React Flow 计划 F28） */
   "style.panel": "样式",
@@ -410,6 +411,7 @@ const en: Record<keyof typeof zh, string> = {
 
   "clipboard.copied": "Copied {count} items",
   "clipboard.unavailable": "The system clipboard is unavailable",
+  "canvas.copyText": "Copy text",
 
   "style.panel": "Style",
   "style.color": "Colour",

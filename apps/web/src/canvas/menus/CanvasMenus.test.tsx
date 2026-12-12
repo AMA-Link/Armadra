@@ -190,6 +190,30 @@ describe("useCanvasMenus", () => {
     expect(screen.queryByText("新建终端")).toBeNull();
   });
 
+  it("页面上有选中文字时，菜单顶部给「复制文字」", () => {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = "echo hello";
+    document.body.append(paragraph);
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+
+    openWith(() => handlers.onNodeContextMenu(mouse, { id: node.id } as never));
+    expect(screen.getByText("复制文字")).toBeTruthy();
+    // 节点菜单自己的「复制」（复制节点）还在，两者不混。
+    expect(screen.getByText("复制")).toBeTruthy();
+
+    window.getSelection()?.removeAllRanges();
+    paragraph.remove();
+  });
+
+  it("没有选中文字时不出「复制文字」", () => {
+    window.getSelection()?.removeAllRanges();
+    openWith(() => handlers.onNodeContextMenu(mouse, { id: node.id } as never));
+    expect(screen.queryByText("复制文字")).toBeNull();
+  });
+
   it("白板对象右键 → 对象菜单", () => {
     openWith(() =>
       handlers.onNodeContextMenu(mouse, { id: "wb:abc" } as never),
