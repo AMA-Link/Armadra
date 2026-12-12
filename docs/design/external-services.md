@@ -423,19 +423,20 @@ Pwned Passwords range API **免费、无需密钥、无限额**，k-匿名：只
 
 core 的全部出站地址集中在一处（新 `core/net/outbound.ts` 导出常量表，`grep` 得到），每条带用途、间隔与是否可关：
 
-| 地址                                                                                 | 用途        | 频率             | 关闭开关                         |
-| ------------------------------------------------------------------------------------ | ----------- | ---------------- | -------------------------------- |
-| `models.dev/api.json`                                                                | 模型目录    | 每日 1 次        | `models.catalog.autoRefresh`     |
-| `status.claude.com` / `status.openai.com` / `githubstatus.com` `/api/v2/status.json` | 状态徽标    | ≥ 60 秒          | `usage.statusBadges`             |
-| `api.anthropic.com/api/oauth/usage`                                                  | Claude 额度 | 用户打开用量页时 | `usage.claudeUsage`（默认关）    |
-| `chatgpt.com/backend-api/wham/usage`                                                 | Codex 额度  | 同上             | `usage.codexUsage`               |
-| `github.com/login/device/*`、`api.github.com/copilot_internal/user`                  | Copilot     | 登录时 / 用量页  | `usage.copilotUsage`（默认关）   |
-| `api.github.com`（或 GHES）                                                          | Git 窗口    | 用户动作 + 轮询  | 不配置令牌即无                   |
-| `api.github.com/repos/<repo>/releases`                                               | 更新检查    | ≥ 6 小时、ETag   | `updates.autoCheck`              |
-| `api.pwnedpasswords.com/range/*`                                                     | 口令检查    | 设口令时         | `identity.passwords.breachCheck` |
-| ACME 目录、APNs、FCM、SMTP、GlitchTip DSN                                            | 各节        | 事件驱动         | 不配置即无                       |
-| `registry.npmjs.org`（或用户 `.npmrc` 的镜像，经 core 起的 npm）                     | 适配器安装  | 用户点安装时     | 不点即无                         |
-| 目录 Agent 条目里的归档地址（只认 https，core 自己下载，校验 sha256）                | 归档安装    | 用户点安装时     | 不点即无                         |
+| 地址                                                                                 | 用途                                  | 频率                                   | 关闭开关                         |
+| ------------------------------------------------------------------------------------ | ------------------------------------- | -------------------------------------- | -------------------------------- |
+| `models.dev/api.json`                                                                | 模型目录                              | 每日 1 次                              | `models.catalog.autoRefresh`     |
+| `modelinfo.dev/v1/models/{id}`                                                       | Codex 目录缺的模型元数据（契约 §156） | 启动 Codex 时按需，每模型每天至多 1 次 | `models.codexMetadata`           |
+| `status.claude.com` / `status.openai.com` / `githubstatus.com` `/api/v2/status.json` | 状态徽标                              | ≥ 60 秒                                | `usage.statusBadges`             |
+| `api.anthropic.com/api/oauth/usage`                                                  | Claude 额度                           | 用户打开用量页时                       | `usage.claudeUsage`（默认关）    |
+| `chatgpt.com/backend-api/wham/usage`                                                 | Codex 额度                            | 同上                                   | `usage.codexUsage`               |
+| `github.com/login/device/*`、`api.github.com/copilot_internal/user`                  | Copilot                               | 登录时 / 用量页                        | `usage.copilotUsage`（默认关）   |
+| `api.github.com`（或 GHES）                                                          | Git 窗口                              | 用户动作 + 轮询                        | 不配置令牌即无                   |
+| `api.github.com/repos/<repo>/releases`                                               | 更新检查                              | ≥ 6 小时、ETag                         | `updates.autoCheck`              |
+| `api.pwnedpasswords.com/range/*`                                                     | 口令检查                              | 设口令时                               | `identity.passwords.breachCheck` |
+| ACME 目录、APNs、FCM、SMTP、GlitchTip DSN                                            | 各节                                  | 事件驱动                               | 不配置即无                       |
+| `registry.npmjs.org`（或用户 `.npmrc` 的镜像，经 core 起的 npm）                     | 适配器安装                            | 用户点安装时                           | 不点即无                         |
+| 目录 Agent 条目里的归档地址（只认 https，core 自己下载，校验 sha256）                | 归档安装                              | 用户点安装时                           | 不点即无                         |
 
 浏览器节点与各 CLI 自己的网络访问不在此表（它们是用户的程序）；core 替用户起的联网子进程（如代装 ACP 适配器的 npm）在表里。目录 Agent 的归档由 core 自己下载（`agentArchive`）：主机名单取自目录条目的归档地址，重定向后仍须 https，大小上限 400 MB、总时限 10 分钟，校验 sha256 之前不解包。
 

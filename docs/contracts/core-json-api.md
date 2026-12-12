@@ -7602,3 +7602,49 @@ Worker 操作，能力 `remote.process.v1`，请求体 `{ root: "/", args: { pro
 ### 155.3 没做
 
 目标机上的登录与限额判断（仍是控制端的事实）；目标机上的 Node 版本门；工作空间缺省执行主机（没给 `--host`）的节点仍按本机预检。
+
+## 156. Codex 模型元数据补全（`#1201`）
+
+> 状态：实施契约。不加端点、迁移；协议与 `CONTRACT_VERSION` 不变。设置键 `models.codexMetadata`；出站表新增 `modelinfo`。
+
+Codex 对自己目录里没有的模型告警 `Model metadata for <slug> not found` 并退回缺省元数据。自定义服务商跑比 Codex 自带目录更新的模型时必然出现。Armadra 启动 Codex 时替它补一条目录条目，事实取自 modelinfo.dev。
+
+### 156.1 `model_catalog_json` 是替换
+
+实测（Codex 0.177.3，`codex debug models`）：`-c model_catalog_json=<文件>` 把整个模型目录**替换**成文件内容，不与自带目录合并。所以 Armadra 写的文件含原目录的全部条目再加补出的条目，从不只写增量。
+
+### 156.2 触发与判断
+
+- **要看的模型**：用户 `config.toml` 的顶层 `model`（顶层 `profile` 选中 `[profiles.<名>]` 时取其 `model`），加上这次由 Armadra 启动指定的 `--model`。`CODEX_HOME` 缺省 `~/.codex`；只读 `config.toml` 的这两处。
+- **原目录**：Codex 自带目录——`<codex> debug models --bundled`，在空的临时 `CODEX_HOME` 下跑（不碰用户目录），结果按程序路径、大小与修改时间缓存于 `<数据目录>/integration/codex/base-catalog.json`——并上用户 `models_cache.json` 的条目（只读，不写）。ACP 用适配器自带的 `codex`。
+- 要看的模型都在原目录里 → 不写文件（已有的旧文件删掉），Codex 原样启动。
+
+### 156.3 取事实与条目
+
+- `GET https://modelinfo.dev/v1/models/{id}`（公开，不带凭据与任何用户数据，只发模型名；`id` 须匹配 `^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$`），4 秒超时、不跟重定向、正文至多 256 KiB。命中缓存 24 小时、404 缓存 6 小时、失败缓存 30 分钟，缓存于 `<数据目录>/integration/codex/modelinfo-cache.json`。
+- 读 `limits.input`（缺则 `limits.context`）、`modalities.input`、`reasoning.supported` 与 `reasoning.efforts`。
+- 模板：目录里末尾系列词相同（`gpt-6.3-astra` 的 `astra`）且版本不高于目标的最高一条；都高于目标取版本最接近的；系列对不上取第一条 `visibility = "list"` 的条目，再不然第一条。
+- 覆盖：`slug`、`display_name`（`GPT-6.3-Astra`）、`visibility = "list"`、`upgrade = null`、`max_context_window` = 输入窗口、`context_window` 与 `auto_compact_token_limit` 按模板里的比例换算并取整到千、`supported_reasoning_levels`（说明文字沿用目录里同名档位的；目录里没有的写 `Reasoning effort: <档>`；不支持推理的模型为空）、`default_reasoning_level`（模板的缺省档在其中就用它，否则 `medium`，否则第一档，空则 `null`）、`input_modalities`。其余字段（指令模板、截断策略、工具形态等）沿用模板。
+- 此前补出过、现在原目录仍缺的条目一并保留（同一份文件服务所有节点），30 天没被要求过的丢掉。
+
+### 156.4 交给 Codex
+
+文件 `<数据目录>/integration/codex/model-catalog.json`，只在存在时被引用：
+
+- 终端：启动器（`run/codex`）的注入 argv 多一对 `-c model_catalog_json="<文件>"`；文件不在就没有这一对。`ARMADRA_BARE` 零注入时与其它注入一同不带。
+- ACP：适配器环境 `CODEX_CONFIG={"model_catalog_json":"<文件>"}`；用户已设 `CODEX_CONFIG` 时不碰。
+- 配对或 SSH 的执行主机不同步这个文件，该主机上的 Codex 不带它。
+
+### 156.5 时序与失败
+
+联网与起 `codex` 都在后台：同步部分（`canvasEnvironment`、`acpInjection`、带 `--model` 的 `canvasLaunch`）只用缓存拼文件、重写启动器，从不等网络，也从不因它失败而拒绝启动；后台抓到新结果后重写文件与启动器，所以补全**从下一次启动起**生效；core 启动 8 秒后预热一次。无 `codex` 程序、取不到自带目录、modelinfo.dev 连不上或没有这个模型：不写文件。
+
+### 156.6 设置与出站
+
+`models.codexMetadata`（布尔，缺省开；设置 › 用量页的开关）。关了就不联网、不起 `codex`、删掉文件。出站表 `modelinfo`（`https://modelinfo.dev`，开关 `models.codexMetadata`，缺省开）。没有设置存储的装配（单元测试）按关。
+
+### 156.7 没做
+
+- 不改用户的 `~/.codex` 下任何文件，也不读 `auth.json` 等凭据。
+- 命令行 `--model` 之外的、由页面在节点里临时切换的模型：下一次启动才纳入（Codex 自己在会话里切换不经 Armadra 的启动）。
+- 不按前缀匹配判断「已有」：目录里没有同名条目就当缺失；多补一条同名条目对 Codex 无害。
