@@ -19,7 +19,7 @@ vi.mock("electron", () => ({
   Menu: {
     buildFromTemplate: (template: unknown[]) => {
       menus.push(template);
-      return { template };
+      return { template, popup: () => popups.push(template) };
     },
     setApplicationMenu: (menu: unknown) => {
       applied.push(menu);
@@ -33,6 +33,7 @@ vi.mock("electron", () => ({
 }));
 
 const applied: unknown[] = [];
+const popups: unknown[][] = [];
 const quits: boolean[] = [];
 let locale = "zh-CN";
 
@@ -50,7 +51,9 @@ import { KEY_INTENT_REPLY_TIMEOUT_MS } from "../shell-core/key-intent";
 import {
   installApplicationMenu,
   installKeydownIntercept,
+  installTextContextMenu,
   settleKeyIntent,
+  textContextMenuTemplate,
 } from "./menu";
 
 /* ------------------------------- stand-ins -------------------------------- */
@@ -69,13 +72,19 @@ class FakeWindow {
     ((event: { preventDefault: () => void }, input: Input) => void) | null =
     null;
   readonly webContents = {
-    on: (
-      event: string,
-      listener: (event: { preventDefault: () => void }, input: Input) => void,
-    ) => {
-      if (event === "before-input-event") this.listener = listener;
+    on: (event: string, listener: (...args: never[]) => void) => {
+      if (event === "before-input-event")
+        this.listener = listener as unknown as typeof this.listener;
+      if (event === "context-menu") this.contextMenu = listener as never;
     },
   };
+  private contextMenu: ((event: unknown, params: unknown) => void) | null =
+    null;
+
+  /** Right-clicks as the renderer would report it. */
+  rightClick(params: unknown): void {
+    this.contextMenu?.({}, params);
+  }
 
   /** Presses a chord; returns whether the shell claimed it. */
   press(input: Partial<Input> = {}): boolean {
@@ -105,6 +114,7 @@ function lastToken(): string {
 beforeEach(() => {
   vi.useFakeTimers();
   menus.length = 0;
+  popups.length = 0;
   applied.length = 0;
   quits.length = 0;
   closes.length = 0;
@@ -209,5 +219,100 @@ describe("the application menu", () => {
     installApplicationMenu();
     const labels = (menus[0] as { label?: string }[]).map((item) => item.label);
     expect(labels).toContain("File");
+  });
+});
+
+describe("copy and select-all in the application menu", () => {
+  it("keeps the Edit menu, whose Copy / Select All take ⌘C / ⌘A", () => {
+    installApplicationMenu();
+    const template = menus[0] as {
+      role?: string;
+      submenu?: { role?: string }[];
+    }[];
+    if (process.platform === "darwin") {
+      // `editMenu` is Electron's full default: Undo … Copy, Paste, Select All.
+      expect(template.map((item) => item.role)).toContain("editMenu");
+      return;
+    }
+    const roles = template.flatMap((item) =>
+      (item.submenu ?? []).map((entry) => entry.role),
+    );
+    expect(roles).toEqual(
+      expect.arrayContaining(["cut", "copy", "paste", "selectAll"]),
+    );
+  });
+});
+
+describe("the text context menu", () => {
+  const flags = {
+    canCut: true,
+    canCopy: true,
+    canPaste: true,
+    canSelectAll: true,
+  };
+
+  it("offers Cut / Copy / Paste / Select All in an input", () => {
+    const template = textContextMenuTemplate("zh-CN", {
+      isEditable: true,
+      selectionText: "",
+      editFlags: { ...flags, canCut: false, canCopy: false },
+    });
+    expect(template.map((item) => item.role ?? item.type)).toEqual([
+      "cut",
+      "copy",
+      "paste",
+      "separator",
+      "selectAll",
+    ]);
+    expect(template.map((item) => item.enabled)).toEqual([
+      false,
+      false,
+      true,
+      undefined,
+      true,
+    ]);
+  });
+
+  it("offers Copy on selected text outside an input", () => {
+    const template = textContextMenuTemplate("en", {
+      isEditable: false,
+      selectionText: "echo hello",
+      editFlags: flags,
+    });
+    expect(template.map((item) => item.role ?? item.type)).toEqual([
+      "copy",
+      "separator",
+      "selectAll",
+    ]);
+    expect(template[0]?.label).toBe("Copy");
+  });
+
+  it("offers nothing on bare chrome", () => {
+    expect(
+      textContextMenuTemplate("en", {
+        isEditable: false,
+        selectionText: "  ",
+        editFlags: flags,
+      }),
+    ).toEqual([]);
+  });
+
+  it("pops the menu up on the window's right-click, and not for nothing", () => {
+    const window = new FakeWindow();
+    installTextContextMenu(window as never);
+
+    window.rightClick({
+      isEditable: false,
+      selectionText: "",
+      editFlags: flags,
+    });
+    expect(popups).toHaveLength(0);
+
+    window.rightClick({
+      isEditable: false,
+      selectionText: "copy me",
+      editFlags: flags,
+    });
+    expect(popups).toHaveLength(1);
   });
 });

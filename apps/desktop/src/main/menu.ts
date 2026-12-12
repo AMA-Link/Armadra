@@ -96,6 +96,79 @@ export function installKeydownIntercept(window: BrowserWindow): void {
   });
 }
 
+/** The slice of Electron's `context-menu` params the text menu reads. */
+export interface TextMenuParams {
+  isEditable: boolean;
+  selectionText: string;
+  editFlags: {
+    canCut: boolean;
+    canCopy: boolean;
+    canPaste: boolean;
+    canSelectAll: boolean;
+  };
+}
+
+/**
+ * The right-click menu for text.
+ *
+ * Electron shows NO context menu unless the app builds one, so without this a
+ * right-click on selected text, or in an input, did nothing at all: no Copy, no
+ * Paste. It only fires when the page did not take the click itself (the canvas
+ * and the git rows open their own Radix menus and `preventDefault`, which
+ * suppresses this event), so the two never stack.
+ *
+ * Empty when there is nothing to offer: a click on bare chrome gets no menu.
+ */
+export function textContextMenuTemplate(
+  locale: ShellLocale,
+  params: TextMenuParams,
+): MenuItemConstructorOptions[] {
+  const { editFlags } = params;
+  if (params.isEditable) {
+    return [
+      {
+        role: "cut",
+        label: shellText(locale, "menu.cut"),
+        enabled: editFlags.canCut,
+      },
+      {
+        role: "copy",
+        label: shellText(locale, "menu.copy"),
+        enabled: editFlags.canCopy,
+      },
+      {
+        role: "paste",
+        label: shellText(locale, "menu.paste"),
+        enabled: editFlags.canPaste,
+      },
+      { type: "separator" },
+      {
+        role: "selectAll",
+        label: shellText(locale, "menu.selectAll"),
+        enabled: editFlags.canSelectAll,
+      },
+    ];
+  }
+  if (params.selectionText.trim() === "") return [];
+  return [
+    { role: "copy", label: shellText(locale, "menu.copy") },
+    { type: "separator" },
+    { role: "selectAll", label: shellText(locale, "menu.selectAll") },
+  ];
+}
+
+/** Installed per window, because `context-menu` is a webContents event. */
+export function installTextContextMenu(window: BrowserWindow): void {
+  window.webContents.on("context-menu", (_event, params) => {
+    const template = textContextMenuTemplate(
+      localeFromTag(app.getLocale()),
+      params,
+    );
+    if (template.length === 0) return;
+    Menu.buildFromTemplate(template).popup({ window });
+  });
+}
+
 function template(locale: ShellLocale): MenuItemConstructorOptions[] {
   if (process.platform === "darwin") {
     // macOS gets Electron's own default submenus through their roles: the
