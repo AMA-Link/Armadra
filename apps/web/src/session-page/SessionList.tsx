@@ -9,6 +9,8 @@ import { cn } from "@/lib/cn";
 import { AgentAvatar } from "@/ui/agent-avatar";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
+import { useCanvasStore } from "@/store/canvas-store";
+import { useWorkspacesQuery } from "@/app/workspaces-query";
 import { useRoving } from "@/ui/roving";
 import { StatusDot, type StatusTone } from "@/ui/status-pill";
 import { MachineChip } from "@/machines/MachineChip";
@@ -31,6 +33,8 @@ import {
   type AgentSessionItem,
   type AgentSessionNode,
 } from "./model";
+import { useSwitchSessionWorkspace } from "./use-switch-workspace";
+import { WorkspaceSelect } from "./WorkspaceSelect";
 
 /** 超过这么多条才出现过滤框。 */
 export const FILTER_THRESHOLD = 6;
@@ -63,6 +67,9 @@ export function SessionList({
 }) {
   const t = useT();
   const roving = useRoving<HTMLElement>();
+  const workspaceId = useCanvasStore((state) => state.workspace?.id ?? null);
+  const workspaces = useWorkspacesQuery().data;
+  const switchWorkspace = useSwitchSessionWorkspace();
   const [filter, setFilter] = React.useState("");
   const [machine, setMachine] = React.useState(MACHINE_ALL);
   const hostIds = React.useMemo(() => hostsInTree(tree), [tree]);
@@ -95,6 +102,16 @@ export function SessionList({
       }}
     >
       <div className="flex flex-col gap-2 p-2">
+        {workspaceId !== null && (workspaces?.length ?? 0) > 1 && (
+          <WorkspaceSelect
+            value={workspaceId}
+            onValueChange={(next) => {
+              if (next !== workspaceId) switchWorkspace(next);
+            }}
+            label={t("sessionPage.workspace")}
+            size="sm"
+          />
+        )}
         <Button variant="outline" size="sm" onClick={onNew}>
           <Plus />
           {t("sessionPage.new")}
