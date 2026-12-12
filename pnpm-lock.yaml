@@ -246,8 +246,8 @@ importers:
   apps/desktop:
     dependencies:
       '@armadra/platform-protocol':
-        specifier: file:../../tools/vendor/armadra-platform-protocol-0.28.0.tgz
-        version: file:tools/vendor/armadra-platform-protocol-0.28.0.tgz(@opentelemetry/api@1.9.1)(zod@4.6.7)
+        specifier: file:../../tools/vendor/armadra-platform-protocol-0.28.1.tgz
+        version: file:tools/vendor/armadra-platform-protocol-0.28.1.tgz(@opentelemetry/api@1.9.1)(zod@4.6.7)
       '@armadra/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -292,8 +292,8 @@ importers:
         version: 13.6.33
     devDependencies:
       '@armadra/agent':
-        specifier: 0.28.0
-        version: 0.28.0
+        specifier: 0.28.1
+        version: 0.28.1
       '@electron/rebuild':
         specifier: ^4.2.1
         version: 4.2.1(supports-color@7.2.0)
@@ -408,8 +408,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/board
       '@armadra/platform-protocol':
-        specifier: file:../../tools/vendor/armadra-platform-protocol-0.28.0.tgz
-        version: file:tools/vendor/armadra-platform-protocol-0.28.0.tgz(@opentelemetry/api@1.9.1)(zod@4.6.7)
+        specifier: file:../../tools/vendor/armadra-platform-protocol-0.28.1.tgz
+        version: file:tools/vendor/armadra-platform-protocol-0.28.1.tgz(@opentelemetry/api@1.9.1)(zod@4.6.7)
       '@armadra/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -652,8 +652,8 @@ importers:
   packages/shared:
     dependencies:
       '@armadra/platform-protocol':
-        specifier: file:../../tools/vendor/armadra-platform-protocol-0.28.0.tgz
-        version: file:tools/vendor/armadra-platform-protocol-0.28.0.tgz(@opentelemetry/api@1.9.1)(zod@4.6.7)
+        specifier: file:../../tools/vendor/armadra-platform-protocol-0.28.1.tgz
+        version: file:tools/vendor/armadra-platform-protocol-0.28.1.tgz(@opentelemetry/api@1.9.1)(zod@4.6.7)
       '@noble/curves':
         specifier: 2.4.0
         version: 2.4.0
@@ -679,14 +679,14 @@ packages:
   '@antfu/install-pkg@2.1.0':
     resolution: {integrity: sha512-sdg9NxU3zR4Mnawfbc/x6GB5Wf17WYud5qOuEuxXjaKpYpMkISSJEjItGebXJ2bQ4DIcly4NYH23mtkGJjvKUw==}
 
-  '@armadra/agent@0.28.0':
-    resolution: {integrity: sha512-JPl2au3bl5xvonlleXg8G8lea2/Kj4xhKd6tV17HMzKeVhcfAAyPpk0uXVpoc7m9d1q7xIzdmQpr58lphnSGeA==}
+  '@armadra/agent@0.28.1':
+    resolution: {integrity: sha512-dVeV7D9Jm41ooCJHpmtV6fLJsthnDKGDMIwhNStuF6rlLJZ95Vw936UGUufvtkvGFqPVoRbnBnlVQO42SZy+4w==}
     engines: {node: '>=22'}
     hasBin: true
 
-  '@armadra/platform-protocol@file:tools/vendor/armadra-platform-protocol-0.28.0.tgz':
-    resolution: {integrity: sha512-Z5jzpNdSQyoeM5Kgt5MU/4Z2ZraWO6woEnwTbnzQMEKFZB+f/PYJK/3mRPTeMJr6DYAKVN9qFdJbtTSasuBBUg==, tarball: file:tools/vendor/armadra-platform-protocol-0.28.0.tgz}
-    version: 0.28.0
+  '@armadra/platform-protocol@file:tools/vendor/armadra-platform-protocol-0.28.1.tgz':
+    resolution: {integrity: sha512-dRN+beNX0BAqB5T80SKhuV0g4827kDbdjMDkQJZ+5GbAlKmPeWuUqNmjMwswIcSGCepXSUdnhCEJvjsJjDDXtg==, tarball: file:tools/vendor/armadra-platform-protocol-0.28.1.tgz}
+    version: 0.28.1
     peerDependencies:
       zod: '>=4.0.0 <5'
 
@@ -7132,9 +7132,9 @@ snapshots:
       package-manager-detector: 1.8.0
       tinyexec: 1.3.1
 
-  '@armadra/agent@0.28.0': {}
+  '@armadra/agent@0.28.1': {}
 
-  '@armadra/platform-protocol@file:tools/vendor/armadra-platform-protocol-0.28.0.tgz(@opentelemetry/api@1.9.1)(zod@4.6.7)':
+  '@armadra/platform-protocol@file:tools/vendor/armadra-platform-protocol-0.28.1.tgz(@opentelemetry/api@1.9.1)(zod@4.6.7)':
     dependencies:
       '@orpc/contract': 1.16.2(@opentelemetry/api@1.9.1)
       zod: 4.6.7

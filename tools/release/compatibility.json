@@ -55,23 +55,23 @@
   },
   "agent": {
     "package": "@armadra/agent",
-    "version": "0.28.0",
+    "version": "0.28.1",
     "hostApi": 1
   },
   "platform": {
     "package": "@armadra/platform-protocol",
-    "version": "0.28.0",
+    "version": "0.28.1",
     "protocol": {
       "major": 1,
       "minor": 4
     },
     "tarball": {
-      "file": "armadra-platform-protocol-0.28.0.tgz",
-      "sha256": "55bf1e481ba580d716a27bac0487aad2f33e707ad74cf6ddc94044f012466612"
+      "file": "armadra-platform-protocol-0.28.1.tgz",
+      "sha256": "3c70966088868d9ceb1a92bcbc6a7a1e674227ddcf90d2e546f27e0e70044cff"
     },
     "images": {
-      "cloud": "ghcr.io/ama-link/armadra-cloud:0.28.0",
-      "relay": "ghcr.io/ama-link/armadra-relay:0.28.0"
+      "cloud": "ghcr.io/ama-link/armadra-cloud:0.28.1",
+      "relay": "ghcr.io/ama-link/armadra-relay:0.28.1"
     }
   },
   "mobile": {
