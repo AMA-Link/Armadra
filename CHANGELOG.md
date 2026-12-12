@@ -2,6 +2,33 @@
 
 每个版本一节，按发布倒序。括号里是合入的 PR 编号（github.com/AMA-Link/Armadra，2026-10-11 前为 Owlbay/Armadra，旧编号照常跳转）。兼容范围以 `tools/release/compatibility.json` 为准，发布说明里的 `armadra-compatibility` 围栏由它渲染。桌面、服务器与手机 / 平板 App 共用一条版本线和一个标签 `vX.Y.Z`（规则见 `docs/guides/ci-release.md`「版本规则」）；有手机端改动的版本，在「手机与平板」小节里写，其余写在「桌面 / 服务器」下。2026-10-10 之前手机端曾单独编号（1.0.0、1.1.0），内容并入对应的 0.2.5、0.2.6。
 
+## 0.28.1（2026-12-12）
+
+版本统一：Armadra、armadra-cloud、armadra-agent 同为 0.28.1。随包 `@armadra/agent` 0.28.1（与统一版本对齐，代理本身没有改动）与平台协议包 0.28.1（没有形状变化，云端协议仍是 1.4）；配套镜像 `armadra-cloud` / `armadra-relay` 0.28.1（仓内无改动）。修复版：会话页新建会话可选工作空间，列表与详情显示所属工作空间；画布卡片正文与桌面窗口里的文字可以选中、复制；Codex 跑自带目录里没有的模型时，从 modelinfo.dev 补出模型元数据。契约新增 §156。
+
+Version aligned with armadra-cloud and armadra-agent (all three ship 0.28.1), with `@armadra/agent` 0.28.1 (aligned with the unified version, no changes in the agent) and platform protocol 0.28.1 (no shape changes, the cloud protocol is still 1.4); matching images `armadra-cloud` / `armadra-relay` 0.28.1 (no changes in that repository). A patch release: new sessions on the sessions page can pick a workspace, and the list and detail show the owning workspace; text in canvas card bodies and the desktop window can be selected and copied; when Codex runs a model its own catalog lacks, the model metadata is filled in from modelinfo.dev. The contract gains §156.
+
+### 桌面 / 服务器
+
+- 新建会话可选工作空间（#1199，Closes #1198）：会话页「新建会话」对话框增加「工作空间」选择，缺省当前工作空间，选了别的就在那里起会话并切过去，会话页保持打开；会话列表顶部可在工作空间之间切换（只有一个时不显示），详情头部显示所属工作空间，悬停显示根目录。只改网页，core 接口不变。
+  New sessions can pick a workspace (#1199, Closes #1198): the new-session dialog on the sessions page gains a Workspace picker defaulting to the current one; picking another starts the session there and switches to it with the sessions page kept open; the top of the session list switches between workspaces (hidden with only one), and the detail header shows the owning workspace with its root path on hover. Web-only; the core API is unchanged.
+- 内容可选中复制（#1202，Closes #1200）：画布卡片正文不再整体不可选；有选中文字时 ⌘C / ⌘X 复制文字，不再被画布复制吞掉；画布右键菜单在有选中文字时给「复制文字」；桌面主窗口新增右键菜单（选中文字可复制、全选，输入框可剪切、复制、粘贴、全选）。按钮、菜单项与节点标题仍不可选，在正文里选字不会拖动节点。
+  Content can be selected and copied (#1202, Closes #1200): canvas card bodies are no longer unselectable; with text selected, Cmd+C / Cmd+X copy the text instead of being swallowed by canvas copy; the canvas context menu offers "Copy text" when text is selected; the desktop main window gains a context menu (Copy / Select All for selected text, Cut / Copy / Paste / Select All in inputs). Buttons, menu items and node titles stay unselectable, and selecting text in a body does not drag the node.
+- 补全 Codex 目录里缺失的模型元数据（#1203，Closes #1201，契约 §156）：Codex 跑自带目录里没有的模型时会告警并退回缺省元数据；启动时 Armadra 发现缺口，就从 modelinfo.dev 取窗口、推理档位与输入模态，以同系列最近条目为模板补一条，连同原目录写成数据目录下的目录文件交给 Codex（终端经 `-c model_catalog_json=…`，ACP 经 `CODEX_CONFIG`，用户已设则不碰）。联网只在后台，缓存 24 小时，失败不阻塞启动；设置 `models.codexMetadata`（缺省开）与用量页开关；出站表登记 `modelinfo`。不写 `~/.codex`、不读凭据。
+  Missing model metadata in the Codex catalog (#1203, Closes #1201, contract §156): when Codex runs a model its own catalog lacks, it warns and falls back to default metadata; on launch Armadra now notices the gap, fetches windows, reasoning levels and input modalities from modelinfo.dev, fills in an entry from the nearest same-series template, and hands Codex a catalog file under the data directory with the original entries (terminal via `-c model_catalog_json=…`, ACP via `CODEX_CONFIG` unless the user set one). Network access happens in the background only, is cached for 24 hours, and never blocks a launch; setting `models.codexMetadata` (on by default) with a switch on the usage page; `modelinfo` is registered as outbound. Never writes `~/.codex` and never reads credentials.
+
+### 随包 Agent
+
+- `@armadra/agent` 0.28.1：与统一版本对齐，代理本身没有改动。
+  `@armadra/agent` 0.28.1: aligned with the unified version, no changes in the agent.
+
+### 部署说明
+
+- 不需要迁移：核心库仍是 0083；云端协议（1.4）不变；`SKILLS_REVISION` 仍是 41。
+  No migration: the core database stays at 0083; the cloud protocol (1.4) is unchanged; `SKILLS_REVISION` stays at 41.
+- 配套镜像 `ghcr.io/ama-link/armadra-cloud:0.28.1`、`ghcr.io/ama-link/armadra-relay:0.28.1` 与协议包 0.28.1 同号（cloud 侧没有面向用户的改动；控制台页面取自本版服务器壳镜像）；推送中继镜像 `ghcr.io/ama-link/armadra-push-relay:0.28.1` 与服务器壳镜像同号。发版顺序同 0.28.0：先打 Armadra `v0.28.1` 标签，服务器壳镜像推送完成后再打 armadra-cloud `v0.28.1`。
+  Matching images `ghcr.io/ama-link/armadra-cloud:0.28.1` and `ghcr.io/ama-link/armadra-relay:0.28.1` share the number with protocol package 0.28.1 (no user-facing changes on the cloud side; console pages come from this version's server shell image); the push-relay image `ghcr.io/ama-link/armadra-push-relay:0.28.1` shares the number with the server shell image. Release order as in 0.28.0: tag Armadra `v0.28.1` first, then tag armadra-cloud `v0.28.1` once the server shell image has been pushed.
+
 ## 0.28.0（2026-12-11）
 
 版本统一：Armadra、armadra-cloud、armadra-agent 同为 0.28.0。随包 `@armadra/agent` 0.28.0（项目级工作流文件认交付字段，`task` 支持 `host` / `at` 跨机派活）与平台协议包 0.28.0（没有形状变化，云端协议仍是 1.4）；配套镜像 `armadra-cloud` / `armadra-relay` 0.28.0（仓内无改动）。本版两条主线：多 Agent 目录（总 Issue #1146）——除内置几家外，按目录接入走 ACP 的 Agent，首批 8 家以预览登记（Gemini CLI、Qwen Code、Cursor、Kimi Code、Kilo、Cline、Droid、Goose），可在设置里安装、登录与开关，也可自定义 ACP Agent，派活前统一预检；跨机器 Agent（总 Issue #1103）——配对的其他电脑可用作执行主机，终端、注入、Hook 中继与 ACP 都经配对通道在目标机上跑，`open-agent` / `team` 用 `--host` / `--at` 派到另一台电脑，离线时排队、重连后补投。核心库迁移到 0083，契约新增 §148–§155。
