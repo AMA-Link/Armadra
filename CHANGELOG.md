@@ -2,6 +2,29 @@
 
 每个版本一节，按发布倒序。括号里是合入的 PR 编号（github.com/AMA-Link/Armadra，2026-10-11 前为 Owlbay/Armadra，旧编号照常跳转）。兼容范围以 `tools/release/compatibility.json` 为准，发布说明里的 `armadra-compatibility` 围栏由它渲染。桌面、服务器与手机 / 平板 App 共用一条版本线和一个标签 `vX.Y.Z`（规则见 `docs/guides/ci-release.md`「版本规则」）；有手机端改动的版本，在「手机与平板」小节里写，其余写在「桌面 / 服务器」下。2026-10-10 之前手机端曾单独编号（1.0.0、1.1.0），内容并入对应的 0.2.5、0.2.6。
 
+## 0.28.2（2026-12-14）
+
+版本统一：Armadra、armadra-cloud、armadra-agent 同为 0.28.2。随包 `@armadra/agent` 0.28.2（与统一版本对齐，代理本身没有改动）与平台协议包 0.28.2（没有形状变化，云端协议仍是 1.4）；配套镜像 `armadra-cloud` / `armadra-relay` 0.28.2（仓内无改动）。修复版：`open-agent` / 派发建出的 ACP 子节点首条任务能投到了，不再停在 `TARGET_NOT_AT_PROMPT`。契约没有新增节。
+
+Version aligned with armadra-cloud and armadra-agent (all three ship 0.28.2), with `@armadra/agent` 0.28.2 (aligned with the unified version, no changes in the agent) and platform protocol 0.28.2 (no shape changes, the cloud protocol is still 1.4); matching images `armadra-cloud` / `armadra-relay` 0.28.2 (no changes in that repository). A patch release: the first task of an ACP child created by `open-agent` / dispatch is now delivered instead of being stuck at `TARGET_NOT_AT_PROMPT`. No new contract sections.
+
+### 桌面 / 服务器
+
+- ACP 子节点首条任务能投到了（#1206，Closes #1205）：`send` 的画面门对首投要求画面上看得见提示符，而 ACP 会话没有终端画面，所以 ACP 驱动的节点首条任务一直退回 `TARGET_NOT_AT_PROMPT`，`open-agent --task` 建出的 ACP 子节点收不到任务、派发方卡在「等待子任务 0/N」。现在画面门按节点的驱动判断，ACP 驱动直接放行（计划投递早已如此）；终端驱动的行为不变。
+  The first task reaches ACP children (#1206, Closes #1205): the `send` screen gate required a visible prompt for a first delivery, but an ACP session has no terminal screen, so the first task to an ACP-driven node was bounced with `TARGET_NOT_AT_PROMPT` forever; ACP children created by `open-agent --task` never got their task and the parent stayed at "waiting for subtasks 0/N". The gate now looks at the node's driver and lets ACP-driven nodes through (scheduled delivery already did); terminal-driven behavior is unchanged.
+
+### 随包 Agent
+
+- `@armadra/agent` 0.28.2：与统一版本对齐，代理本身没有改动。
+  `@armadra/agent` 0.28.2: aligned with the unified version, no changes in the agent.
+
+### 部署说明
+
+- 不需要迁移：核心库仍是 0083；云端协议（1.4）不变；`SKILLS_REVISION` 仍是 41。
+  No migration: the core database stays at 0083; the cloud protocol (1.4) is unchanged; `SKILLS_REVISION` stays at 41.
+- 配套镜像 `ghcr.io/ama-link/armadra-cloud:0.28.2`、`ghcr.io/ama-link/armadra-relay:0.28.2` 与协议包 0.28.2 同号（cloud 侧没有面向用户的改动；控制台页面取自本版服务器壳镜像）；推送中继镜像 `ghcr.io/ama-link/armadra-push-relay:0.28.2` 与服务器壳镜像同号。发版顺序同 0.28.1：先打 Armadra `v0.28.2` 标签，服务器壳镜像推送完成后再打 armadra-cloud `v0.28.2`。
+  Matching images `ghcr.io/ama-link/armadra-cloud:0.28.2` and `ghcr.io/ama-link/armadra-relay:0.28.2` share the number with protocol package 0.28.2 (no user-facing changes on the cloud side; console pages come from this version's server shell image); the push-relay image `ghcr.io/ama-link/armadra-push-relay:0.28.2` shares the number with the server shell image. Release order as in 0.28.1: tag Armadra `v0.28.2` first, then tag armadra-cloud `v0.28.2` once the server shell image has been pushed.
+
 ## 0.28.1（2026-12-12）
 
 版本统一：Armadra、armadra-cloud、armadra-agent 同为 0.28.1。随包 `@armadra/agent` 0.28.1（与统一版本对齐，代理本身没有改动）与平台协议包 0.28.1（没有形状变化，云端协议仍是 1.4）；配套镜像 `armadra-cloud` / `armadra-relay` 0.28.1（仓内无改动）。修复版：会话页新建会话可选工作空间，列表与详情显示所属工作空间；画布卡片正文与桌面窗口里的文字可以选中、复制；Codex 跑自带目录里没有的模型时，从 modelinfo.dev 补出模型元数据。契约新增 §156。
