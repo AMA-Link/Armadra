@@ -426,6 +426,8 @@ targetState(status: AgentStatus | undefined, live: number | undefined): TargetSt
 | Pi / OMP | 信任项目目录（`Trust project folder?`；Pi 取自 1.0.0 安装包，OMP 按同源推断、未核实）                                                                           | 未核实，不给                                                            |
 | OpenCode | 官方文档没有启动对话框，不登记，整条门不跑                                                                                                                      | —                                                                       |
 
+**ACP 驱动的节点不过这道门**（`collab/screen.ts::checkScreen` 的 `driver`，与计划投递早就跳过它是同一条）：ACP 会话没有终端画面，桥的 `capture` 是时间线渲染出的散文，既不会停在 CLI 的启动对话框上，也永远找不到提示符特征——首投「看得见提示符」在它身上不成立，`open-agent --task` 建的 ACP 子节点会把第一条任务一直停在 `TARGET_NOT_AT_PROMPT`，派发方的「等待子任务」卡在 0/N。权限与提问在 ACP 下是结构化的 `blocked` / `waiting`，由状态门拦，不靠看画面。
+
 退回排队之后，人在终端里答掉对话框**不会产生任何上报**（Hook 早报过空闲或开场），所以出队泵把「队头的理由是 `TARGET_NOT_AT_PROMPT`」也算进 2 秒快探的候选（`send-pump.ts::silentStarter`），每次探都重新看一眼画面；对话框一直不答，这条按 TTL 过期，发送方收到带说明的终态回执（契约 §12.3）。
 
 另有一条通用判据（2026-10 补）：最后一处提示符之后出现高亮的编号选项（`❯ 1.` / `› 2.`）或菜单页脚（`Enter to confirm`、`esc to cancel`、`Press Enter to continue`、`[y/N]`），当作没登记的对话框（`<cli>.unrecognized-menu`）排队。回车在任何选择菜单上都是「选缺省项」，宁可排队。计划投递（`schedule/dispatch.ts`）写入前过同一道门（`collab/screen.ts`），退回按「忙」等下一拍，运行的 `reasonCode` 记 `TARGET_NOT_AT_PROMPT`。
