@@ -83,6 +83,7 @@ import {
   registerTerminalFind,
   registerTerminalHandle,
 } from "./terminal-registry";
+import { featureEnabled } from "@/lib/features";
 import { canUseAcp, driverOf, switchDriver } from "@/acp/driver";
 // 副作用：注册 Agent 专属的右键菜单项（重启 / 权限模式 / 回收）
 import "./terminal-menu";
@@ -733,7 +734,7 @@ export function TerminalNode({ id, node, selected, collapsed }: NodeBodyProps) {
         </>
       )}
       {/* 节点体：终端驱动时可以改看只读的会话内容（设计 §5.3），不切驱动。 */}
-      {agent && driver === "terminal" && (
+      {agent && driver === "terminal" && featureEnabled("sessionMode") && (
         <>
           <DropdownMenuRadioGroup
             value={sessionBody ? "session" : "terminal"}

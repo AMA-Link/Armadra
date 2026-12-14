@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { CanvasNode } from "@armadra/shared";
+import { setSessionModeForTest, type CanvasNode } from "@armadra/shared";
 import type { NodeMenuItemsFactory } from "@/canvas/menus/node-menu";
 import { useSessionPage } from "@/session-page/store";
 
@@ -210,5 +210,22 @@ describe("session page entry", () => {
       selectedNodeId: "n1",
     });
     useSessionPage.setState({ open: false, selectedNodeId: null });
+  });
+});
+
+describe("session mode off (Armadra#1208)", () => {
+  it("节点菜单没有「在会话页打开」，也没有会话视图 / 终端视图切换", () => {
+    setSessionModeForTest(false);
+    const ids = registration.factory!({
+      node: {
+        id: "n1",
+        type: "terminal",
+        data: { kind: "terminal", agent: { id: "codex" } },
+      } as CanvasNode,
+      targetIds: ["n1"],
+    }).map((item) => item.id);
+    expect(ids).not.toContain("session.open");
+    expect(ids).not.toContain("agent.driver.acp");
+    expect(ids).not.toContain("agent.driver.terminal");
   });
 });

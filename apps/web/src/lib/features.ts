@@ -1,4 +1,8 @@
-import { FEATURE_FLAGS, type FeatureFlag } from "@armadra/shared";
+import {
+  FEATURE_FLAGS,
+  sessionModeEnabled,
+  type FeatureFlag,
+} from "@armadra/shared";
 
 /**
  * 页面这一侧读功能开关的地方（#295）。开关本身在
@@ -7,6 +11,7 @@ import { FEATURE_FLAGS, type FeatureFlag } from "@armadra/shared";
 export type { FeatureFlag };
 
 export function featureEnabled(flag: FeatureFlag): boolean {
+  if (flag === "sessionMode") return sessionModeEnabled();
   return FEATURE_FLAGS[flag] === true;
 }
 
@@ -15,6 +20,8 @@ const PANEL_FEATURES: Readonly<Record<string, FeatureFlag>> = {
   automation: "scheduledTasks",
   workflow: "workflows",
   usage: "usage",
+  // 手机底部导航的「会话」格；会话模式关着不列。
+  sessions: "sessionMode",
 };
 
 /** 这块面板所属的功能关着：任何入口都不该把它打开。 */

@@ -171,6 +171,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     icon: History,
     scope: "host",
     ownerOnly: true,
+    feature: "sessionMode",
   },
   {
     id: "credentials",

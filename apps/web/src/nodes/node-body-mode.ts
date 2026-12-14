@@ -3,6 +3,7 @@
  * 切换的是「看什么」，不切换驱动（设计 §5.3）；缺省是终端。只在本机页面里记，
  * 不进画布数据（那是每个设备自己的看法，别人不跟着变）。
  */
+import { sessionModeEnabled } from "@armadra/shared";
 import { create } from "zustand";
 
 import { scoped } from "../sources/scope";
@@ -38,15 +39,18 @@ export function useNodeBodyMode(
   nodeId: string,
   agent?: { readonly view?: NodeBodyMode },
 ): NodeBodyMode {
-  return useNodeBodyStore(
+  const mode = useNodeBodyStore(
     (state) => state.modes[scoped(nodeId)] ?? initialBodyMode(agent),
   );
+  // 会话模式关着：节点体恒为终端（Armadra#1208）。
+  return sessionModeEnabled() ? mode : "terminal";
 }
 
 export function nodeBodyMode(
   nodeId: string,
   agent?: { readonly view?: NodeBodyMode },
 ): NodeBodyMode {
+  if (!sessionModeEnabled()) return "terminal";
   return (
     useNodeBodyStore.getState().modes[scoped(nodeId)] ?? initialBodyMode(agent)
   );

@@ -1,3 +1,4 @@
+import { featureEnabled } from "@/lib/features";
 import { useCanvasStore } from "@/store/canvas-store";
 import { useCompactLayout, usePhoneLandscape } from "@/platform/layout";
 
@@ -10,5 +11,5 @@ export function useSessionListInSidebar(): boolean {
   const docked = useCanvasStore((state) => state.panels.sidebar) === "open";
   const compact = useCompactLayout();
   const landscape = usePhoneLandscape();
-  return docked && !compact && !landscape;
+  return featureEnabled("sessionMode") && docked && !compact && !landscape;
 }

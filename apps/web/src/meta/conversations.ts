@@ -5,6 +5,7 @@ import {
   conversationsResponseSchema,
   suggestTitleResponseSchema,
   type AgentInfo,
+  sessionModeEnabled,
   type Conversation,
 } from "@armadra/shared";
 
@@ -110,7 +111,13 @@ export function resumeTarget(
   );
   if (command) return { kind: "terminal", command };
   const acp = agents.find((agent) => agent.id === conversation.provider)?.acp;
-  if (acp?.installed === true && acp.resume !== "none") return { kind: "acp" };
+  if (
+    sessionModeEnabled() &&
+    acp?.installed === true &&
+    acp.resume !== "none"
+  ) {
+    return { kind: "acp" };
+  }
   return null;
 }
 

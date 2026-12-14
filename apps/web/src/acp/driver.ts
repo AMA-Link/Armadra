@@ -9,6 +9,8 @@ import {
   completionSettingsSchema,
   defaultAgentDriver,
   defaultAgentView,
+  sessionModeDriver,
+  sessionModeEnabled,
   type AgentDriver,
   type AgentInfo,
   type AgentView,
@@ -24,12 +26,13 @@ import { useCanvasStore } from "@/store/canvas-store";
 import { acpApi } from "./api";
 
 export function driverOf(agent: TerminalAgent | undefined): AgentDriver {
-  return agent?.driver === "acp" ? "acp" : "terminal";
+  // 会话模式关着时，存下来的 ACP 节点也按终端渲染（Armadra#1208）。
+  return sessionModeDriver(agent?.driver === "acp" ? "acp" : "terminal");
 }
 
 /** 有 ACP 入口的 Agent 才给切换（不管装没装：没装由 core 答错误）。 */
 export function canUseAcp(agent: TerminalAgent | undefined): boolean {
-  return Boolean(agent && agentAcpInfo(agent.id));
+  return sessionModeEnabled() && Boolean(agent && agentAcpInfo(agent.id));
 }
 
 /**
@@ -40,6 +43,7 @@ export async function switchDriver(
   nodeId: string,
   driver: AgentDriver,
 ): Promise<void> {
+  if (driver === "acp" && !sessionModeEnabled()) return;
   const node = useCanvasStore
     .getState()
     .document?.nodes.find((item) => item.id === nodeId);
@@ -120,7 +124,7 @@ export function preferredDriver(
   setting: AgentDriver = defaultDriverSetting,
 ): AgentDriver {
   return defaultAgentDriver({
-    setting,
+    setting: sessionModeDriver(setting),
     acpInstalled: agent.acp?.installed === true,
     ownLaunch: agent.baseAgent !== undefined && agent.acp?.support !== "native",
   });
@@ -135,7 +139,7 @@ export function preferredView(
   setting: AgentDriver = defaultDriverSetting,
 ): { driver: AgentDriver; view?: AgentView } {
   return defaultAgentView({
-    setting,
+    setting: sessionModeDriver(setting),
     acpInstalled: agent.acp?.installed === true,
     ownLaunch: agent.baseAgent !== undefined && agent.acp?.support !== "native",
     baseAgentId: agent.baseAgent ?? agent.id,

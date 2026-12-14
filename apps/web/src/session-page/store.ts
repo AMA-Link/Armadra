@@ -1,3 +1,4 @@
+import { sessionModeEnabled } from "@armadra/shared";
 import { create } from "zustand";
 
 /**
@@ -45,13 +46,16 @@ export const useSessionPage = create<SessionPageState>((set) => ({
   creating: false,
   afterSwitch: null,
   lastWorkspaceId: null,
+  // 会话模式关着：会话页不可达，任何入口调到这里都是空操作（Armadra#1208）。
   show: (nodeId) =>
-    set((state) => ({
-      open: true,
-      selectedNodeId: nodeId ?? state.selectedNodeId,
-    })),
+    set((state) =>
+      sessionModeEnabled()
+        ? { open: true, selectedNodeId: nodeId ?? state.selectedNodeId }
+        : state,
+    ),
   close: () => set({ open: false }),
-  toggle: () => set((state) => ({ open: !state.open })),
+  toggle: () =>
+    set((state) => (sessionModeEnabled() ? { open: !state.open } : state)),
   select: (nodeId) => set({ selectedNodeId: nodeId }),
   setCreating: (creating) => set({ creating }),
   setAfterSwitch: (afterSwitch) => set({ afterSwitch }),
