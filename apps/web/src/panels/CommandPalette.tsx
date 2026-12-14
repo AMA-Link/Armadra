@@ -8,7 +8,12 @@ import {
   useConversations,
   type Conversation,
 } from "../meta/conversations";
-import { COMMANDS, commandKeysLabel, formatKeys } from "../keybindings";
+import {
+  COMMANDS,
+  commandHidden,
+  commandKeysLabel,
+  formatKeys,
+} from "../keybindings";
 import { useCanvasStore } from "../store/canvas-store";
 import { useCommandDispatch } from "../app/commands";
 import { useAgentsQuery, useEnabledAgents } from "../app/use-agents";
@@ -179,7 +184,8 @@ export function CommandPalette() {
       }))
     : [];
   const commandEntries: Entry[] = COMMANDS.filter(
-    (command) => command.id !== "app.commandPalette",
+    (command) =>
+      command.id !== "app.commandPalette" && !commandHidden(command.id),
   ).map((command) => ({
     key: `cmd:${command.id}`,
     label: t(command.labelKey),

@@ -39,7 +39,10 @@
  * (ARMADRA_CLAUDE_BIN, or `claude` on PATH); CI has none and records it as
  * skipped. An entry that `requires` "claude-acp" needs a `claude-agent-acp`
  * whose bundled Claude Code is at or above the gate (ARMADRA_CLAUDE_ACP_BIN,
- * or on PATH), skipped the same way. Entries marked `devStack` only run when ARMADRA_DEV_STACK=1 and
+ * or on PATH), skipped the same way. An entry that `requires` "session-mode" needs the
+ * session page / ACP view to be reachable, i.e. `SESSION_MODE_ENABLED` in
+ * packages/shared/src/feature-flags.ts to be true (read by tools/probes/session-mode.mjs);
+ * with the flag off it is recorded as skipped and the reason says so. Entries marked `devStack` only run when ARMADRA_DEV_STACK=1 and
  * Docker answers; otherwise they are recorded as skipped, not failed.
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -60,6 +63,10 @@ import { fileURLToPath } from "node:url";
 import { findAdapter as findClaudeAcp } from "../probes/claude-mod-acp.mjs";
 import { findClaude } from "../probes/claude-mod-launch.mjs";
 import { findCloudSource } from "../probes/cloud-source.mjs";
+import {
+  SESSION_MODE_OFF_REASON,
+  sessionModeEnabled,
+} from "../probes/session-mode.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 export const MANIFEST_DIR = join(ROOT, "tools/ci/e2e.d");
@@ -74,6 +81,7 @@ export const REQUIREMENTS = [
   "webkit",
   "claude",
   "claude-acp",
+  "session-mode",
 ];
 /** `process.platform` values an entry may restrict itself to. */
 export const PLATFORMS = ["darwin", "linux", "win32"];
@@ -454,6 +462,8 @@ export async function runTier({
     ? (probe.claudeAcp?.() ?? { reason: "no claude-agent-acp probe" })
     : undefined;
 
+  const sessionMode = (probe.sessionMode ?? sessionModeEnabled)();
+
   const isRunnable = (entry) => {
     if (!runsHere(entry)) return false;
     if (entry.devStack && (env.ARMADRA_DEV_STACK !== "1" || !docker))
@@ -467,6 +477,7 @@ export async function runTier({
     )
       return false;
     if (entry.requires?.includes("cloud") && !cloud) return false;
+    if (entry.requires?.includes("session-mode") && !sessionMode) return false;
     return true;
   };
 
@@ -566,6 +577,12 @@ export async function runTier({
           id: entry.id,
           status: "skipped",
           reason: claudeAcp?.reason ?? "needs claude-agent-acp",
+        };
+      } else if (entry.requires?.includes("session-mode") && !sessionMode) {
+        record = {
+          id: entry.id,
+          status: "skipped",
+          reason: SESSION_MODE_OFF_REASON,
         };
       } else if (entry.requires?.includes("cloud") && !cloud) {
         record = {

@@ -1,4 +1,4 @@
-import type { CanvasNode } from "@armadra/shared";
+import { sessionModeEnabled, type CanvasNode } from "@armadra/shared";
 
 import { buildAgentLaunchArgv } from "@/agent/launch";
 import { AgentLaunchSpec, agentLaunchSpec } from "../../api/automations";
@@ -86,6 +86,8 @@ export function frozenLaunch(
     modelId: agent?.model ?? "",
     accountId: "default",
     // 冻结建计划时节点的驱动；终端缺省（不写），冷启动时 core 核对它没变。
-    ...(agent?.driver === "acp" ? { driver: "acp" } : {}),
+    ...(sessionModeEnabled() && agent?.driver === "acp"
+      ? { driver: "acp" }
+      : {}),
   });
 }

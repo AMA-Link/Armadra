@@ -156,6 +156,10 @@ import scenario29 from "./agent-e2e/scenario-29-custom-acp-agent.mjs";
 import scenario30 from "./agent-e2e/scenario-30-cross-machine.mjs";
 import scenario27 from "./agent-e2e/scenario-27-workflow-integrate.mjs";
 import { cliPrerequisites, planScenarios } from "./agent-e2e/preflight.mjs";
+import {
+  SESSION_MODE_OFF_REASON,
+  sessionModeEnabled,
+} from "./session-mode.mjs";
 import { homedir } from "node:os";
 
 const SCENARIOS = [
@@ -195,14 +199,30 @@ const STANDALONE = new Set([
   "30",
 ]);
 
+/**
+ * 依赖 ACP 会话 / 会话页的场景（12 六家 ACP、13 时间线、16 交接、28 按驱动判能力、
+ * 29 自定义 ACP）。会话模式总开关关着（Armadra#1208）时一律记 skipped 并写原因，
+ * 打开开关后自动恢复。30 是混合场景，自己在 ACP 两步上判。
+ */
+const SESSION_SCENARIOS = new Set(["12", "13", "16", "28", "29"]);
+const sessionMode = sessionModeEnabled();
+/** 跑场景 `id`：被会话模式门挡下就记 skipped、返回假。 */
+function runnable(id) {
+  if (!only.has(id)) return false;
+  if (sessionMode || !SESSION_SCENARIOS.has(id)) return true;
+  report.safety.before ??= fingerprint();
+  scenario(id).skip(SESSION_MODE_OFF_REASON);
+  return false;
+}
+
 async function main() {
   // C 档门：要起真 CLI / 真模型的，没设开关就在起任何进程之前退出。
   const shared = [...only].filter((id) => !STANDALONE.has(id));
   const real = [
     ...shared,
     ...(only.has("11") && realModel && !selfTest ? ["11 --real-model"] : []),
-    ...(only.has("12") && !selfTest ? ["12"] : []),
-    ...(only.has("13") && !selfTest ? ["13"] : []),
+    ...(only.has("12") && sessionMode && !selfTest ? ["12"] : []),
+    ...(only.has("13") && sessionMode && !selfTest ? ["13"] : []),
     ...(only.has("17") && !selfTest ? ["17"] : []),
   ];
   if (selfTest && shared.length > 0)
@@ -257,12 +277,12 @@ async function main() {
     await scenario11();
   }
   // 场景 12 自己起 core、页面与六家 ACP 入口的隔离包装。
-  if (only.has("12")) {
+  if (runnable("12")) {
     report.safety.before ??= fingerprint();
     await scenario12();
   }
   // 场景 13：时间线一致性，自己起 core 与两家的隔离包装。
-  if (only.has("13")) {
+  if (runnable("13")) {
     report.safety.before ??= fingerprint();
     await scenario13();
   }
@@ -277,7 +297,7 @@ async function main() {
     await scenario15();
   }
   // 场景 16：对话交接 v2（#872），假 ACP Agent 与夹具转录，不要登录、不起页面。
-  if (only.has("16")) {
+  if (runnable("16")) {
     report.safety.before ??= fingerprint();
     await scenario16();
   }
@@ -332,12 +352,12 @@ async function main() {
     await scenario26();
   }
   // 场景 28：按驱动判能力（#1010、#1016），假 ACP Agent、自己起 core，约 2 分钟。
-  if (only.has("28")) {
+  if (runnable("28")) {
     report.safety.before ??= fingerprint();
     await scenario28();
   }
   // 场景 29：用户自定义 ACP Agent（契约 §145.7），目录批的假 ACP 代理、自己起 core，约 2 分钟。
-  if (only.has("29")) {
+  if (runnable("29")) {
     report.safety.before ??= fingerprint();
     await scenario29();
   }

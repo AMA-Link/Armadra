@@ -1,4 +1,5 @@
-import { afterAll } from "vitest";
+import { afterAll, beforeEach } from "vitest";
+import { setSessionModeForTest } from "@armadra/shared";
 import { removeTempDirs } from "./temp-dir";
 
 // 每个测试文件跑完删掉它经 `tempDir()` 建的临时目录（见 temp-dir.ts）。
@@ -17,3 +18,9 @@ process.env.ARMADRA_SECRET_BACKEND ??= "file";
 // 选前预检（`agent/preflight.ts`）：测试机上没有真装的 CLI，缺省不核对装没装。
 // 要测它的用例经 `setPreflightDepsForTest` 显式注入。
 process.env.ARMADRA_PREFLIGHT_PROBES ??= "skip";
+
+// 会话模式（Armadra#1208）总开关默认关，产品只留终端；这里的既有用例覆盖的是
+// ACP 路径，所以每个用例先打开它。验证「关着」的用例自己 `setSessionModeForTest(false)`。
+// beforeAll 里起 core 的文件先于 beforeEach，所以这里也先开一次。
+setSessionModeForTest(true);
+beforeEach(() => setSessionModeForTest(true));

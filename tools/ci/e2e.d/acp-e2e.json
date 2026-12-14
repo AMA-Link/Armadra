@@ -3,6 +3,6 @@
   "tier": "a",
   "script": "tools/probes/acp-e2e.mjs",
   "args": ["{out}"],
-  "requires": ["tmux", "chrome"],
+  "requires": ["tmux", "chrome", "session-mode"],
   "timeoutMinutes": 10
 }

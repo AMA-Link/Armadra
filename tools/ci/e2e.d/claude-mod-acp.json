@@ -3,6 +3,6 @@
   "tier": "a",
   "script": "tools/probes/claude-mod-acp.mjs",
   "args": [],
-  "requires": ["claude-acp"],
+  "requires": ["claude-acp", "session-mode"],
   "timeoutMinutes": 10
 }

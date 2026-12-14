@@ -6,6 +6,7 @@ import {
   type PermissionMode,
 } from "@armadra/shared";
 
+import { featureEnabled } from "@/lib/features";
 import { driverSettingOf } from "@/acp/driver";
 import { useSimpleModeStore } from "@/acp/simple-mode";
 import { useAccess } from "../../../app/use-access";
@@ -55,7 +56,7 @@ export function DefaultsPage() {
       {/* 手机与 iPad：设置首页顶部是「连接」。 */}
       {isNativeApp() && <ConnectionsGroup />}
       <SettingsGroup>
-        {member ? null : <DefaultDriverRow />}
+        {member || !featureEnabled("sessionMode") ? null : <DefaultDriverRow />}
         <AgentDefaultRows />
       </SettingsGroup>
       <AppearanceGroup />

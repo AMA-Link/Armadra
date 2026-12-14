@@ -11,13 +11,21 @@
  * 再依赖新建菜单的 `createAgentNode`——不绕圈。
  */
 import { create } from "zustand";
-import type { AcpAgentSession, AgentInfo } from "@armadra/shared";
+import {
+  sessionModeEnabled,
+  type AcpAgentSession,
+  type AgentInfo,
+} from "@armadra/shared";
 
 import type { AddMenuContext } from "@/canvas/menus/add-menu";
 
 /** 是否给这家 Agent 一个「接管会话」入口：适配器装了，且最近一次协商报了 `list`。 */
 export function attachable(agent: Pick<AgentInfo, "acp">): boolean {
-  return agent.acp?.installed === true && agent.acp.capabilities?.list === true;
+  return (
+    sessionModeEnabled() &&
+    agent.acp?.installed === true &&
+    agent.acp.capabilities?.list === true
+  );
 }
 
 /**
@@ -55,7 +63,7 @@ interface AttachState {
 
 export const useAttachSessionStore = create<AttachState>((set) => ({
   request: null,
-  open: (request) => set({ request }),
+  open: (request) => set(sessionModeEnabled() ? { request } : {}),
   close: () => set({ request: null }),
 }));
 

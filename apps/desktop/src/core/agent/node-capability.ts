@@ -1,4 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
+import { sessionModeDriver, sessionModeEnabled } from "@armadra/shared";
+
 import { adapterFor } from "../acp/adapters";
 import { isInjected } from "../hook/install/inject";
 import {
@@ -145,7 +147,10 @@ export interface TerminalFacts {
 function dataDriver(data: Record<string, unknown>): NodeDriver {
   const agent = data.agent;
   if (agent === null || typeof agent !== "object") return "terminal";
-  return (agent as { driver?: unknown }).driver === "acp" ? "acp" : "terminal";
+  // 会话模式关着：存下来的 ACP 节点也按终端解析（Armadra#1208）。
+  return sessionModeDriver(
+    (agent as { driver?: unknown }).driver === "acp" ? "acp" : "terminal",
+  );
 }
 
 /** 节点此刻活着（running）的会话 id 与后端；没有答 `undefined`。 */
@@ -174,7 +179,9 @@ export function nodeDriver(
   node: Pick<DriverNode, "id" | "data">,
 ): NodeDriver {
   const live = liveSession(database, node.id);
-  if (live !== undefined) return live.backend === "acp" ? "acp" : "terminal";
+  if (live !== undefined && sessionModeEnabled()) {
+    return live.backend === "acp" ? "acp" : "terminal";
+  }
   return dataDriver(node.data);
 }
 
@@ -193,7 +200,7 @@ export function nodeFacts(
   if (agentId === null) return undefined;
   const live = liveSession(context.database, node.id);
   const driver: NodeDriver =
-    live === undefined
+    live === undefined || !sessionModeEnabled()
       ? dataDriver(node.data)
       : live.backend === "acp"
         ? "acp"

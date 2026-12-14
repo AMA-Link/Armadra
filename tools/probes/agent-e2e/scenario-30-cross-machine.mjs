@@ -48,6 +48,10 @@ import { DatabaseSync } from "node:sqlite";
 
 import { isolatedEnv, killTmuxServer, probeHome } from "../probe-home.mjs";
 import {
+  SESSION_MODE_OFF_REASON,
+  sessionModeEnabled,
+} from "../session-mode.mjs";
+import {
   cleanups,
   freePort,
   note,
@@ -953,160 +957,165 @@ export default async function run() {
       ),
     );
 
-    // ------------------------------ 7. ACP ------------------------------
-    const acpNode = {
-      id: randomUUID(),
-      boardId: board.id,
-      type: "terminal",
-      title: "remote-acp",
-      color: "#0a84ff",
-      position: { x: 600, y: 0 },
-      size: { width: 520, height: 330 },
-      labels: [],
-      note: "",
-      data: {
-        kind: "terminal",
-        agent: { id: "claude", driver: "acp" },
-        cwd: repoB,
-        host: { hostId, ref: { branch: "main", commit: "" } },
-      },
-      createdAt: at,
-      updatedAt: at,
-    };
-    const current = must(await A.api(documentPath), "A 读文档");
-    must(
-      await A.api(documentPath, {
-        method: "PUT",
-        body: {
-          expectedUpdatedAt: current.board.updatedAt,
-          nodes: [...current.nodes, acpNode],
-          edges: current.edges,
-          viewport: { x: 0, y: 0, zoom: 0.5 },
-          whiteboard: "",
+    // 7、8 依赖 ACP 会话；会话模式总开关关着（Armadra#1208）时跳过这两步，其余照跑。
+    if (sessionModeEnabled()) {
+      // ------------------------------ 7. ACP ------------------------------
+      const acpNode = {
+        id: randomUUID(),
+        boardId: board.id,
+        type: "terminal",
+        title: "remote-acp",
+        color: "#0a84ff",
+        position: { x: 600, y: 0 },
+        size: { width: 520, height: 330 },
+        labels: [],
+        note: "",
+        data: {
+          kind: "terminal",
+          agent: { id: "claude", driver: "acp" },
+          cwd: repoB,
+          host: { hostId, ref: { branch: "main", commit: "" } },
         },
-      }),
-      "A 写 ACP 节点",
-    );
-    const acp = await A.api("/api/acp/sessions", {
-      method: "POST",
-      body: {
-        workspaceId: workspace.id,
-        nodeId: acpNode.id,
-        cwd: repoB,
-        agentId: "claude",
-        prompt: "hello [permission]",
-      },
-    });
-    s.check(
-      "配对主机上起 ACP 会话（适配器经 proc.* 在 B 上起）",
-      acp.status === 200 && acp.body?.backend === "acp",
-      acp,
-    );
-    const approval = await waitFor(
-      "B 上的 ACP 会话发来审批",
-      () =>
-        query(
-          dataA,
-          "SELECT id FROM agent_approvals WHERE node_id = ? AND (answer IS NULL OR answer = '') LIMIT 1",
-          acpNode.id,
-        )[0],
-      { timeout: 60_000, interval: 500 },
-    );
-    must(
-      await A.api(`/api/approvals/${approval.id}/answer`, {
+        createdAt: at,
+        updatedAt: at,
+      };
+      const current = must(await A.api(documentPath), "A 读文档");
+      must(
+        await A.api(documentPath, {
+          method: "PUT",
+          body: {
+            expectedUpdatedAt: current.board.updatedAt,
+            nodes: [...current.nodes, acpNode],
+            edges: current.edges,
+            viewport: { x: 0, y: 0, zoom: 0.5 },
+            whiteboard: "",
+          },
+        }),
+        "A 写 ACP 节点",
+      );
+      const acp = await A.api("/api/acp/sessions", {
         method: "POST",
-        body: { decision: "allow" },
-      }),
-      "答审批",
-    );
-    const acpDone = await waitSoft(
-      () =>
-        query(
-          dataA,
-          "SELECT state FROM agent_status WHERE node_id = ? AND state = 'done'",
-          acpNode.id,
-        )[0],
-      { timeout: 60_000, interval: 500 },
-    );
-    s.check(
-      "审批答允许后 ACP 这一轮结束（适配器在 B 上，状态与审批在 A 上）",
-      acpDone !== undefined &&
-        existsSync(acpLog) &&
-        readFileSync(acpLog, "utf8").includes("session/prompt"),
-      { acpDone },
-    );
-
-    // ------------------------ 8. 自定义 ACP 条目（#1188） ------------------------
-    const customNode = {
-      ...acpNode,
-      id: randomUUID(),
-      title: "remote-custom-acp",
-      position: { x: 1200, y: 0 },
-      data: {
-        ...acpNode.data,
-        agent: { id: "custom:xmacp", driver: "acp" },
-      },
-    };
-    const beforeCustom = must(await A.api(documentPath), "A 读文档");
-    must(
-      await A.api(documentPath, {
-        method: "PUT",
         body: {
-          expectedUpdatedAt: beforeCustom.board.updatedAt,
-          nodes: [...beforeCustom.nodes, customNode],
-          edges: beforeCustom.edges,
-          viewport: { x: 0, y: 0, zoom: 0.5 },
-          whiteboard: "",
+          workspaceId: workspace.id,
+          nodeId: acpNode.id,
+          cwd: repoB,
+          agentId: "claude",
+          prompt: "hello [permission]",
         },
-      }),
-      "A 写自定义 ACP 节点",
-    );
-    const custom = await A.api("/api/acp/sessions", {
-      method: "POST",
-      body: {
-        workspaceId: workspace.id,
-        nodeId: customNode.id,
-        cwd: repoB,
-        agentId: "custom:xmacp",
-        prompt: "hello custom",
-      },
-    });
-    s.check(
-      "自定义 ACP 条目在配对主机上起会话（不再答 500）",
-      custom.status === 200 && custom.body?.backend === "acp",
-      custom,
-    );
-    const customDone = await waitSoft(
-      () =>
-        query(
-          dataA,
-          "SELECT state FROM agent_status WHERE node_id = ? AND state = 'done'",
-          customNode.id,
-        )[0],
-      { timeout: 60_000, interval: 500 },
-    );
-    const customLines = existsSync(customLog)
-      ? readFileSync(customLog, "utf8")
-      : "";
-    s.check(
-      "自定义 ACP 条目完成一轮（适配器在 B 上收到 session/prompt）",
-      customDone !== undefined && customLines.includes("session/prompt"),
-      { customDone },
-    );
-    s.check(
-      "条目的 env 随 launch 到了 B 上的适配器",
-      customLines.includes(CUSTOM_SECRET),
-    );
-    const coreLogs = ["a", "b"]
-      .map((name) => join(output, `core-${name}.log`))
-      .filter((path) => existsSync(path))
-      .map((path) => readFileSync(path, "utf8"))
-      .join("\n");
-    s.check(
-      "env 的值不出现在 A 的会话答复与两个 core 的日志里",
-      !JSON.stringify(custom).includes(CUSTOM_SECRET) &&
-        !coreLogs.includes(CUSTOM_SECRET),
-    );
+      });
+      s.check(
+        "配对主机上起 ACP 会话（适配器经 proc.* 在 B 上起）",
+        acp.status === 200 && acp.body?.backend === "acp",
+        acp,
+      );
+      const approval = await waitFor(
+        "B 上的 ACP 会话发来审批",
+        () =>
+          query(
+            dataA,
+            "SELECT id FROM agent_approvals WHERE node_id = ? AND (answer IS NULL OR answer = '') LIMIT 1",
+            acpNode.id,
+          )[0],
+        { timeout: 60_000, interval: 500 },
+      );
+      must(
+        await A.api(`/api/approvals/${approval.id}/answer`, {
+          method: "POST",
+          body: { decision: "allow" },
+        }),
+        "答审批",
+      );
+      const acpDone = await waitSoft(
+        () =>
+          query(
+            dataA,
+            "SELECT state FROM agent_status WHERE node_id = ? AND state = 'done'",
+            acpNode.id,
+          )[0],
+        { timeout: 60_000, interval: 500 },
+      );
+      s.check(
+        "审批答允许后 ACP 这一轮结束（适配器在 B 上，状态与审批在 A 上）",
+        acpDone !== undefined &&
+          existsSync(acpLog) &&
+          readFileSync(acpLog, "utf8").includes("session/prompt"),
+        { acpDone },
+      );
+
+      // ------------------------ 8. 自定义 ACP 条目（#1188） ------------------------
+      const customNode = {
+        ...acpNode,
+        id: randomUUID(),
+        title: "remote-custom-acp",
+        position: { x: 1200, y: 0 },
+        data: {
+          ...acpNode.data,
+          agent: { id: "custom:xmacp", driver: "acp" },
+        },
+      };
+      const beforeCustom = must(await A.api(documentPath), "A 读文档");
+      must(
+        await A.api(documentPath, {
+          method: "PUT",
+          body: {
+            expectedUpdatedAt: beforeCustom.board.updatedAt,
+            nodes: [...beforeCustom.nodes, customNode],
+            edges: beforeCustom.edges,
+            viewport: { x: 0, y: 0, zoom: 0.5 },
+            whiteboard: "",
+          },
+        }),
+        "A 写自定义 ACP 节点",
+      );
+      const custom = await A.api("/api/acp/sessions", {
+        method: "POST",
+        body: {
+          workspaceId: workspace.id,
+          nodeId: customNode.id,
+          cwd: repoB,
+          agentId: "custom:xmacp",
+          prompt: "hello custom",
+        },
+      });
+      s.check(
+        "自定义 ACP 条目在配对主机上起会话（不再答 500）",
+        custom.status === 200 && custom.body?.backend === "acp",
+        custom,
+      );
+      const customDone = await waitSoft(
+        () =>
+          query(
+            dataA,
+            "SELECT state FROM agent_status WHERE node_id = ? AND state = 'done'",
+            customNode.id,
+          )[0],
+        { timeout: 60_000, interval: 500 },
+      );
+      const customLines = existsSync(customLog)
+        ? readFileSync(customLog, "utf8")
+        : "";
+      s.check(
+        "自定义 ACP 条目完成一轮（适配器在 B 上收到 session/prompt）",
+        customDone !== undefined && customLines.includes("session/prompt"),
+        { customDone },
+      );
+      s.check(
+        "条目的 env 随 launch 到了 B 上的适配器",
+        customLines.includes(CUSTOM_SECRET),
+      );
+      const coreLogs = ["a", "b"]
+        .map((name) => join(output, `core-${name}.log`))
+        .filter((path) => existsSync(path))
+        .map((path) => readFileSync(path, "utf8"))
+        .join("\n");
+      s.check(
+        "env 的值不出现在 A 的会话答复与两个 core 的日志里",
+        !JSON.stringify(custom).includes(CUSTOM_SECRET) &&
+          !coreLogs.includes(CUSTOM_SECRET),
+      );
+    } else {
+      console.log(`  skip  [30] 第 7、8 步（ACP）：${SESSION_MODE_OFF_REASON}`);
+    }
 
     // ------------------- 9. 预检按目标机判断（#1190，契约 §155） -------------------
     const lineOf = (text, id) =>

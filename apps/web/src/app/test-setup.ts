@@ -7,6 +7,7 @@
  */
 
 import { afterAll, beforeEach } from "vitest";
+import { setSessionModeForTest } from "@armadra/shared";
 
 /**
  * 画布舞台与节点头用 `ResizeObserver` 量自己的尺寸，jsdom 没有这个类。桩只需要
@@ -108,3 +109,9 @@ if (typeof document !== "undefined") {
 if (typeof document !== "undefined") {
   afterAll(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 }
+
+// 会话模式（Armadra#1208）总开关默认关，产品只留终端；既有用例覆盖的是会话页与
+// ACP 视图，所以每个用例先打开它。验证「关着」的用例自己 `setSessionModeForTest(false)`。
+// beforeAll 里起 core 的文件先于 beforeEach，所以这里也先开一次。
+setSessionModeForTest(true);
+beforeEach(() => setSessionModeForTest(true));

@@ -4773,6 +4773,8 @@ owner：本机作为客户端连别的电脑（`sources.session`，§33）时，
 
 ## 84. 新建 Agent 节点的视图跟随默认视图偏好
 
+> 会话模式总开关关着（发版缺省）时本节的偏好不起作用，建出来的节点恒为终端：见 §157。
+
 > 状态：实施契约（issue #462；设计 `docs/design/session-timeline.md` §5.4，实现 `packages/shared/src/agent-driver.ts`、`core/collab/control/agent-driver.ts`、`core/terminal/node-launch.ts`）。无迁移、无新路由、无新 procedure，所以协议 minor 不变；只加两个可省字段，旧客户端忽略。
 
 - **节点数据** `data.agent.view?: "session" | "terminal"`：终端驱动的 Agent 节点**初始**的节点体，缺省是终端体。只在建节点时写一次；本机手动切换过的节点体（`node-body-mode`）优先，所以之后改偏好、别的设备切换都不会盖掉它。`driver: "acp"` 的节点永远是会话视图，不写 `view`。
@@ -7648,3 +7650,16 @@ Codex 对自己目录里没有的模型告警 `Model metadata for <slug> not fou
 - 不改用户的 `~/.codex` 下任何文件，也不读 `auth.json` 等凭据。
 - 命令行 `--model` 之外的、由页面在节点里临时切换的模型：下一次启动才纳入（Codex 自己在会话里切换不经 Armadra 的启动）。
 - 不按前缀匹配判断「已有」：目录里没有同名条目就当缺失；多补一条同名条目对 Codex 无害。
+
+## 157. 会话模式总开关：只留终端（`#1208`）
+
+> 状态：实施契约。开关 `SESSION_MODE_ENABLED`（`packages/shared/src/feature-flags.ts`，功能开关 `sessionMode`）。发版缺省 `false`，改回 `true` 即恢复本节之前的全部行为；ACP 代码、测试与本文其余章节不动。
+
+关着时产品只有终端模式，**不改任何接口形状**，只收窄 core 选驱动的结果：
+
+- **有效驱动恒为终端**：`nodeDriver` / `nodeFacts` 对存下来的 `agent.driver: "acp"` 节点与活着的 ACP 会话行都答 `terminal`；`isDrivenOverAcp` 恒为假，依赖编排、冷启动与调度起节点时一律起终端，不起适配器。存下来的数据不改写，开关打开后节点照旧按 `agent.driver` 解析。
+- **建节点**：`newNodeView`（§84 的 core 入口）恒答 `{ driver: "terminal" }`（接回 `resume` 答 `{}`），不读 `agents.defaultDriver`，也不看调用方的 `surface`；`canvas open-agent` / `team`、派活、工作流角色、交接新建都经它，所以父 Agent 派生的子节点不会是 ACP，也没有会话体（`view: "session"`）。`withTask` 且这家的终端没有画布注入（§120）时仍答 `400 target_surface_unsupported`。
+- **只说 ACP 的家**（目录家、自己说 ACP 的自定义条目，§145）没有终端驱动：建节点答 `400 driver_unsupported`。
+- **ACP 会话入口**：`POST /api/acp/sessions` 与 `POST /api/acp/nodes/:id/driver`（`driver: "acp"`）答 `409 driver_unsupported`；切到 `terminal` 照旧。
+- **设置**：`agents.defaultDriver` 仍按原样读写与校验，但没有任何地方消费它。
+- **页面**（同一个开关，`featureEnabled("sessionMode")`）：侧栏的「画布 | 会话」切换、右上工具簇的会话钮、命令 `app.sessions`、节点菜单的「在会话页打开」与会话视图 / 终端视图 / 节点体切换、设置 → 默认里的「Agent 默认视图」行、设置 → Agent → 会话页、手机底部导航的「会话」格、新建菜单里只说 ACP 的家、接管会话与经 ACP 接回历史对话都不列；`useSessionPage` 的 `show` / `toggle` 是空操作，所以没有入口能打开会话页。

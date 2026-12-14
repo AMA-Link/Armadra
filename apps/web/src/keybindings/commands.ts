@@ -24,6 +24,8 @@
  * 焦点时也会触发，所以默认一个都不绑——抢走整台机器的一个组合键必须是用户
  * 明确要求的事，不能是安装后才发现的。
  */
+import { featureEnabled, type FeatureFlag } from "@/lib/features";
+
 export type CommandScope =
   "app" | "canvas" | "terminal" | "editor" | "browser" | "scm" | "global";
 
@@ -670,6 +672,16 @@ export const COMMANDS = [
     when: "scmFocus",
   },
 ] as const satisfies readonly CommandSpec[];
+
+/** 这条命令所属的功能；功能关着时命令面板与快捷键设置都不列、也不派发。 */
+const COMMAND_FEATURES: Readonly<Record<string, FeatureFlag>> = {
+  "app.sessions": "sessionMode",
+};
+
+export function commandHidden(id: string): boolean {
+  const flag = COMMAND_FEATURES[id];
+  return flag !== undefined && !featureEnabled(flag);
+}
 
 export type CommandId = (typeof COMMANDS)[number]["id"];
 

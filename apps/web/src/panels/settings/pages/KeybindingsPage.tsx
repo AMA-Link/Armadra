@@ -7,6 +7,7 @@ import { useAccess } from "../../../app/use-access";
 import { toast } from "@/ui/toast";
 import {
   COMMANDS,
+  commandHidden,
   COMMAND_BY_ID,
   WHEN_KEYS,
   commandKeys,
@@ -358,35 +359,35 @@ export function KeybindingsPage() {
   const needle = query.toLocaleLowerCase();
   const entries = visibleScopes.map((scope) => ({
     scope,
-    rows: COMMANDS.filter((command) => command.scope === scope).flatMap(
-      (command) => {
-        const source: KeymapSource = keymapSource(
-          command.id,
-          platform,
-          global,
-          device,
-          preset,
-        );
-        const keys = commandKeys(command.id, { keymap, mac });
-        const chords = splitChords(keys);
-        if (
-          filter === "changed" &&
-          (source === "default" || source === "profile")
-        )
-          return [];
-        if (filter === "unbound" && chords.length > 0) return [];
-        if (needle !== "") {
-          const text = [
-            t(command.labelKey),
-            ...chords.map((chord) => formatKeys(chord, { mac })),
-          ]
-            .join(" ")
-            .toLocaleLowerCase();
-          if (!text.includes(needle)) return [];
-        }
-        return [{ command, source, chords }];
-      },
-    ),
+    rows: COMMANDS.filter(
+      (command) => command.scope === scope && !commandHidden(command.id),
+    ).flatMap((command) => {
+      const source: KeymapSource = keymapSource(
+        command.id,
+        platform,
+        global,
+        device,
+        preset,
+      );
+      const keys = commandKeys(command.id, { keymap, mac });
+      const chords = splitChords(keys);
+      if (
+        filter === "changed" &&
+        (source === "default" || source === "profile")
+      )
+        return [];
+      if (filter === "unbound" && chords.length > 0) return [];
+      if (needle !== "") {
+        const text = [
+          t(command.labelKey),
+          ...chords.map((chord) => formatKeys(chord, { mac })),
+        ]
+          .join(" ")
+          .toLocaleLowerCase();
+        if (!text.includes(needle)) return [];
+      }
+      return [{ command, source, chords }];
+    }),
   }));
   const rowCount = entries.reduce(
     (total, entry) => total + entry.rows.length,

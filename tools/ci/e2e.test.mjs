@@ -479,6 +479,38 @@ test("an entry that needs WebKit is skipped with the install command when it is 
   }
 });
 
+test("an entry that needs session mode is skipped with the reason while the flag is off", async () => {
+  const { root, remove } = fixture();
+  try {
+    const entries = [
+      {
+        id: "session-page",
+        tier: "a",
+        script: "pass.mjs",
+        args: ["{out}"],
+        requires: ["session-mode"],
+        timeoutMinutes: 1,
+      },
+    ];
+    const run = (sessionMode, name) =>
+      runTier({
+        tier: "a",
+        root,
+        out: join(root, name),
+        log: quiet,
+        env: { PATH: process.env.PATH },
+        probe: { ...present, sessionMode: () => sessionMode },
+        manifest: { entries },
+      });
+    const off = await run(false, "out-off");
+    assert.equal(off.entries[0].status, "skipped");
+    assert.match(off.entries[0].reason, /SESSION_MODE_ENABLED/);
+    assert.equal((await run(true, "out-on")).entries[0].status, "passed");
+  } finally {
+    remove();
+  }
+});
+
 test("an entry that needs claude-agent-acp is skipped with the reason when there is none", async () => {
   const { root, remove } = fixture();
   try {
@@ -598,7 +630,9 @@ test("LPT sharding spreads Tier-A 15-min probes across 3 balanced Linux shards",
     (entry.platforms === undefined || entry.platforms.includes("linux")) &&
     !entry.devStack &&
     !entry.requires?.some((need) =>
-      ["cloud", "claude", "claude-acp", "webkit"].includes(need),
+      ["cloud", "claude", "claude-acp", "webkit", "session-mode"].includes(
+        need,
+      ),
     );
 
   const buckets = partitionShards(tierA, 3, {

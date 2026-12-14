@@ -243,6 +243,10 @@ node tools/probes/credentials-e2e.mjs [输出目录]   # 默认 target/probes/cr
 
 不用真实账号（契约 §20）：一个基础 CLI 为 Claude 的自定义 Agent 指向 `fixtures/env-echo.mjs`（只打印变量长度），凭据值是一串假令牌。断言 CLI 进程看到的长度正确、节点 shell 的 `env` 里没有这个变量、值不在画面 / 日志 / 答复里、基础 CLI 不匹配时起终端被拒、条目删掉后同一 shell 重跑启动器拒绝起 CLI。临时数据目录与 HOME，密钥后端 `file-encrypted`，`ARMADRA_NO_GLOBAL_WRITES=1`；Windows 上跳过。产物 `result.json`。
 
+## 会话模式总开关
+
+`SESSION_MODE_ENABLED`（`packages/shared/src/feature-flags.ts`，Armadra#1208）关着时会话页与 ACP 会话视图不可达。探针经 `tools/probes/session-mode.mjs` 读同一个常量：`acp-e2e`、`agent-attachments-e2e`、`agent-handoff-e2e`、`claude-mod-acp`、`personal-roundtrip` 在清单里写 `requires: ["session-mode"]`，整条记 skipped 并写原因；场景 12、13、28、29 由 `agent-e2e.mjs` 记 skipped（场景 16 只有 ACP，`agent-handoff-e2e` 整条由清单跳过；探针一个场景都没通过算失败，所以全部跳过的清单项要写 `requires`）；`link-e2e`（场景 30）跳过 ACP 两步，`remote-e2e` 跳过 `08b-remote-acp`，`ui-features-e2e` 跳过手机焦点页会话视图一步与「会话页选择工作空间」场景；`dispatch-view-e2e` 改验会话偏好被忽略、节点仍是终端体。打开开关后全部自动恢复。
+
 ## ACP 会话端到端
 
 ```sh

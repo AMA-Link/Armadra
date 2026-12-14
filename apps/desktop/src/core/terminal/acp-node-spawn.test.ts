@@ -1,4 +1,8 @@
-import { AGENT_CATALOG, type CatalogAgent } from "@armadra/shared";
+import {
+  AGENT_CATALOG,
+  type CatalogAgent,
+  setSessionModeForTest,
+} from "@armadra/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { type AgentFixture, agentFixture } from "../agent/fixture";
@@ -105,5 +109,19 @@ describe("isDrivenOverAcp", () => {
       isDrivenOverAcp({ id: "claude", driver: "acp" }, settings, "claude"),
     ).toBe(true);
     expect(isDrivenOverAcp(null, settings, entry.id)).toBe(false);
+  });
+});
+
+describe("isDrivenOverAcp，会话模式关着（Armadra#1208）", () => {
+  afterEach(() => setSessionModeForTest(true));
+
+  it("节点数据说 acp 也按终端起：没有任何节点走适配器", () => {
+    setSessionModeForTest(false);
+    expect(
+      isDrivenOverAcp({ id: entry.id, driver: "acp" }, settings, entry.id),
+    ).toBe(false);
+    expect(
+      isDrivenOverAcp({ id: "claude", driver: "acp" }, settings, "claude"),
+    ).toBe(false);
   });
 });

@@ -9,7 +9,7 @@ import {
   within,
   waitFor,
 } from "@testing-library/react";
-import type { Workspace } from "@armadra/shared";
+import { setSessionModeForTest, type Workspace } from "@armadra/shared";
 import { useEffect } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/ui/dialog";
 
@@ -219,6 +219,17 @@ describe("画布 / 会话切换（#1084）", () => {
     renderSidebar();
     const drawer = await screen.findByRole("dialog", { name: "侧栏" });
     expect(within(drawer).queryByRole("tab")).toBeNull();
+  });
+});
+
+describe("会话模式关着（Armadra#1208）", () => {
+  it("侧栏没有「画布 | 会话」切换，只有画布树；会话页打不开", () => {
+    setSessionModeForTest(false);
+    renderSidebar();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.getByText("新建画布")).toBeTruthy();
+    act(() => useSessionPage.getState().show());
+    expect(useSessionPage.getState().open).toBe(false);
   });
 });
 

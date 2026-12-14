@@ -50,6 +50,10 @@ import {
   startVite,
 } from "./shell-e2e-lib.mjs";
 import { isolatedEnv, probeHome } from "./probe-home.mjs";
+import {
+  SESSION_MODE_OFF_REASON,
+  sessionModeEnabled,
+} from "./session-mode.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const output = resolve(process.argv[2] ?? join(root, "target/remote-e2e"));
@@ -319,6 +323,11 @@ await h.run(async () => {
 
 /** 这一步的每一处失败都记下来，截一张图，接着跑下一步。 */
 async function attempt(ctx, name, body) {
+  // 依赖 ACP 会话的一步：会话模式总开关关着（Armadra#1208）时跳过并写原因。
+  if (name === "08b-remote-acp" && !sessionModeEnabled()) {
+    console.log(`  skip  ${name} — ${SESSION_MODE_OFF_REASON}`);
+    return;
+  }
   try {
     await body();
   } catch (error) {

@@ -13,6 +13,10 @@
 //
 // 要 `apps/web/dist`（CI 的 e2e 作业先 build）与 `@armadra/agent` 的假 ACP
 // Agent；缺一样记 skipped。Chrome 经 CDP 只对这台浏览器忽略证书错误（本地 CA）。
+import {
+  SESSION_MODE_OFF_REASON,
+  sessionModeEnabled,
+} from "../session-mode.mjs";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -164,57 +168,64 @@ export default async function mobile({ stack, output, report, scenario }) {
     await sleep(800);
     await run.shot(page, "mobile-connected");
 
-    /* ---------------------- 3. 通知深链 → 焦点页会话视图 ---------------------- */
+    // 第 3 步依赖 ACP 会话视图；会话模式总开关关着（Armadra#1208）时跳过，其余照跑。
+    if (sessionModeEnabled()) {
+      /* ---------------------- 3. 通知深链 → 焦点页会话视图 ---------------------- */
 
-    const deepLink = `armadra://w/${workspace.id}/n/${agent.id}`;
-    await page.evaluate(
-      `location.hash = ${JSON.stringify(`#push=${encodeURIComponent(deepLink)}`)}; return true;`,
-    );
-    await page.until(
-      exists(
-        '[data-slot="mobile-focus"] [data-slot="acp-session-view"] textarea',
-      ),
-      "焦点页里的会话视图",
-      { timeout: 30_000 },
-    );
-    const focus = await page.evaluate(`
-      const textarea = document.querySelector('[data-slot="mobile-focus"] textarea');
-      return {
-        keyBar: !!document.querySelector('[data-slot="mobile-key-bar"]'),
-        fontSize: getComputedStyle(textarea).fontSize,
-        hash: location.hash,
-      };
-    `);
-    run.check(
-      !focus.keyBar,
-      "ACP 驱动的节点在焦点页里没有 PTY 按键条（输入走 PromptBox）",
-    );
-    run.check(
-      focus.fontSize === "16px",
-      "会话视图的输入框在手机上是 16px",
-      focus.fontSize,
-    );
-    run.check(focus.hash === "", "深链片段读完即抹掉");
+      const deepLink = `armadra://w/${workspace.id}/n/${agent.id}`;
+      await page.evaluate(
+        `location.hash = ${JSON.stringify(`#push=${encodeURIComponent(deepLink)}`)}; return true;`,
+      );
+      await page.until(
+        exists(
+          '[data-slot="mobile-focus"] [data-slot="acp-session-view"] textarea',
+        ),
+        "焦点页里的会话视图",
+        { timeout: 30_000 },
+      );
+      const focus = await page.evaluate(`
+        const textarea = document.querySelector('[data-slot="mobile-focus"] textarea');
+        return {
+          keyBar: !!document.querySelector('[data-slot="mobile-key-bar"]'),
+          fontSize: getComputedStyle(textarea).fontSize,
+          hash: location.hash,
+        };
+      `);
+      run.check(
+        !focus.keyBar,
+        "ACP 驱动的节点在焦点页里没有 PTY 按键条（输入走 PromptBox）",
+      );
+      run.check(
+        focus.fontSize === "16px",
+        "会话视图的输入框在手机上是 16px",
+        focus.fontSize,
+      );
+      run.check(focus.hash === "", "深链片段读完即抹掉");
 
-    await page.until(
-      `const t = document.querySelector('[data-slot="mobile-focus"] textarea'); return t && !t.disabled;`,
-      "会话就绪、输入框可用",
-      { timeout: 30_000 },
-    );
-    // 前面场景留下的 toast 可能正好浮在输入框上：直接把焦点交给输入框。
-    await page.evaluate(
-      `document.querySelector('[data-slot="mobile-focus"] textarea').focus(); return true;`,
-    );
-    await page.type("hello from the phone");
-    await page.key("Enter");
-    await page.until(
-      `return document.querySelector('[data-slot="mobile-focus"]')?.innerText.includes("echo: hello from the phone");`,
-      "假 Agent 的回复流进焦点页",
-      { timeout: 30_000 },
-    );
-    run.ok("在焦点页里发一句，回复流进会话视图");
-    await sleep(400);
-    await run.shot(page, "mobile-focus-acp");
+      await page.until(
+        `const t = document.querySelector('[data-slot="mobile-focus"] textarea'); return t && !t.disabled;`,
+        "会话就绪、输入框可用",
+        { timeout: 30_000 },
+      );
+      // 前面场景留下的 toast 可能正好浮在输入框上：直接把焦点交给输入框。
+      await page.evaluate(
+        `document.querySelector('[data-slot="mobile-focus"] textarea').focus(); return true;`,
+      );
+      await page.type("hello from the phone");
+      await page.key("Enter");
+      await page.until(
+        `return document.querySelector('[data-slot="mobile-focus"]')?.innerText.includes("echo: hello from the phone");`,
+        "假 Agent 的回复流进焦点页",
+        { timeout: 30_000 },
+      );
+      run.ok("在焦点页里发一句，回复流进会话视图");
+      await sleep(400);
+      await run.shot(page, "mobile-focus-acp");
+    } else {
+      console.log(
+        `  skip  第 3 步（焦点页会话视图）：${SESSION_MODE_OFF_REASON}`,
+      );
+    }
 
     /* ------------------------------- 4. 平板 ------------------------------- */
 

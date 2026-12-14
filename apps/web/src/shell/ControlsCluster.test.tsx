@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
+import { setSessionModeForTest } from "@armadra/shared";
 
 import { installDomPolyfills, TestProviders } from "../app/test-harness";
 import { useCanvasStore } from "../store/canvas-store";
@@ -112,5 +113,21 @@ describe("右上工具簇", () => {
     const right = cluster(container)?.style.right ?? "";
     expect(right).toContain("min(100vw, var(--drawer-w))");
     expect(right).toContain("var(--cluster-rail-w)");
+  });
+});
+
+describe("会话模式关着（Armadra#1208）", () => {
+  it("工具簇没有会话钮", () => {
+    setSessionModeForTest(false);
+    const { container } = render(
+      <TestProviders>
+        <ControlsCluster />
+      </TestProviders>,
+    );
+    const labels = [...(cluster(container)?.querySelectorAll("button") ?? [])]
+      .map((button) => button.getAttribute("aria-label") ?? "")
+      .join("|");
+    expect(labels).not.toContain("会话");
+    expect(labels).toContain("资源管理器");
   });
 });

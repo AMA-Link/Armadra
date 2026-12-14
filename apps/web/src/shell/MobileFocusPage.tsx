@@ -1,5 +1,6 @@
 import * as React from "react";
 import { ChevronLeft } from "lucide-react";
+import { sessionModeEnabled } from "@armadra/shared";
 
 import { useT } from "../app/preferences-store";
 import { useCompactLayout } from "../platform/layout";
@@ -71,7 +72,7 @@ export function MobileFocusPage() {
   // 钩子拖进首屏。）
   const acp =
     node.data.kind === "terminal" &&
-    (node.data.agent?.driver === "acp" ||
+    ((sessionModeEnabled() && node.data.agent?.driver === "acp") ||
       (sessionBody && node.data.agent !== undefined));
 
   return (

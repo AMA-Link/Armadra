@@ -136,14 +136,16 @@ export function ControlsCluster() {
           </ClusterButton>
         )}
 
-        <ClusterButton
-          label={t("sessionPage.title")}
-          command="app.sessions"
-          active={sessionsOpen}
-          onClick={toggleSessions}
-        >
-          <MessagesSquare />
-        </ClusterButton>
+        {featureEnabled("sessionMode") && (
+          <ClusterButton
+            label={t("sessionPage.title")}
+            command="app.sessions"
+            active={sessionsOpen}
+            onClick={toggleSessions}
+          >
+            <MessagesSquare />
+          </ClusterButton>
+        )}
 
         <ClusterButton
           label={t("cluster.explorer")}

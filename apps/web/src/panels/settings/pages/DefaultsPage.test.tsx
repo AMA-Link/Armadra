@@ -53,7 +53,10 @@ vi.mock("../use-runtime-settings", () => ({
 }));
 
 import { installDomPolyfills, optionLabels } from "../../../app/test-harness";
-import { supportedPermissionModes } from "@armadra/shared";
+import {
+  setSessionModeForTest,
+  supportedPermissionModes,
+} from "@armadra/shared";
 import { usePreferencesStore } from "../../../app/preferences-store";
 import { translate } from "../../../i18n";
 import { DefaultsPage } from "./DefaultsPage";
@@ -249,5 +252,24 @@ describe("设置 → 默认：默认 Agent 与权限模式（#734）", () => {
       "Claude Code",
       zh("settings.defaultAgent.off", { name: "Codex" }),
     ]);
+  });
+});
+
+describe("会话模式关着（Armadra#1208）", () => {
+  it("没有「Agent 默认视图」行，其余默认项还在", () => {
+    setSessionModeForTest(false);
+    render(
+      <TooltipProvider>
+        <DefaultsPage />
+      </TooltipProvider>,
+    );
+    expect(
+      screen.queryByRole("combobox", {
+        name: zh("acp.settings.defaultDriver"),
+      }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("combobox", { name: zh("settings.defaultAgent") }),
+    ).toBeTruthy();
   });
 });

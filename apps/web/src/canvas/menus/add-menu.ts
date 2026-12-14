@@ -194,6 +194,15 @@ export function acpOnly(agent: Pick<AgentInfo, "kind" | "baseAgent">): boolean {
   );
 }
 
+/**
+ * 会话模式关着（Armadra#1208）：只说 ACP 的家没有终端驱动，新建入口一律不列。
+ */
+function terminalCapable(agents: readonly AgentInfo[]): AgentInfo[] {
+  return featureEnabled("sessionMode")
+    ? [...agents]
+    : agents.filter((agent) => !acpOnly(agent));
+}
+
 /** 菜单里一屏最多放几家 Agent；超出的收进「更多」。 */
 export const AGENT_MENU_LIMIT = 8;
 
@@ -201,11 +210,12 @@ export const AGENT_MENU_LIMIT = 8;
  * 新建菜单里 Agent 的次序与收拢：内置在前，只说 ACP 的家在后；总数超过
  * {@link AGENT_MENU_LIMIT} 时后者只留放得下的，其余交给「更多」（可搜索的命令面板）。
  */
-export function splitAgentMenu(agents: readonly AgentInfo[]): {
+export function splitAgentMenu(all: readonly AgentInfo[]): {
   builtin: AgentInfo[];
   shown: AgentInfo[];
   more: AgentInfo[];
 } {
+  const agents = terminalCapable(all);
   const builtin = agents.filter((agent) => !acpOnly(agent));
   const directory = agents.filter(acpOnly);
   if (builtin.length + directory.length <= AGENT_MENU_LIMIT)
@@ -233,6 +243,9 @@ export function createAgentNode(
   /** 落在另一台机器上：节点数据带 `host`（或 `ssh`）与那台机器上的目录（契约 §152.3）。 */
   launch?: MachineLaunch,
 ): void {
+  if (!featureEnabled("sessionMode") && (acpOnly(agent) || attach?.sessionId)) {
+    return;
+  }
   const wanted = usePreferencesStore.getState().defaultPermissionMode;
   const supported = supportedPermissionModes(
     agent.baseAgent ?? agent.id,
@@ -293,11 +306,12 @@ export function buildAddMenu(
   /** 菜单（下拉与右键）收拢超出的 Agent；命令面板自己能搜，不收拢。 */
   collapse: boolean = false,
 ): AddMenuItem[] {
+  const visible = terminalCapable(agents);
   const split = collapse
     ? splitAgentMenu(agents)
     : {
-        builtin: agents.filter((a) => !acpOnly(a)),
-        shown: agents.filter(acpOnly),
+        builtin: visible.filter((a) => !acpOnly(a)),
+        shown: visible.filter(acpOnly),
         more: [],
       };
   const agentItem = (agent: AgentInfo): AddMenuItem => ({
