@@ -480,6 +480,10 @@ Node 直接打桌面壳起的 core 时用 `tools/probes/probe-session.mjs`（经
 不启动调度循环（探针用 `ARMADRA_SCHEDULE_LOOP=1` 打开），效果等同于应用没开着，恢复后错过的执行按各计划的
 错过策略处理。
 
+会话模式另有总开关 `SESSION_MODE_ENABLED`（#1208，缺省 `false`）：关着时只留终端，契约见
+`docs/contracts/core-json-api.md` §157；测试环境默认把它打开，验证「关着」的用例自己调用
+`setSessionModeForTest(false)`。
+
 ## 环境变量与数据
 
 | 变量                                            | 作用                                                                                                                                                                                                                                                                                                                                         |
