@@ -248,4 +248,33 @@ describe("the screen gate", () => {
       "投往「审查」的消息已过期（TARGET_NOT_AT_PROMPT：对方终端停在 CLI 的对话框上，没有替人回答，正文 4 字）。",
     );
   });
+
+  /**
+   * ACP 驱动的节点没有画面：`capture` 是时间线渲染出的散文，首投要「看得见提示符」
+   * 在它身上永远不成立。`open-agent --task` 建的 ACP 子节点因此把第一条任务停在
+   * `TARGET_NOT_AT_PROMPT` 直到过期，派发方一直等（子任务 0/N）。
+   */
+  it("ACP 驱动的首投：没有画面可看，不因看不见提示符而排队", async () => {
+    openedOnly();
+    fixture.database
+      .prepare("UPDATE terminal_sessions SET backend_kind = 'acp' WHERE id = ?")
+      .run(peerSession);
+    fixture.terminal.capture = "";
+
+    const body = ok(await run("send", { to: peer, body: "做这件事" }));
+    expect(body).toMatchObject({ outcome: "delivered" });
+    expect(fixture.terminal.submits).toHaveLength(1);
+    expect(fixture.terminal.submits[0]?.data).toContain("做这件事");
+  });
+
+  it("同样的首投换成终端驱动，看不见提示符仍排队", async () => {
+    openedOnly();
+    fixture.terminal.capture = "";
+
+    const body = ok(await run("send", { to: peer, body: "做这件事" }));
+    expect(body).toMatchObject({
+      outcome: "queued",
+      reason: "TARGET_NOT_AT_PROMPT",
+    });
+  });
 });
