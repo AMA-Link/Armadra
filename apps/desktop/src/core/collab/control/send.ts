@@ -12,6 +12,7 @@ import {
 import {
   linkDeniedText,
   nodeCapability,
+  nodeDriver,
   nodeFacts,
   stateChannelOn,
 } from "../../agent/node-capability";
@@ -758,6 +759,7 @@ export async function attempt(
     agentId: live.target.agentId,
     sessionId: live.session.sessionId,
     first: firstDelivery,
+    driver: nodeDriver(context.database, target),
   });
   if (screen.kind !== "clear") {
     return queueOrRefuse(context, item, target, screen.reason, options, now);

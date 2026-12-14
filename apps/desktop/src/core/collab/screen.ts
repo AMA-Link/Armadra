@@ -28,6 +28,12 @@ export interface ScreenCheck {
   readonly sessionId: string;
   /** 这一次是不是首投（会话起来 / 恢复之后、按首投放行门放行的那一次）。 */
   readonly first: boolean;
+  /**
+   * 节点此刻的驱动（`nodeDriver`）。`acp` 没有画面：没有终端对话框可停，也没有提示
+   * 符可找——权限与提问是结构化的 `blocked` / `waiting`，由状态门拦（契约 §26.1）。
+   * 缺席按终端算。
+   */
+  readonly driver?: "acp" | "terminal";
 }
 
 export type ScreenGateResult =
@@ -50,6 +56,9 @@ export async function checkScreen(
   check: ScreenCheck,
 ): Promise<ScreenGateResult> {
   if (check.agentId === null) return { kind: "clear" };
+  // ACP 会话的 `capture` 是时间线渲染出的散文，不是 CLI 的画面：首投要「看得见提示
+  // 符」那一条在它身上永远不成立，第一条任务会一直停在 `TARGET_NOT_AT_PROMPT`。
+  if (check.driver === "acp") return { kind: "clear" };
   const profile = screenProfile(baseAgent(check.settings, check.agentId));
   if (profile === undefined) return { kind: "clear" };
   let screen: string | undefined;
