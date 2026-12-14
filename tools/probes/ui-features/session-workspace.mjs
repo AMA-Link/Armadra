@@ -6,6 +6,10 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
+import {
+  SESSION_MODE_OFF_REASON,
+  sessionModeEnabled,
+} from "../session-mode.mjs";
 import { sleep } from "./harness.mjs";
 
 const buttonByLabel = (label) =>
@@ -28,6 +32,13 @@ export default async function sessionWorkspace({
   scenario,
 }) {
   const run = scenario(report, "会话页选择工作空间（#1198）", output);
+  // 会话页不可达（会话模式总开关关着，Armadra#1208）：整场景记 skipped 并写原因。
+  if (!sessionModeEnabled()) {
+    run.entry.status = "skipped";
+    run.entry.reason = SESSION_MODE_OFF_REASON;
+    console.log(`  skip  ${SESSION_MODE_OFF_REASON}`);
+    return;
+  }
   const dirA = join(stack.scratch, "session-ws-alpha");
   const dirB = join(stack.scratch, "session-ws-beta");
   mkdirSync(dirA, { recursive: true });

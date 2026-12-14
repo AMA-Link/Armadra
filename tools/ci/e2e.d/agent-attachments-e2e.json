@@ -3,7 +3,7 @@
   "tier": "a",
   "script": "tools/probes/agent-attachments-e2e.mjs",
   "args": ["{out}"],
-  "requires": ["tmux", "chrome"],
+  "requires": ["tmux", "chrome", "session-mode"],
   "platforms": ["darwin", "linux"],
   "timeoutMinutes": 10
 }

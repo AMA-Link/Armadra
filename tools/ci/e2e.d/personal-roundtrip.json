@@ -3,7 +3,7 @@
   "tier": "a",
   "script": "tools/probes/personal-roundtrip.mjs",
   "args": ["{out}"],
-  "requires": ["tmux", "chrome", "cloud"],
+  "requires": ["tmux", "chrome", "cloud", "session-mode"],
   "platforms": ["darwin", "linux"],
   "timeoutMinutes": 15
 }

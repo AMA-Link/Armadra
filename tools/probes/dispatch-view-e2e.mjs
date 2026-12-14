@@ -7,6 +7,8 @@
 //   2. 偏好「终端」：driver = terminal，页面是终端体（有 xterm）；
 //   3. 偏好「会话」但走不了 ACP：driver = terminal 且 view = session，页面
 //      是会话体、没有 xterm，进程与启动行由 core 起（假程序被调用）。
+// 会话模式总开关关着（Armadra#1208）时 1、3 改验「偏好被忽略」：两种偏好下节点都是
+// 终端驱动、终端体、没有 view。
 // 并截图。
 //
 // 用法（仓库根目录）：
@@ -27,6 +29,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 
 import { CREDENTIAL_VARIABLES, probeHome } from "./probe-home.mjs";
+import { sessionModeEnabled } from "./session-mode.mjs";
 import {
   blockRealClis,
   canvasAsIn,
@@ -238,17 +241,36 @@ async function main() {
     method: "PATCH",
     body: { agents: { defaultDriver: "acp" } },
   });
+  const sessionMode = sessionModeEnabled();
   const acpMembers = await dispatch("session");
-  check(
-    "会话偏好：两个成员的节点数据都写明 driver = acp",
-    acpMembers.every((node) => node.data?.agent?.driver === "acp"),
-    acpMembers.map((node) => node.data?.agent),
-  );
+  if (sessionMode) {
+    check(
+      "会话偏好：两个成员的节点数据都写明 driver = acp",
+      acpMembers.every((node) => node.data?.agent?.driver === "acp"),
+      acpMembers.map((node) => node.data?.agent),
+    );
+  } else {
+    check(
+      "会话模式关着：会话偏好被忽略，节点数据 driver = terminal，没有 view",
+      acpMembers.every(
+        (node) =>
+          node.data?.agent?.driver === "terminal" &&
+          node.data?.agent?.view === undefined,
+      ),
+      acpMembers.map((node) => node.data?.agent),
+    );
+  }
   const sessionViews = await bodiesOf(acpMembers);
   check(
-    "会话偏好：页面上两个成员都是会话视图（data-driver=acp，没有 xterm）",
+    sessionMode
+      ? "会话偏好：页面上两个成员都是会话视图（data-driver=acp，没有 xterm）"
+      : "会话模式关着：会话偏好下页面上两个成员也是终端体（有 xterm）",
     sessionViews.length === 2 &&
-      sessionViews.every((view) => view.driver === "acp" && !view.xterm),
+      sessionViews.every((view) =>
+        sessionMode
+          ? view.driver === "acp" && !view.xterm
+          : view.driver === "terminal" && view.body === null && view.xterm,
+      ),
     sessionViews,
   );
   await page.capture("dispatch-default-view");
@@ -306,46 +328,70 @@ async function main() {
     },
   });
   const bodyOnly = await dispatch("bodyonly", "custom:echo");
-  check(
-    "会话偏好、走不了 ACP：driver = terminal 且 view = session",
-    bodyOnly.every(
-      (node) =>
-        node.data?.agent?.driver === "terminal" &&
-        node.data?.agent?.view === "session",
-    ),
-    bodyOnly.map((node) => node.data?.agent),
-  );
-  const bodyViews = await bodiesOf(bodyOnly);
-  check(
-    "走不了 ACP：页面上是会话体，没有 xterm",
-    bodyViews.length === 2 &&
-      bodyViews.every(
-        (view) =>
-          view.driver === "terminal" && view.body === "session" && !view.xterm,
+  if (!sessionMode) {
+    check(
+      "会话模式关着：会话偏好 + 走不了 ACP 的自定义 Agent 也是终端驱动、没有 view",
+      bodyOnly.every(
+        (node) =>
+          node.data?.agent?.driver === "terminal" &&
+          node.data?.agent?.view === undefined,
       ),
-    bodyViews,
-  );
-  await page.capture("dispatch-session-body");
-  const rows = await waitFor("两个会话体节点都有 core 起的会话", async () => {
-    const list = await api(`/api/workspaces/${workspace.id}/sessions`);
-    const mine = bodyOnly.map((node) =>
-      (Array.isArray(list) ? list : []).find((row) => row.nodeId === node.id),
+      bodyOnly.map((node) => node.data?.agent),
     );
-    return mine.every(Boolean) ? mine : null;
-  });
-  // 没有终端表面，启动行是 core 敲进 shell 的：抓屏里能看到它。
-  for (const row of rows) {
-    await waitFor(
-      `节点 ${row.title} 的 shell 里有 core 敲的启动行`,
-      async () => {
-        const shot = await api(
-          `/api/terminals/${row.sessionId}/capture?lines=40`,
-        );
-        return String(shot.data).includes("echo-cli");
-      },
+    const terminalBody = await bodiesOf(bodyOnly);
+    check(
+      "会话模式关着：页面上是终端体（有 xterm），没有会话体",
+      terminalBody.length === 2 &&
+        terminalBody.every(
+          (view) =>
+            view.driver === "terminal" && view.body === null && view.xterm,
+        ),
+      terminalBody,
     );
+  } else {
+    check(
+      "会话偏好、走不了 ACP：driver = terminal 且 view = session",
+      bodyOnly.every(
+        (node) =>
+          node.data?.agent?.driver === "terminal" &&
+          node.data?.agent?.view === "session",
+      ),
+      bodyOnly.map((node) => node.data?.agent),
+    );
+    const bodyViews = await bodiesOf(bodyOnly);
+    check(
+      "走不了 ACP：页面上是会话体，没有 xterm",
+      bodyViews.length === 2 &&
+        bodyViews.every(
+          (view) =>
+            view.driver === "terminal" &&
+            view.body === "session" &&
+            !view.xterm,
+        ),
+      bodyViews,
+    );
+    await page.capture("dispatch-session-body");
+    const rows = await waitFor("两个会话体节点都有 core 起的会话", async () => {
+      const list = await api(`/api/workspaces/${workspace.id}/sessions`);
+      const mine = bodyOnly.map((node) =>
+        (Array.isArray(list) ? list : []).find((row) => row.nodeId === node.id),
+      );
+      return mine.every(Boolean) ? mine : null;
+    });
+    // 没有终端表面，启动行是 core 敲进 shell 的：抓屏里能看到它。
+    for (const row of rows) {
+      await waitFor(
+        `节点 ${row.title} 的 shell 里有 core 敲的启动行`,
+        async () => {
+          const shot = await api(
+            `/api/terminals/${row.sessionId}/capture?lines=40`,
+          );
+          return String(shot.data).includes("echo-cli");
+        },
+      );
+    }
+    check("两个会话体节点的会话与启动行都由 core 起", rows.length === 2);
   }
-  check("两个会话体节点的会话与启动行都由 core 起", rows.length === 2);
   // 注意事项排序（契约 §139）：五种状态各造一个成员（额度类要真 CLI 的 hook 才造得出，
   // 归场景 22），按相反的次序派发，断言抽屉里的 DOM 顺序是「决定 > 失败 > 审阅 > 卡住 > 其他」。
   await api("/api/settings", {
