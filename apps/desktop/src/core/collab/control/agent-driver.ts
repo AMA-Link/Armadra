@@ -3,6 +3,7 @@ import {
   type AgentView,
   catalogAgent,
   defaultAgentView,
+  sessionModeEnabled,
 } from "@armadra/shared";
 
 import { adapterFor } from "../../acp/adapters";
@@ -74,6 +75,35 @@ export function newNodeView(
     readonly withTask?: boolean;
   } = {},
 ): { driver?: AgentDriver; view?: AgentView } {
+  // 会话模式关着（Armadra#1208）：建出来的节点恒是终端驱动、终端体，不看用户的
+  // 默认视图偏好，也不看调用方指定的形态；只有 ACP 会话的家（目录家、自己说
+  // ACP 的自定义条目）没有终端驱动，直接拒绝。`canvas open-agent` / `team`、派活、
+  // 工作流、交接新建都经这里，所以父 Agent 派生的子节点不会是 ACP。
+  if (!sessionModeEnabled()) {
+    if (
+      catalogAgent(agentId) !== undefined ||
+      isAcpCustom(customAgent(settings, agentId))
+    ) {
+      throw new Refused(
+        400,
+        "driver_unsupported",
+        `${agentId} 只有 ACP 会话，没有终端驱动；会话模式已关闭。`,
+      );
+    }
+    if (
+      options.withTask === true &&
+      options.resume !== true &&
+      capabilityOn(settings, { agentId, driver: "terminal" }, "contextLink") ===
+        "no_injection"
+    ) {
+      throw new Refused(
+        400,
+        "target_surface_unsupported",
+        `${agentId} 的终端没有画布注入，投不进第一条任务；去掉任务只开一个空节点。`,
+      );
+    }
+    return options.resume === true ? {} : { driver: "terminal" };
+  }
   // 目录家只有 ACP 驱动（设计 D2）：指定终端形态直接拒绝；其余恒走 ACP，不看
   // 用户的默认视图偏好。适配器程序没装时带着任务建节点同样当场拒绝。
   // 自己说 ACP 的自定义条目（契约 §145.7）同理：没有终端启动行与画面特征。

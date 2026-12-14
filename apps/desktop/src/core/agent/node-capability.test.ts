@@ -1,7 +1,8 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { setSessionModeForTest } from "@armadra/shared";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { acpAdapter } from "../acp/adapters";
 import { isInjected } from "../hook/install/inject";
@@ -263,6 +264,24 @@ const node = (driver?: string) => ({
   id: "n1",
   agentId: "agy",
   data: { agent: { id: "agy", ...(driver === undefined ? {} : { driver }) } },
+});
+
+describe("nodeDriver，会话模式关着（Armadra#1208）", () => {
+  afterEach(() => setSessionModeForTest(true));
+
+  it("存下来的 ACP 节点解析成终端；活着的 ACP 会话行也不改变这一点", () => {
+    setSessionModeForTest(false);
+    expect(nodeDriver(sessions(), node("acp"))).toBe("terminal");
+    const live = sessions();
+    session(live, "s1", "running", "acp");
+    expect(nodeDriver(live, node("acp"))).toBe("terminal");
+    expect(nodeDriver(live, node())).toBe("terminal");
+  });
+
+  it("打开开关后原样（不丢 ACP 能力）", () => {
+    setSessionModeForTest(true);
+    expect(nodeDriver(sessions(), node("acp"))).toBe("acp");
+  });
 });
 
 describe("nodeDriver", () => {

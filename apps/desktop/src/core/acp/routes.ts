@@ -11,7 +11,7 @@
 import { hostKindOf } from "../terminal/node-host";
 import type { DatabaseSync } from "node:sqlite";
 
-import { MAX_ACP_ATTACHMENTS } from "@armadra/shared";
+import { MAX_ACP_ATTACHMENTS, sessionModeEnabled } from "@armadra/shared";
 
 import { acpOnlyAgent } from "../agent/probe";
 import {
@@ -498,6 +498,13 @@ export function installRoutes(context: CoreContext, deps: AcpRouteDeps): void {
     if (!workspaceId || !nodeId || !cwd || !agentId) {
       throw badRequest("workspaceId, nodeId, cwd and agentId are required");
     }
+    if (!sessionModeEnabled()) {
+      throw domain(
+        409,
+        "driver_unsupported",
+        "Session mode is turned off; only the terminal driver is available",
+      );
+    }
     const permissionMode = optionalString(body, "permissionMode");
     if (
       permissionMode !== undefined &&
@@ -889,6 +896,14 @@ export function installRoutes(context: CoreContext, deps: AcpRouteDeps): void {
     const driver = optionalString({ driver: value }, "driver");
     if (driver !== "acp" && driver !== "terminal") {
       throw badRequest("driver must be acp or terminal");
+    }
+    // 会话模式关着（Armadra#1208）：不再起 ACP 驱动。
+    if (driver === "acp" && !sessionModeEnabled()) {
+      throw domain(
+        409,
+        "driver_unsupported",
+        "Session mode is turned off; only the terminal driver is available",
+      );
     }
     // 目录家只有 ACP 驱动（设计 D2）：没有终端启动行、权限旗标与画面特征。
     const nodeAgent = loadNode(database, nodeId)?.agentId;

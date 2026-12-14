@@ -1,6 +1,8 @@
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
+import { sessionModeEnabled } from "@armadra/shared";
+
 import {
   adapterFor,
   agentSettings as acpAgentSettings,
@@ -67,6 +69,7 @@ export function isDrivenOverAcp(
   agentId: string,
 ): boolean {
   return (
+    sessionModeEnabled() &&
     agent !== null &&
     typeof agent === "object" &&
     (agent as { driver?: unknown }).driver === "acp" &&
