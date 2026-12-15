@@ -2,6 +2,29 @@
 
 每个版本一节，按发布倒序。括号里是合入的 PR 编号（github.com/AMA-Link/Armadra，2026-10-11 前为 Owlbay/Armadra，旧编号照常跳转）。兼容范围以 `tools/release/compatibility.json` 为准，发布说明里的 `armadra-compatibility` 围栏由它渲染。桌面、服务器与手机 / 平板 App 共用一条版本线和一个标签 `vX.Y.Z`（规则见 `docs/guides/ci-release.md`「版本规则」）；有手机端改动的版本，在「手机与平板」小节里写，其余写在「桌面 / 服务器」下。2026-10-10 之前手机端曾单独编号（1.0.0、1.1.0），内容并入对应的 0.2.5、0.2.6。
 
+## 0.29.0（2026-12-15）
+
+版本统一：Armadra、armadra-cloud、armadra-agent 同为 0.29.0。随包 `@armadra/agent` 0.29.0（与统一版本对齐，代理本身没有改动）与平台协议包 0.29.0（没有形状变化，云端协议仍是 1.4）；配套镜像 `armadra-cloud` / `armadra-relay` 0.29.0（仓内无改动）。功能版：产品暂时只留终端模式，会话模式（会话页与 ACP 会话视图）隐藏；隐藏而不删除，总开关改回即可恢复。契约新增 §157。
+
+Version aligned with armadra-cloud and armadra-agent (all three ship 0.29.0), with `@armadra/agent` 0.29.0 (aligned with the unified version, no changes in the agent) and platform protocol 0.29.0 (no shape changes, the cloud protocol is still 1.4); matching images `armadra-cloud` / `armadra-relay` 0.29.0 (no changes in that repository). A feature release: the product is terminal-only for now and session mode (the session page and the ACP session view) is hidden — hidden, not deleted, so flipping the master switch restores it. The contract gains §157.
+
+### 桌面 / 服务器
+
+- 只留终端模式，隐藏会话模式（#1209，Closes #1208）：新增总开关 `SESSION_MODE_ENABLED`（`packages/shared/src/feature-flags.ts`），发版缺省关闭。关着时 core 选驱动恒为终端——存下来的 ACP 节点按终端解析（数据不改写），`canvas open-agent` / `team`、派活、工作流与交接新建都不再产生 ACP 节点，只说 ACP 的家建节点答 `400 driver_unsupported`，ACP 会话入口答 `409 driver_unsupported`；页面隐藏会话页入口（侧栏切换、工具簇按钮、命令、节点菜单、手机底部导航）、设置里的「Agent 默认视图」与「Agent → 会话页」以及节点上的会话视图切换。ACP 代码、测试与契约照常编译，开关改回 `true` 即恢复（契约 §157）。依赖会话页与 ACP 视图的 e2e 探针按清单要求 `session-mode` 跳过或改验终端。
+  Terminal-only, with session mode hidden (#1209, Closes #1208): a new master switch `SESSION_MODE_ENABLED` (`packages/shared/src/feature-flags.ts`), off in release builds. While it is off, core always picks the terminal driver — stored ACP nodes resolve as terminal (the data is not rewritten), `canvas open-agent` / `team`, dispatch, workflows and handoff no longer create ACP nodes, ACP-only agents answer `400 driver_unsupported` when creating a node, and the ACP session entry points answer `409 driver_unsupported`; the UI hides the session page entries (sidebar switch, toolbar button, command, node menu, mobile bottom navigation), the "Agent default view" and "Agent → Session page" settings, and the per-node session-view switch. ACP code, tests and contracts still compile, and setting the switch back to `true` restores everything (contract §157). E2E probes that depend on the session page or ACP views are skipped through the manifest requirement `session-mode` or check the terminal instead.
+
+### 随包 Agent
+
+- `@armadra/agent` 0.29.0：与统一版本对齐，代理本身没有改动。
+  `@armadra/agent` 0.29.0: aligned with the unified version, no changes in the agent.
+
+### 部署说明
+
+- 不需要迁移：核心库仍是 0083；云端协议（1.4）不变；`SKILLS_REVISION` 仍是 41。
+  No migration: the core database stays at 0083; the cloud protocol (1.4) is unchanged; `SKILLS_REVISION` stays at 41.
+- 配套镜像 `ghcr.io/ama-link/armadra-cloud:0.29.0`、`ghcr.io/ama-link/armadra-relay:0.29.0` 与协议包 0.29.0 同号（cloud 侧没有面向用户的改动；控制台页面取自本版服务器壳镜像）；推送中继镜像 `ghcr.io/ama-link/armadra-push-relay:0.29.0` 与服务器壳镜像同号。发版顺序同 0.28.2：先打 Armadra `v0.29.0` 标签，服务器壳镜像推送完成后再打 armadra-cloud `v0.29.0`。
+  Matching images `ghcr.io/ama-link/armadra-cloud:0.29.0` and `ghcr.io/ama-link/armadra-relay:0.29.0` share the number with protocol package 0.29.0 (no user-facing changes on the cloud side; console pages come from this version's server shell image); the push-relay image `ghcr.io/ama-link/armadra-push-relay:0.29.0` shares the number with the server shell image. Release order as in 0.28.2: tag Armadra `v0.29.0` first, then tag armadra-cloud `v0.29.0` once the server shell image has been pushed.
+
 ## 0.28.2（2026-12-14）
 
 版本统一：Armadra、armadra-cloud、armadra-agent 同为 0.28.2。随包 `@armadra/agent` 0.28.2（与统一版本对齐，代理本身没有改动）与平台协议包 0.28.2（没有形状变化，云端协议仍是 1.4）；配套镜像 `armadra-cloud` / `armadra-relay` 0.28.2（仓内无改动）。修复版：`open-agent` / 派发建出的 ACP 子节点首条任务能投到了，不再停在 `TARGET_NOT_AT_PROMPT`。契约没有新增节。
